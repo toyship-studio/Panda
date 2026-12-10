@@ -39,9 +39,11 @@ trees; it is the light and the air around them:
 Where the engine stands (October 2026), on the example of `PandaExamples/TerrainTest`:
 
 - Three unrelated constants: the ambient (white × 0.5), the sun (white × 2.0) and the fog color
-  of the project's `atmosphere` postfx pass. The environment map is read only by the default sky
-  and by `default_pbr` reflections (`lighting.md`, "Environment map"); foliage, grass and terrain
-  read none of it. Shade is grey, the mass has no warm/cool split.
+  of the project's `atmosphere` postfx pass. The environment map was read only by the default sky
+  and by `default_pbr` reflections; since December 2026 the terrain, the grass, the foliage and
+  its billboards take its light too (`lighting.md`, "Environment map", Consumers), so their shade
+  has the color of the sky — of a fixed map, though, not of a sky that follows the sun: the split
+  into a warm sun and a cool shade is as good as the map the author chose.
 - The Occlusion Volume covers the guaranteed radius (N/2 − 0.5) chunks: 448 m at a 2 m cell and a
   window of 8, while billboards go out to 4000 m. Beyond 450 m the forest is lit flat: constant
   ambient plus the sun on per-leaf normals, no mass (`lighting.md`, Occlusion Volume limit 2).
@@ -187,7 +189,9 @@ The crown, the grass and the billboard get the Photon model in place of the addi
   mesh comes from the mesh bounds as runtime material fields (the `sizeParams` precedent of the
   billboard), set by the terrain flora per species and by the renderer for a single entity.
 - Ambient of a subsurface material: `mix(skyIrradiance(n), 0.5 × irradianceUp, amount)` × the
-  sky visibility: the crown is lit as a translucent cloud, not by the normal of every leaf.
+  sky visibility: the crown is lit as a translucent cloud, not by the normal of every leaf. A
+  first form of it is in the shaders already — `foliageAmbientLight(normal, translucency)` adds
+  the light from behind a leaf to the light on its face — and gives way to this one.
 - Grass: a thin constant thickness, the sheen, the same ambient rule. The billboard: the same
   function with the chord it computes already. The impostor bake is unchanged (the atlas carries
   albedo × baked light; the runtime shades).

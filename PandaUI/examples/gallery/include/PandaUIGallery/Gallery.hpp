@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 
 namespace PandaUI::Gallery {
 
@@ -30,6 +31,9 @@ struct Host {
     // Scheme section). An application that owns its theme elsewhere, as the editor does through
     // its plugins, leaves it empty: the gallery then follows the theme in use.
     std::function<void(const Theme &)> applyTheme;
+    // The section the gallery opens on, by its title in the list ("Buttons"). Empty, or a title
+    // that is not listed — the first one.
+    std::string section;
 };
 
 // The root view of the gallery: the list of sections on the left, the selected section on the

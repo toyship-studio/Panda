@@ -17,7 +17,8 @@ shows an error and does not touch the current world.
 A world file is its entities and nothing else. What a world looks like is components of its
 entities: the sky (`skyComponent`: the environment map, the ambient light, the fog), the sun
 (`directionalLightComponent`: its light and its shadows), the camera (`cameraComponent`: its
-exposure, bloom, ambient occlusion), the wind (`windComponent`). What a frame of it may cost —
+exposure, bloom, ambient occlusion), the wind (`windComponent`), the time of the year
+(`seasonComponent`). What a frame of it may cost —
 the maps of the shadows, the budget of the ambient occlusion, the distances of the terrain — is
 the same for every world of the game and lives in `.Panda/project.json` (see "The project files"
 below).
@@ -63,6 +64,10 @@ makes it the main one and the others spares, in one step of Undo.
   `ambientOcclusionIntensity` (1) — the screen-space ambient occlusion of the `ssao` feature.
 - `windComponent` — `isMain`, `strength` (0–1, 0.25), `speed` (1.6), `gustiness` (0–1, 0.6),
   `directionDegrees` (where it blows to in the ground plane, 0 — along +X).
+- `seasonComponent` — `isMain`, `year` (0.25): where in its year the world is — 0 spring begins,
+  0.25 summer, 0.5 autumn, 0.75 winter, and round again. The foliage whose material is seasonal
+  (the Vegetation Crown shader) opens, turns and drops its leaves by it; a world without the
+  component stays in summer.
 
 Every field is optional: what is missing takes the default (`Panda/include/Panda/GameLogic/
 Components/BaseComponents.hpp`).
@@ -114,7 +119,7 @@ Invariants:
 `cameraComponent`, `directionalLightComponent`, `pointLightComponent`,
 `spriteRendererComponent`, `importedSubmeshComponent` (a mesh: `importedMesh` — asset id,
 `overrideMaterial`, `submeshIndex`, `primitiveIndex`), `skyComponent`, `windComponent`,
-`primitiveMeshComponent`, `terrain2dComponent`, `terrain3dComponent`,
+`seasonComponent`, `primitiveMeshComponent`, `terrain2dComponent`, `terrain3dComponent`,
 `particleEmitterComponent`, `rigidbody2dComponent`, `boxCollider2dComponent`,
 `rigidbody3dComponent`, `boxCollider3dComponent`, `sphereCollider3dComponent`,
 `capsuleCollider3dComponent`, `meshCollider3dComponent`, `revoluteJoint2dComponent`,

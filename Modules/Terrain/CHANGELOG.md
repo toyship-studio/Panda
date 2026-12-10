@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The ground and the grass take the light of the sky from the environment map of the world
+  (`ambientLight` of `panda/lighting.hlsli`), as the meshes on them do: the shade of a terrain is
+  no longer lit by the flat ambient alone. A world tuned with a strong flat ambient to make up
+  for that wants it lowered.
+
 ## 0.2.0
 
 - A tree layer may say what a tree is with a prefab (`prefab` of the layer; the mesh stays the

@@ -58,6 +58,17 @@ float3 ambientLight(float3 normal) {
     return light;
 }
 
+// The light of the surroundings on a leaf: what falls on the face that looks along `normal`,
+// plus what comes through the blade from the side behind it — `through` is the translucency of
+// the material, and the light takes the warm hue of a blade on the way, as the sun does in a
+// crown. A leaf under an open sky is not black from below. Multiply by the albedo.
+float3 foliageAmbientLight(float3 normal, float through) {
+    float3 light = ambientLight(normal);
+    [branch]
+    if (through > 0.001) { light += ambientLight(-normal) * float3(1.0, 0.95, 0.6) * through; }
+    return light;
+}
+
 // Sky visibility (x) and sun transmittance (y) of the Occlusion Volume at a point; (1, 1) without
 // the feature. Sample outward from the surface by occlusionSurfaceOffset() along the normal: the
 // object's own body must not dim its upper surfaces.

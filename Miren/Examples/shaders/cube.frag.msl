@@ -1,0 +1,31 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct type_UBO_FRAG
+{
+    float4 lightDirection;
+    float4 ambient;
+};
+
+struct main0_out
+{
+    float4 entryPointParam_main [[color(0)]];
+};
+
+struct main0_in
+{
+    float3 input_normal [[user(locn0)]];
+    float2 input_texCoord [[user(locn1)]];
+    float4 input_color [[user(locn2)]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant type_UBO_FRAG& UBO_FRAG [[buffer(0)]], texture2d<float> albedo [[texture(0)]], sampler albedoSampler [[sampler(0)]])
+{
+    main0_out out = {};
+    float4 color = albedo.sample(albedoSampler, in.input_texCoord) * in.input_color;
+    out.entryPointParam_main = float4(color.xyz * (UBO_FRAG.ambient.x + ((1.0 - UBO_FRAG.ambient.x) * fast::max(dot(fast::normalize(in.input_normal), UBO_FRAG.lightDirection.xyz), 0.0))), color.w);
+    return out;
+}
+

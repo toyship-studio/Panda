@@ -6,6 +6,7 @@
 #include "Panda/GameLogic/GameContext.hpp"
 #include "Panda/Extensions/Extensions.hpp"
 #include "Panda/Assets/StaticResources.hpp"
+#include "Panda/Renderer/SceneSeason.hpp"
 #include "Panda/Prefabs/PrefabAsset.hpp"
 #include "Panda/Prefabs/PrefabComponent.hpp"
 
@@ -428,6 +429,11 @@ SceneWindSettings World::wind() {
     settings.gustiness = wind.gustiness;
     settings.directionDegrees = wind.directionDegrees;
     return settings;
+}
+
+float World::season() {
+    const Entity main = findMain<SeasonComponent>();
+    return main.isValid() ? main.getComponent<SeasonComponent>().year : SceneSeason::SUMMER;
 }
 
 Entity World::findMain(const ComponentType &type) {

@@ -2,12 +2,13 @@
 
 The vegetation surface of the engine: the material templates `veg_crown` and `veg_grass` (with
 their instanced variants), the vertex and texture contract they expect from a tree or grass glTF,
-what an export has to look like for the importer and the terrain flora, and the impostor baker
-`FloraImposter` with its `flora_billboard` runtime (it bakes an `InstancedModel`: an imported
-mesh, or the meshes of a prefab at their places). The engine knows nothing about how plants are
-authored: it consumes ordinary glTF. The consumers are the terrain flora (`context/terrain.md`)
-and the tree and grass exports of authoring tools, which build the engine as a subproject for
-their previews. Moving all of this out of the core into a vegetation module is an open item of
+what an export has to look like for the importer and the terrain flora, the seasons of deciduous
+foliage, and the impostor baker `FloraImposter` with its `flora_billboard` runtime (it bakes an
+`InstancedModel`: an imported mesh, or the meshes of a prefab at their places). The engine knows
+nothing about how plants are authored: it consumes glTF, whose materials may say which shader of
+the engine they are made for. The consumers are the terrain flora (`context/terrain.md`) and the
+tree and grass exports of authoring tools, which build the engine as a subproject for their
+previews. Moving all of this out of the core into a vegetation module is an open item of
 `context/plugins.md`.
 
 ## Crown: vertex and material contract
@@ -27,12 +28,14 @@ their previews. Moving all of this out of the core into a vegetation module is a
   a remap.
 - **Bark.** COLOR_0 rgb is a tint along the trunk and a is the wind weight; the `bark` slot is a
   plain PBR material.
-- **`veg_crown`.** MATERIAL_FIELDS is the pbr set plus `viewFade` (cards edge-on to the camera
+- **`veg_crown`.** MATERIAL_FIELDS is the lit set plus `viewFade` (cards edge-on to the camera
   dissolve; the dither is in texels of the tile at the current mip, so the pattern is pinned to
   the foliage), `windStrength` and `windGustiness` (system fields, `context/rendering.md`),
   `canopyNormal` (0.6: the share of the volume normal in the lighting basis of a leaf; 1 lights
-  the foliage as a mass) and `translucency` (0.35: light through a leaf when the sun is behind it
-  relative to the camera). Diffuse and specular are Cook-Torrance from metallicFactor /
+  the foliage as a mass), `translucency` (0.35: light through a leaf when the sun is behind it
+  relative to the camera) and the season fields with the `leafMapTexture` slot ("Seasons" below).
+  The block is declared once, in `panda/fields/veg_crown.hlsli`, for every shader a crown
+  material is bound to (`context/rendering.md`, "Field blocks"). Diffuse and specular are Cook-Torrance from metallicFactor /
   roughnessFactor along the leaf normal (the normal tile through a tangent basis lerp(card plane
   toward the camera, volume normal)); diffuse is WITHOUT 1/π (the energy convention of the world).
   The normal tile is sampled at the true mip (SampleGrad with derivatives taken before the
@@ -55,16 +58,77 @@ COLOR_0.rgb stays baked into the glTF for external viewers only. The vertex shad
 to the ground); view fade dissolves cards edge-on to the camera, the `veg_crown` pattern. The
 template is the lit set with MASK and doubleSided plus the grass fields at the end. The terrain
 flora draws grass meshes as mat4 instances and lets the tufts dissolve per tuft in the shader
-(`grassFade`), without prefix thinning (`context/terrain.md`).
+(`grassFade`), without prefix thinning (`context/terrain.md`). The block is declared once, in
+`panda/fields/veg_grass.hlsli`.
+
+## Seasons
+
+A deciduous crown lives by the year of the world: its leaves open in spring, turn into one of two
+autumn colors and fall, every leaf at its own time, until the wood alone is left; the next spring
+they open again. An evergreen (the default of the template) does not change.
+
+- **The year** is a phase in 0..1: 0 — spring begins, 0.25 — summer, 0.5 — autumn, 0.75 — winter.
+  It belongs to the world: the main `SeasonComponent` (`year`; a world without one stays in
+  summer) is applied by `WorldView::render` through `SceneSeason::apply`, which publishes the
+  system material field `seasonPhase` (`context/rendering.md`, "System material fields"). An
+  application without a world applies its own.
+- **The leaf map** (`leafMapTexture`) is laid out as the foliage tile: r is the id of the leaf a
+  texel belongs to (1..255; ids repeat across a tile — a leaf is told from its neighbors, not
+  counted), 0 is wood, which no season touches. It is exact data: imported linear, uncompressed,
+  one level, no filtering (and cooked as one channel, `context/rendering.md`); the shader reads
+  it with `Load`. A material without a map binds white: a whole card is one leaf, so a tree of
+  plain cutout cards sheds them card by card.
+- **The fields** of the crown material (`panda/fields/veg_crown.hlsli`; a time is a phase of the
+  year, a length a share of it): `seasonal` (1 — the leaves live by the year), `seasonLeafOutStart`
+  / `seasonLeafOutEnd` (the first and the last leaf open), `seasonTurnStart` / `seasonTurnEnd`
+  (the first and the last leaf begin to turn), `seasonTurnLength` (how long one leaf takes from
+  green to its autumn color), `seasonColorA` / `seasonColorB` with `seasonColorBShare` (a leaf
+  draws one of the two colors, B with that share), `seasonHoldA` / `seasonHoldB` (how long a
+  turned leaf of each color holds on before it falls) with `seasonHoldSpread` (0 — a color falls
+  at once, 1 — from at once to twice as long), `seasonTreeSpread` (how far the years of two trees
+  may be apart: a tree is early or late by the lot of the place it stands at, so a grove does not
+  turn in step).
+- **One function**, `leafSeason` of `panda/season.hlsli`, for every pass that draws a crown:
+  the color (`veg_crown.frag`), the shadow (`veg_crown_shadow.frag`) and the normal pass of the
+  impostor bake. A leaf draws its lots from its id and the id of its card (`Vertex::id`), so the
+  same leaf of the tile lives its own life on every card. Near, a pixel is one texel of the map:
+  a leaf is there or it is not. Far, a pixel is several leaves and the wood between them, and the
+  filtered color and alpha hold them all: four texels of the footprint (at the mip the pixel
+  sees) say which share is still on the tree — it scales the alpha — and how far the filtered
+  color goes to the wood under the fallen leaves. In summer (every leaf open, none turning) the
+  function returns before it reads anything.
+- **Shadows.** The crown shader has a shadow variant (`ShaderAsset::setShadowVariant`:
+  `veg_crown_shadow`, with an instanced one for the flora): the caster is cut by the same alpha
+  and the same season, so a bare crown casts the shadow of its wood. A material whose shader has
+  no shadow variant is cast by the built-in masked depth pass, as before.
+- **Billboards.** An impostor atlas is a picture of the crown at one time of the year:
+  `FloraImposter` bakes it again when the look changes — summer and the bare crown are one look
+  each, between them the year goes in 64 steps — into spare targets, and the billboards keep the
+  atlas they have until the new one is whole. The bake mutes `seasonTreeSpread` (as it mutes the
+  wind): the billboards of a species share the mean year, while the meshes near the camera each
+  have their own.
+- **Limits.** A leaf that falls just disappears: falling leaves (particles) and leaves on the
+  ground are not drawn. The Occlusion Volume does not know the season (a bare forest still dims
+  the light as a leafed one). In the weeks a crown thins, its billboard reads denser than its
+  mesh: the billboard cuts the filtered alpha at a fixed low threshold, which fills sparse
+  foliage in (a cut that keeps the coverage is the fix). Editing the season fields of a material
+  does not bake its atlas again until the look changes.
 
 ## What an export has to look like
 
 1. `.gltf` plus an external `.bin` plus PNG, one folder per plant (the engine does not read
-   `.glb`). The glTF is fully standard: no extras and nothing Panda-specific.
+   `.glb`). The file is standard glTF — any viewer draws it as cutout PBR — and a material may add,
+   in its `extras`, a `panda` object for the engine: the shader it is made for and the fields of
+   that shader (`PandaSDK/docs/assets.md`, "glTF import"). A crown names `59` (Vegetation Crown)
+   with `viewFade`, `canopyNormal`, `translucency`, `seasonal` and, when seasonal, the season
+   fields and `leafMapTexture` — the file of the leaf map next to the glTF; grass names `62`
+   (Vegetation Grass) with its gradient.
 2. Triangles with indices only; attributes POSITION, NORMAL, TEXCOORD_0, COLOR_0, COLOR_1.
 3. Leaves: alphaMode = MASK with alphaCutoff, doubleSided; the importer carries them into `.mat`.
 4. Material names are stable (`bark`, `crown`, `grass`): the name is the mesh slot, it survives a
-   reimport and keeps overrides; `<name>.mat` is shared between variations.
+   reimport and keeps overrides. A folder has one `<name>.mat` per name, shared by the models in
+   it — so variations share a material only while they share its pictures: a variation whose
+   foliage atlas is its own names its crown `crown_<i>`.
 5. A clean AABB with the bottom at the ground: the flora pivot and the impostor frame derive from
    it.
 6. Variations `<name>_0..N.gltf` (by seed); a LOD `<name>_0_lod1.gltf` goes into the flora slot
@@ -72,10 +136,11 @@ flora draws grass meshes as mat4 instances and lets the tufts dissolve per tuft 
 7. Collision is not exported: a `CapsuleCollider3D` is set up by hand (scattered flora has no
    physics).
 
-Setup in the editor, once per species (the material and the `.pmeta` survive a reimport): switch
-the shader of the `crown` material to "Vegetation Crown" (the fields are filled with the defaults
-of the `vegCrownMaterial` template) and of `grass` to "Vegetation Grass". The importer knows
-nothing about vegetation: any glTF material is PBR. Per-leaf normals, view fade and wind are
+There is no setup in the editor: the import gives a material the shader its file names and the
+fields the file sets, and does so again at every reimport (what the file does not name stays the
+user's). A plant from a tool that writes no `panda` object is imported as PBR; its `crown`
+material is switched to "Vegetation Crown" and its `grass` to "Vegetation Grass" by hand, once
+(the fields take the defaults of the template). Per-leaf normals, view fade, wind and seasons are
 properties of the shader; outside Panda the tree is static cutout foliage.
 
 ## Impostor: a mesh on a texture
@@ -83,9 +148,10 @@ properties of the shader; outside Panda the tree is static cutout foliage.
 - **Bake** (`FloraImposter`): 8 views around Y, atlases of 512 per tile. Color is `veg_crown`
   under ambient 1 → albedo × 1.28 × vertex light (premultiplied by coverage, RGBA16F, mips 0..4).
   The normal is the normal of EVERY leaf in the same basis (`flora_imposter_normal_crown` is a
-  copy of the `veg_crown` branch; keep them in sync). Wind and viewFade are muted for the bake.
-  The cache key is the mesh and the set of materials (editing material fields does not rebake the
-  atlas).
+  copy of the `veg_crown` branch; keep them in sync). Wind, viewFade and the season spread
+  between trees are muted for the bake. The cache key is the mesh and the set of materials
+  (editing material fields does not rebake the atlas); a seasonal crown is baked again when its
+  look of the year changes ("Seasons").
 - **Runtime** (`flora_billboard`): the same Cook-Torrance (metallic and roughness of the species'
   crown → surfaceParams), the same instance tint, the Occlusion Volume at the fragment point
   shifted by one cell along the normal of the implied crown ellipsoid (as the mesh does along the
@@ -100,6 +166,11 @@ properties of the shader; outside Panda the tree is static cutout foliage.
 
 ## Open items
 
+- Leaf fall: the leaves a crown drops as particles (the Particles module), with a rate that follows
+  the share of the crown falling now, and the litter under the tree.
+- A cut of the billboard alpha that keeps the coverage (sparse autumn foliage reads denser far
+  than near), and the season in the Occlusion Volume.
+- The young color of a leaf that has just opened; a script API for the season of a world.
 - Hierarchical wind: bending of the trunk and branches (the SpeedTree scheme); today there is leaf
   flutter and card sway.
 - Forest performance: cast far cascades with billboards; a crown LOD1 (stronger shade thinning,

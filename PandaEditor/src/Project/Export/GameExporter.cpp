@@ -8,6 +8,7 @@
 #include "Panda/Assets/Base/CookedMesh.hpp"
 #include "Panda/Renderer/ShaderFeatures.hpp"
 #include "Panda/Serialization/AssetsMapper.hpp"
+#include "Panda/Serialization/ShaderReflectionDataMapper.hpp"
 #include "Panda/Serialization/ReferenceCollector.hpp"
 #include "Panda/Serialization/WorldMapper.hpp"
 #include <Panda/Prefabs/PrefabComponent.hpp>
@@ -494,28 +495,22 @@ void GameExporter::exportMaterials(AssetHandlerEditor &assetHandler) {
             continue;
         }
 
-        // The .mat on disk may lag behind the template of a built-in shader (not saved after an
-        // engine update) — MATERIAL_FIELDS is packed in field order, a shortage = garbage in the UBO.
+        // The .mat on disk may lag behind its shader (not saved after a change of the shader or
+        // an engine update), and MATERIAL_FIELDS is packed in the order of the fields: the game
+        // gets the fields the shader declares, in its order and of its types — the template of a
+        // built-in shader, the reflection of a project one (where `// @color` makes a vector a
+        // color), as the editor does when it loads a material.
+        MaterialData declared;
         if (MaterialData *fieldsTemplate = AssetHandlerEditor::builtinShaderFieldTemplate(dataDto.shader)) {
+            declared = *fieldsTemplate;
+        } else if (const AssetRef<ShaderAsset> shaderRef(dataDto.shader); shaderRef) {
+            declared = ShaderReflectionDataMapper::toMaterialData(shaderRef->getReflectionData());
+        }
+        if (!declared.inputs.empty()) {
             MaterialData data;
             AssetsMapper::toData(data, dataDto);
-            AssetHandlerEditor::syncMaterialFieldsWithTemplate(data, *fieldsTemplate);
+            data.conformTo(declared);
             AssetsMapper::toDto(data, dataDto); // the fields anew, the shader stays
-        } else {
-            // Project shader: the .mat on disk may store a field as VEC4 although in HLSL it is
-            // annotated with `// @color`. The runtime converts by the type from the cook — the type
-            // is taken from reflection, as the editor does when loading a material.
-            const AssetRef<ShaderAsset> shaderRef(dataDto.shader);
-            if (shaderRef) {
-                const ShaderSpirvReflectionData reflection = shaderRef->getReflectionData();
-                const auto &colors = reflection.color_fields;
-                for (auto &field : dataDto.inputs) {
-                    if (field.type != MaterialFieldType::VEC4) { continue; }
-                    if (std::find(colors.begin(), colors.end(), field.name) != colors.end()) {
-                        field.type = MaterialFieldType::COLOR;
-                    }
-                }
-            }
         }
 
         std::ostringstream stream(std::ios::binary);

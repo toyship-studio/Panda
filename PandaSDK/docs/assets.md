@@ -37,7 +37,9 @@ texture inspector for what must be exact — pixel art, a lookup table, an image
 that shows banding. `.hdr` — textures with linear data (environment maps), never compressed.
 `.gltf` — meshes: textures are imported according to their roles in the glTF spec, and for every
 glTF material a file `<material-name>.mat` on the PBR shader is created next to the mesh
-(materials are shared by name within a folder — LOD variants of one object share one `.mat`).
+(materials are shared by name within a folder — LOD variants of one object share one `.mat`). A
+material made before keeps its shader and its values at a reimport, except what the file says
+for the engine itself ("glTF import: the `panda` object" below).
 Added to a world, a glTF is an entity named after the file with an entity per node of its scene
 under it (world-format.md). `.world`, `.mat`, `.hlsl`,
 `.postfx`, `.terrain` are registered as is. `.ttf`, `.otf`, `.ttc` — fonts: registered as is (no
@@ -55,10 +57,11 @@ uses stays in the project ([Exporting a game](export.md)).
 JSON: `{"shader": 17, "inputs": [{"name", "type", "value"}]}`. `shader` — the id of the shader
 asset: a built-in one (17 PBR, 11 Lit, 9 Unlit) or a shader of the project (the `id` of its
 `.pmeta`); a file without `shader` is PBR. `inputs`, `type`: 0 float, 1 uint, 2 vec4,
-3 texture (value — asset id, 0 = not set), 4 color (value — {x,y,z,w}). The set and the ORDER of
-the fields are the shader's contract: create a new material in the editor (choosing a shader
-fills in the correct field template) and edit the values as text. Writing a shader of your own:
-[Shaders](shaders.md).
+3 texture (value — asset id, 0 = not set), 4 color (value — {x,y,z,w}, in sRGB). The fields of a
+material are those its shader declares: the editor brings a file to them when it loads it — a
+field the shader has and the file does not takes its default, a field the shader does not have
+is dropped at the next save, the order is the shader's — so a file may name only the fields it
+changes, in any order. Writing a shader of your own: [Shaders](shaders.md).
 
 The fields of a material on the built-in PBR shader: `baseColorTexture` / `baseColorFactor`,
 `metallicRoughnessTexture` (g — roughness, b — metallic) / `metallicFactor` / `roughnessFactor`,
@@ -67,6 +70,30 @@ The fields of a material on the built-in PBR shader: `baseColorTexture` / `baseC
 2 blended), `doubleSided`, `transmissionFactor` (glass, with `alphaMode` 2: 1 — clear, only the
 reflections are seen; the roughness frosts it). A blended surface casts no shadow and is drawn
 after the opaque ones, far to near.
+
+## glTF import: the `panda` object
+
+A material of a glTF may say what it is in the engine, in its `extras`:
+
+```json
+"extras": {"panda": {"shader": 59, "fields": {"translucency": 0.35, "seasonColorA": [0.86, 0.68, 0.12, 1],
+                                              "leafMapTexture": "oak_leaves.png"}}}
+```
+
+- `shader` — the id of a built-in shader (as a `.mat` names it). The material is made on it, and
+  an existing material is moved to it: the tool that wrote the file knows which shader its
+  export is for. An id the engine does not have is skipped with a warning.
+- `fields` — fields of that shader by name, with the values a `.mat` holds: a number (a float or
+  a uint field), four numbers (a vector; a color in sRGB) or the path of a picture next to the
+  glTF (a texture field). A name the shader does not have is skipped.
+- A picture named here is read by its exact values: the texture is imported linear, not
+  compressed, with one level and no filtering — an id map, a lookup table.
+- What the file names follows the file at every reimport; what it does not name stays as the
+  user set it in the editor. The roles of the glTF spec (base color, normal, the factors, the
+  alpha mode) are imported as for any material.
+
+The tree authoring tool of the studio writes this object for its crowns and grass; a file without
+it imports as PBR.
 
 ## Changes on disk
 

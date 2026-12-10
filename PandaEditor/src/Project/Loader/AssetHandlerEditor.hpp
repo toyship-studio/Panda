@@ -137,10 +137,6 @@ public:
     static std::pair<std::string, std::string> splitName(const std::string &fileName);
     // Field template of a built-in shader (inputs of the default material) or null for project shaders.
     static MaterialData *builtinShaderFieldTemplate(AssetId shaderId);
-    // Synchronizes the fields with the template: removes extra ones, adds missing ones, keeps the
-    // values of matching ones. Public: the exporter needs them too (the .mat on disk may lag behind
-    // the template).
-    static void syncMaterialFieldsWithTemplate(MaterialData &data, MaterialData tmpl);
 
     UUID getAssetId(path_t path) override;
     std::unordered_set<path_t> getAssetPaths(AssetId id) override;

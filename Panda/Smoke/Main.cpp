@@ -196,6 +196,7 @@ int main(int argc, const char **argv) {
         std::printf("shader includes written to %s\n", argv[2]);
         return 0;
     }
+    Fern::setStartsInBackground(true); // a run nobody attends: its window does not take the keyboard
     Fern::initialize();
     Fern::Window *window =
         Fern::createWindow("Panda Smoke: shadows", Fern::Rect(0, 0, 320, 320), Fern::WindowState::WindowStateNormal);
@@ -310,6 +311,14 @@ int main(int argc, const char **argv) {
         std::printf("  [%s] generated includes match ShaderBlocks.hpp%s%s\n", stale.empty() ? " OK " : "FAIL",
                     stale.empty() ? "" : ": ", stale.c_str());
         if (!stale.empty()) { failures++; }
+        // The field block of a built-in template in HLSL lists the fields of its material: the
+        // block is bound as bytes, and a field missing on one side shifts every field after it
+        // into its neighbor — a picture does not show that, the values stay plausible.
+        const std::string shifted =
+            Panda::StaticResources::checkTemplateFields(Panda::AssetImporterBase::getShaderIncludeRoot());
+        std::printf("  [%s] field blocks match the template materials%s%s\n", shifted.empty() ? " OK " : "FAIL",
+                    shifted.empty() ? "" : ": ", shifted.c_str());
+        if (!shifted.empty()) { failures++; }
     }
     const auto report = [&](const char *name, bool ok) {
         std::printf("  [%s] %s\n", ok ? " OK " : "FAIL", name);

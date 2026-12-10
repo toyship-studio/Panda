@@ -1,9 +1,14 @@
 #include "Panda/Assets/StaticResources.hpp"
+#include "Panda/Renderer/SceneSeason.hpp"
 #include "Panda/Extensions/Extensions.hpp"
 #include "Panda/GameLogic/GameContext.hpp"
 #include "Panda/Renderer/Vertex.hpp"
 #include "Panda/Renderer/PrimitiveMeshes.hpp"
 #include "Panda/GameLogic/Components/BaseComponents.hpp"
+
+#include <fstream>
+#include <sstream>
+#include <vector>
 
 namespace Panda {
 
@@ -199,7 +204,10 @@ namespace StaticResources {
             MaterialField("alphaMode", MaterialFieldType::UINT, 0u),
             MaterialField("alphaCutoff", MaterialFieldType::FLOAT, 0.5f),
             MaterialField("doubleSided", MaterialFieldType::UINT, 0u),
-            // New fields go only AT THE END: MATERIAL_FIELDS is packed in field order (std140).
+            // MATERIAL_FIELDS is packed in field order (std140), and the shaders declare the set
+            // once, in panda/fields/lit.hlsli: a new field goes AT THE END, here and there
+            // (checkTemplateFields compares the two). The templates that copy the set and add
+            // fields of their own take the new field with it.
             MaterialField("emissiveIntensity", MaterialFieldType::FLOAT, 1.f),
             MaterialField("transmissionFactor", MaterialFieldType::FLOAT, 0.f)
         };
@@ -465,6 +473,36 @@ namespace StaticResources {
         vegCrownMaterialData.inputs.push_back(
             MaterialField("translucency", MaterialFieldType::FLOAT, 0.35f)
         );
+        // Seasons (panda/season.hlsli, context/vegetation.md): the year of the world is a SYSTEM
+        // field (SceneSeason; the default — summer — applies in a world that has no season), the
+        // rest says how the leaves of this species live through it. Evergreen by default: a
+        // crown changes with the year only when its material says so (seasonal). A time is a
+        // phase of the year, a length a share of it; the colors are authored as every COLOR
+        // field is (sRGB, linear in the shader).
+        vegCrownMaterialData.inputs.push_back(
+            MaterialField("seasonPhase", MaterialFieldType::FLOAT, SceneSeason::SUMMER)
+        );
+        vegCrownMaterialData.inputs.push_back(MaterialField("seasonal", MaterialFieldType::UINT, 0u));
+        const std::pair<const char *, float> seasonNumbers[] = {
+            {"seasonLeafOutStart", 0.04f}, {"seasonLeafOutEnd", 0.12f}, {"seasonTurnStart", 0.52f},
+            {"seasonTurnEnd", 0.64f},      {"seasonTurnLength", 0.04f}, {"seasonColorBShare", 0.3f},
+            {"seasonHoldA", 0.05f},        {"seasonHoldB", 0.08f},      {"seasonHoldSpread", 0.6f},
+            {"seasonTreeSpread", 0.03f},
+        };
+        for (const auto &[name, value] : seasonNumbers) {
+            vegCrownMaterialData.inputs.push_back(MaterialField(name, MaterialFieldType::FLOAT, value));
+        }
+        vegCrownMaterialData.inputs.push_back(
+            MaterialField("seasonColorA", MaterialFieldType::COLOR, Vec4(0.86f, 0.68f, 0.12f, 1.f))
+        );
+        vegCrownMaterialData.inputs.push_back(
+            MaterialField("seasonColorB", MaterialFieldType::COLOR, Vec4(0.72f, 0.20f, 0.08f, 1.f))
+        );
+        // The leaf map of the tile: which leaf every texel belongs to (r — its id; 0 — wood).
+        // Without one the whole card is a leaf.
+        vegCrownMaterialData.inputs.push_back(
+            MaterialField("leafMapTexture", MaterialFieldType::TEXTURE, AssetRef<Asset>())
+        );
         // The crown normal tile lives in the STANDARD normalTexture slot of the lit set (rgb —
         // the leaf/needle normal, a — the leaf random; baked by ShootBaker) — there is no separate
         // field, the slot default is a flat normal.
@@ -518,6 +556,18 @@ namespace StaticResources {
         );
         vegCrownShader->setInstancedVariant(instancedVegCrownShader.asBaseAsset());
         vegGrassShader->setInstancedVariant(instancedVegGrassShader.asBaseAsset());
+        // Depth variants of the crown: its shadow goes with its leaves (panda/season.hlsli), which
+        // the builtin masked pass cannot know.
+        vegCrownShadowShader = handler->createAsset<ShaderAsset>(
+            BuiltinAsset::VEG_CROWN_SHADOW_SHADER, "default-shaders/veg_crown_shadow.vert",
+            "default-shaders/veg_crown_shadow.frag"
+        );
+        instancedVegCrownShadowShader = handler->createAsset<ShaderAsset>(
+            BuiltinAsset::INSTANCED_VEG_CROWN_SHADOW_SHADER, "default-shaders/veg_crown_shadow_instanced.vert",
+            "default-shaders/veg_crown_shadow.frag"
+        );
+        vegCrownShader->setShadowVariant(vegCrownShadowShader.asBaseAsset());
+        instancedVegCrownShader->setShadowVariant(instancedVegCrownShadowShader.asBaseAsset());
         // Depth variant of the impostor billboard (the forest shadow beyond Flora Distance): the
         // quad turns towards the light in its own vertex shader — the builtin shadow_depth does not
         // fit.
@@ -583,6 +633,86 @@ namespace StaticResources {
         extensions.resourceProviders.setLive(handler);
     }
 
+    namespace {
+
+        struct DeclaredField {
+            std::string type;
+            std::string name;
+        };
+
+        // The members a field include declares, in their order (`float4 name;`), with the
+        // includes it names read in place.
+        bool readDeclaredFields(const path_t &includeRoot, const std::string &fileName, std::vector<DeclaredField> &fields) {
+            std::ifstream file(includeRoot / fileName);
+            if (!file.is_open()) { return false; }
+            std::string line;
+            while (std::getline(file, line)) {
+                const size_t comment = line.find("//");
+                if (comment != std::string::npos) { line.erase(comment); }
+                std::istringstream words(line);
+                std::string first;
+                std::string second;
+                words >> first >> second;
+                if (first == "#include" && second.size() > 2) {
+                    if (!readDeclaredFields(includeRoot, second.substr(1, second.size() - 2), fields)) { return false; }
+                    continue;
+                }
+                if (second.empty() || second.back() != ';') { continue; }
+                second.pop_back();
+                fields.push_back({first, second});
+            }
+            return true;
+        }
+
+        // The HLSL type of a field in the block; a texture is not in it.
+        const char *blockTypeOf(MaterialFieldType type) {
+            switch (type) {
+                case MaterialFieldType::FLOAT: return "float";
+                case MaterialFieldType::UINT: return "uint";
+                case MaterialFieldType::VEC4:
+                case MaterialFieldType::COLOR: return "float4";
+                default: return nullptr;
+            }
+        }
+
+    } // namespace
+
+    std::string checkTemplateFields(const path_t &includeRoot) {
+        struct Template {
+            const char *include;
+            const MaterialAsset *material;
+        };
+        const Template templates[] = {
+            {"panda/fields/lit.hlsli", defaultLitMaterial.get()},
+            {"panda/fields/veg_crown.hlsli", vegCrownMaterial.get()},
+            {"panda/fields/veg_grass.hlsli", vegGrassMaterial.get()},
+        };
+        for (const Template &entry : templates) {
+            const std::string where = std::string("Shader include ") + entry.include;
+            if (entry.material == nullptr) { return where + ": its template material is not created yet"; }
+            std::vector<DeclaredField> declared;
+            if (!readDeclaredFields(includeRoot, entry.include, declared)) { return where + " cannot be read"; }
+            size_t index = 0;
+            for (const MaterialField &field : entry.material->getData().inputs) {
+                const char *type = blockTypeOf(field.type);
+                if (type == nullptr) { continue; }
+                if (index >= declared.size() || declared[index].name != field.name || declared[index].type != type) {
+                    const std::string found =
+                        index < declared.size() ? declared[index].type + " " + declared[index].name : "nothing";
+                    return where + " does not match its template material (StaticResources.cpp): field " +
+                           std::to_string(index + 1) + " is " + type + " " + field.name + " in the template and " + found +
+                           " in the include. The block is bound as bytes: the two lists hold the same fields in the same order";
+                }
+                index++;
+            }
+            if (index < declared.size()) {
+                return where + " declares " + declared[index].type + " " + declared[index].name +
+                       ", which its template material (StaticResources.cpp) does not have";
+            }
+        }
+        return {};
+    }
+
     AssetRef<RuntimeMeshAsset> primitiveMeshOf(PrimitiveMeshKind kind) {
         switch (kind) {
             case PrimitiveMeshKind::Cube: return cubeMesh;
@@ -611,6 +741,8 @@ namespace StaticResources {
         shadowDepthInstancedMaskedShader = {};
         vegCrownShader = {};
         instancedVegCrownShader = {};
+        vegCrownShadowShader = {};
+        instancedVegCrownShadowShader = {};
         vegGrassShader = {};
         instancedVegGrassShader = {};
         vegGrassMaterial = {};
@@ -702,6 +834,8 @@ namespace StaticResources {
     AssetRef<MaterialAsset> floraBillboardMaterial;
     AssetRef<ShaderAsset> vegCrownShader;
     AssetRef<ShaderAsset> instancedVegCrownShader;
+    AssetRef<ShaderAsset> vegCrownShadowShader;
+    AssetRef<ShaderAsset> instancedVegCrownShadowShader;
     AssetRef<MaterialAsset> vegCrownMaterial;
     AssetRef<ShaderAsset> vegGrassShader;
     AssetRef<ShaderAsset> instancedVegGrassShader;

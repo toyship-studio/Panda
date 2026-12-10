@@ -48,7 +48,11 @@ GalleryView::GalleryView(Host host)
     addSubviews();
     setupLayout();
     setupStyle();
-    selectSection(0);
+    int first = 0;
+    for (size_t i = 0; i < m_sections.size(); ++i) {
+        if (m_sections[i].title == m_host.section) { first = static_cast<int>(i); }
+    }
+    selectSection(first);
 }
 
 GalleryView::~GalleryView() {

@@ -32,15 +32,20 @@ public:
         ShaderAsset *variant = static_cast<ShaderAsset *>(m_instancedVariant.get());
         return variant ? variant->getMirenHandle() : getMirenHandle();
     }
-    // Depth variant for shadow cascades — for shaders with non-standard vertex-shader geometry
-    // (an impostor billboard expands the quad in the vertex shader): the builtin shadow_depth
-    // cannot reproduce such geometry. If set, the renderer draws the caster with it (with the
-    // material fields); if not set — the regular builtin path by layout/mask.
+    // Depth variant for shadow cascades — for a shader whose shadow the builtin shadow_depth
+    // cannot reproduce: non-standard geometry of the vertex shader (an impostor billboard expands
+    // the quad there), a coverage of its own (a crown drops its leaves by the season). If set,
+    // the renderer draws the caster with it (with the material fields); if not set — the
+    // regular builtin path by layout/mask.
     void setShadowVariant(AssetRef<Asset> variant) {
         m_shadowVariant = variant;
     }
-    Miren::ProgramHandle getShadowMirenHandle() {
-        ShaderAsset *variant = static_cast<ShaderAsset *>(m_shadowVariant.get());
+    // `instanced` — for an instanced draw: the depth variant of the instanced variant (a
+    // template drawn both ways has one for each), its own without such a variant.
+    Miren::ProgramHandle getShadowMirenHandle(bool instanced = false) {
+        ShaderAsset *shader = this;
+        if (instanced && m_instancedVariant.get() != nullptr) { shader = static_cast<ShaderAsset *>(m_instancedVariant.get()); }
+        ShaderAsset *variant = static_cast<ShaderAsset *>(shader->m_shadowVariant.get());
         return variant ? variant->getMirenHandle() : Miren::ProgramHandle();
     }
 #ifdef PND_EDITOR

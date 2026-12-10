@@ -451,21 +451,47 @@ Nothing the editor sends identifies a person.
 12. One repository, no submodules. The libraries that are useful on their own, Foundation,
     PandaAsync, Fern, Miren, Rain and PandaUI, are licensed under the MIT License (the `LICENSE.txt` of each folder,
     one and the same text; `scripts/third_party_notices.py` checks it), decided in October 2026 so
-    that they can be used anywhere; the game engine condition stays on the rest of the engine. They
-    are made buildable standalone: `cmake -S Rain -B build` on that folder alone, the samples or
-    examples and the smoke test built when the folder is the top-level project. Engine folders a
-    library needs come through FetchContent of their mirrors and third-party code through
-    FetchContent or `find_package`, both only when the engine targets are absent. The manual
-    workflow `Mirrors` (`.github/workflows/mirrors.yml`, nothing runs on a push) builds each
-    folder alone, as its mirror will see it, and only then publishes it with `git subtree split`
-    into `toyship-studio/<Folder>`, the same names as the folders. It pushes with the
-    `PANDA_MIRRORS_TOKEN` secret, or with `PANDA_BUILDS_TOKEN` when that fine-grained token also
-    covers the mirror repositories (Contents: read and write). A library joins the workflow when its
-    repository exists, in the order Rain, PandaUI, then Foundation, PandaAsync, Fern and Miren (Fern
-    builds on Foundation and, for its network layer, on PandaAsync; Miren builds on Fern). Issues and pull requests go to the engine repository; the mirrors have Issues off.
+    that they can be used anywhere; the game engine condition stays on the rest of the engine.
+    Each of them builds standalone: `cmake -S <Folder> -B build` on that folder alone, with its
+    examples, samples and smoke tests behind options that default to `PROJECT_IS_TOP_LEVEL`. What
+    a library folder keeps to:
+    - Inside the engine it uses the targets of the engine. Alone, a neighbour library comes
+      through FetchContent of its mirror under `if (NOT TARGET X)`: Fern fetches Foundation and
+      PandaAsync, Miren fetches Fern. The branch or the tag taken is `PANDA_MIRROR_REF` (`main`).
+    - Third-party code is vendored in the folder of the library (`Rain/Vendor`, `PandaUI/Vendor`,
+      `Miren/Vendor`) or fetched from its own repository at a pinned tag (GLM and Yoga for
+      PandaUI, GLFW for Fern on Linux and for the PandaUI backend), also only when the target is
+      absent.
+    - A helper of the engine's CMake is called only under `if (COMMAND ...)`, and what a folder
+      has to know of the platform it finds out itself. The graphics API of a build is
+      `PANDA_SHADER_BACKEND` inside the engine and `FERN_GRAPHICS_API` when Fern is built alone;
+      the `Fern` target carries it as the compile definition `Foundation::ACTIVE_GRAPHICS_API`
+      reads, so Miren and whoever else links Fern draw with the same one.
+    - A library declares exactly the dependencies it uses; an integration layer lives on the
+      side of the application.
+
+    The mirrors are `toyship-studio/<Folder>`, the same names as the folders, read-only and with
+    Issues off: issues and pull requests go to the engine repository. `scripts/mirrors.sh` holds
+    the list of the libraries and the two steps, and the manual workflow `Mirrors`
+    (`.github/workflows/mirrors.yml`, nothing runs on a push) runs them. `build`, on Linux, macOS
+    and Windows: every folder is copied out of the tree and built alone, a neighbour given as the
+    copy of the same commit instead of its mirror, and the smoke tests that need no display are
+    run. `publish`, only when all of that built: the history of each folder is split out with
+    `git subtree split` and pushed, forced, to `main` of its mirror. Every mirror is published
+    from that one commit, so their mains fit each other, and nothing is pushed unless every
+    mirror takes a push of the token: the `PANDA_MIRRORS_TOKEN` secret, or `PANDA_BUILDS_TOKEN`
+    when that fine-grained token also covers the mirror repositories (Contents: read and write).
+    The repository of a mirror is created right before its first publication; a new mirror is
+    added to the list of the script, to the token, to the README of the organization profile and
+    to the page of the library in the portal. Rain is published. Foundation, PandaAsync, Fern,
+    Miren and PandaUI wait for their repositories and for the first run of the workflow, which is
+    also the first build of their folders alone on Windows and Linux.
 13. PandaUI is complete like Dear ImGui: `backends/` and `examples/` live inside `PandaUI/`; the
     backends and the example applications are compiled only when the folder is the top-level
     project (`PANDAUI_BUILD_BACKENDS`, `PANDAUI_BUILD_EXAMPLES` default to `PROJECT_IS_TOP_LEVEL`).
+    The backend there is `backends/glfw-opengl` (GLFW windows, OpenGL 3.3), and
+    `examples/gallery-glfw-opengl` runs the gallery on it (`context/pandaui.md`, "Outside the
+    engine").
     The gallery, `examples/gallery`, is a library of pure PandaUI (`PANDAUI_BUILD_GALLERY`): the
     standalone example runs it on a backend, and the editor shows the same gallery in a tab (Help →
     UI Gallery) under the theme in use — a theme author sees every element at once, and the engine

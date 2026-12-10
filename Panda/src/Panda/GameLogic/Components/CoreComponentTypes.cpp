@@ -329,6 +329,21 @@ namespace {
         wind.directionDegrees = dto.directionDegrees;
     }
 
+    void encodeSeason(Rain::Encoder &encoder, Entity entity) {
+        const SeasonComponent &season = entity.getComponent<SeasonComponent>();
+        SeasonComponentDto dto;
+        dto.isMain = season.isMain;
+        dto.year = season.year;
+        encoder.encode("seasonComponent", dto);
+    }
+    void decodeSeason(Rain::Decoder &decoder, Entity entity) {
+        SeasonComponentDto dto;
+        if (!decoder.decode("seasonComponent", dto)) { return; }
+        SeasonComponent &season = entity.addComponent<SeasonComponent>();
+        season.isMain = dto.isMain;
+        season.year = dto.year;
+    }
+
     void encodePrimitiveMesh(Rain::Encoder &encoder, Entity entity) {
         PrimitiveMeshComponent &primitive = entity.getComponent<PrimitiveMeshComponent>();
         PrimitiveMeshComponentDto dto;
@@ -372,7 +387,8 @@ void registerCoreComponentTypes(ComponentTypeRegistry &registry) {
     };
     registry.add(builtin(componentType<TagComponent>("tagComponent", encodeTag, decodeTag)));
     registry.add(builtin(componentType<TransformComponent>("transformComponent", encodeTransform, decodeTransform)));
-    // The kinds a world uses one of (BaseComponents.hpp): the camera, the sun, the sky, the wind.
+    // The kinds a world uses one of (BaseComponents.hpp): the camera, the sun, the sky, the wind,
+    // the season.
     registry.add(mainComponentType<CameraComponent>("cameraComponent", encodeCamera, decodeCamera));
     registry.add(mainComponentType<DirectionalLightComponent>(
         "directionalLightComponent", encodeDirectionalLight, decodeDirectionalLight
@@ -384,6 +400,7 @@ void registerCoreComponentTypes(ComponentTypeRegistry &registry) {
     ));
     registry.add(mainComponentType<SkyComponent>("skyComponent", encodeSky, decodeSky));
     registry.add(mainComponentType<WindComponent>("windComponent", encodeWind, decodeWind));
+    registry.add(mainComponentType<SeasonComponent>("seasonComponent", encodeSeason, decodeSeason));
     registry.add(componentType<PrimitiveMeshComponent>("primitiveMeshComponent", encodePrimitiveMesh, decodePrimitiveMesh));
     ComponentType scripts = componentType<ScriptListComponent>("scriptListComponent", encodeScripts, decodeScripts);
     scripts.entityRefs = scriptEntityRefs;

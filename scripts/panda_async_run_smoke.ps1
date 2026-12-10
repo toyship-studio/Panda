@@ -22,5 +22,5 @@ Invoke-PandaCommand `
     -Arguments $arguments `
     -WorkingDirectory $root
 
-$exe = Resolve-PandaBuiltExecutable -BuildDir $buildDir -RelativeDir "PandaAsync" -Name "PandaAsyncSmoke" -Configuration $Configuration
+$exe = Resolve-PandaBuiltExecutable -BuildDir $buildDir -RelativeDir "PandaAsync\Smoke" -Name "PandaAsyncSmoke" -Configuration $Configuration
 Invoke-PandaCommand -FilePath $exe -Arguments @() -WorkingDirectory (Split-Path -Parent $exe)

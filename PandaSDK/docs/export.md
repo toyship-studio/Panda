@@ -32,6 +32,17 @@ Settings → Accounts) — under `GAME_BUNDLE_IDENTIFIER`, which must be yours; 
 the signed game and Xcode installs it on the device. Release means the code of your game — the scripts and the modules — is built optimized;
 the engine libraries are the ones the SDK ships.
 
+The same files say what the game is on an iPhone and an iPad. `XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY`
+in `Export/CMakeLists.txt` names the devices the game is made for: `"1,2"` is the iPhone and
+the iPad. A game made for the iPhone alone (`"1"`) still starts on an iPad, but as a phone
+application — in a window the size of a phone. `UISupportedInterfaceOrientations` in
+`Export/native/IOS/Info.plist` names the ways the game may be held: the two landscapes in a
+new project. The engine gives the game the whole screen, with no status bar over it, and the
+first swipe from an edge of the screen: the system takes its own gesture there (home, the
+Dock, the notifications) at the second one. An iPad with iPadOS 26 or later does not turn a
+landscape game when it is held upright: it shows the game smaller, in the middle of the
+screen, until the iPad is turned back.
+
 The two may be chosen in Xcode instead: **Open in Xcode**, then Signing & Capabilities of the
 game. cmake writes the Xcode project anew at every export, and the bundle identifier and the
 team chosen in Xcode are taken over from the project it replaces

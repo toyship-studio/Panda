@@ -82,11 +82,14 @@ _panda_sdk_add_static_library(PandaSDK::box2d box2d)
 _panda_sdk_add_static_library(PandaSDK::box3d box3d)
 _panda_sdk_add_static_library(PandaSDK::cgltf cgltf)
 _panda_sdk_add_static_library(PandaSDK::miniaudio miniaudio)
-_panda_sdk_add_static_library(PandaSDK::glad glad)
 _panda_sdk_add_static_library(PandaSDK::stb_image stb_image)
 _panda_sdk_add_static_library(PandaSDK::bc7decomp bc7decomp)
 _panda_sdk_add_static_library(PandaSDK::yogacore yogacore)
 
+# The loader of the desktop OpenGL: a phone takes OpenGL ES from its SDK.
+if(NOT IOS AND NOT ANDROID)
+    _panda_sdk_add_static_library(PandaSDK::glad glad)
+endif()
 if(UNIX AND NOT APPLE AND NOT ANDROID)
     _panda_sdk_add_static_library(PandaSDK::glfw glfw)
 endif()
@@ -103,11 +106,13 @@ set(_PANDA_RUNTIME_LINK_LIBRARIES
     PandaSDK::box2d
     PandaSDK::box3d
     PandaSDK::cgltf
-    PandaSDK::glad
     PandaSDK::stb_image
     PandaSDK::bc7decomp
     PandaSDK::yogacore
 )
+if(TARGET PandaSDK::glad)
+    list(APPEND _PANDA_RUNTIME_LINK_LIBRARIES PandaSDK::glad)
+endif()
 
 set_property(TARGET PandaSDK::PandaUI APPEND PROPERTY
     INTERFACE_LINK_LIBRARIES PandaSDK::yogacore

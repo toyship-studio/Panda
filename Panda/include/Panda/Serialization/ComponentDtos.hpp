@@ -242,6 +242,16 @@ struct WindComponentDto : public Rain::Codable {
     RAIN_FIELDS_END
 };
 
+struct SeasonComponentDto : public Rain::Codable {
+    bool isMain = true;
+    float year = 0.25f;
+
+    RAIN_FIELDS_BEGIN(SeasonComponentDto)
+    RAIN_FIELD(isMain)
+    RAIN_FIELD(year)
+    RAIN_FIELDS_END
+};
+
 // Greyboxing primitive: kind — stable semantics (not the internal asset id).
 // RuntimeMeshComponent is deliberately NOT serialized: its meshes are created by code at
 // runtime (scripts), their content does not exist on disk.

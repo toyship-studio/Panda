@@ -20,6 +20,9 @@ namespace Panda {
 // noise-free minification in the distance. One view angle is baked per frame into its own
 // views (before the scene), the cache is keyed by the model and the material set; changing the
 // layer's materials gives a new entry. No hand-made images: the atlas always matches the model.
+// A crown that has seasons (veg_crown, panda/season.hlsli) is baked again when the year of the
+// scene (SceneSeason) gives it another look; the billboards keep the atlas they have until the
+// new one is whole.
 class FloraImposter {
 public:
     static constexpr int TILES = 8; // view angles around the Y axis
@@ -45,7 +48,7 @@ public:
         float crownMetallic = 0.f;
         float crownRoughness = 1.f;
         float crownTranslucency = 0.f; // leaf translucency (surfaceParams.z of the billboard)
-        bool ready = false; // false — still baking (do not draw billboards)
+        bool ready = false; // false — the first bake is still under way (do not draw billboards)
     };
 
     FloraImposter() = default;
@@ -55,6 +58,7 @@ public:
 
     // Atlas for the layer's model with its materials: the first request schedules the bake
     // (ready=false, draw the meshes for now). An empty model gives a view that is never ready.
+    // Asked while a world is drawn: the season is the one applied for it (SceneSeason).
     View ensure(const InstancedModel &model);
     // The same for an imported mesh as a whole: a material for all of it, or those of its slots.
     View ensure(AssetRef<ImportedMeshAsset> mesh, AssetRef<MaterialAsset> overrideMaterial);
@@ -68,20 +72,43 @@ private:
         std::vector<AssetId> materialIds; // per part, as they were resolved (cache key)
         // Keeps the assets alive for the lifetime of the atlas (a rebake on change is a new entry).
         InstancedModel model;
-        AssetRef<TextureAsset> colorAtlas;  // bake render targets = billboard textures
+        AssetRef<TextureAsset> colorAtlas;  // what the billboards read; none until the first bake is done
         AssetRef<TextureAsset> normalAtlas;
+        // The render targets of the bake under way. They become the atlases a frame after the
+        // last view angle, when their mips are built — a half-made atlas is never drawn.
+        AssetRef<TextureAsset> bakeColorAtlas;
+        AssetRef<TextureAsset> bakeNormalAtlas;
         Miren::TextureHandle colorDepth{MIREN_INVALID_HANDLE};
         Miren::TextureHandle normalDepth{MIREN_INVALID_HANDLE};
         Miren::FrameBufferHandle colorFb{MIREN_INVALID_HANDLE};
         Miren::FrameBufferHandle normalFb{MIREN_INVALID_HANDLE};
-        int bakedTiles = 0; // == TILES → done (FB/depth released)
+        bool baking = false;
+        int bakedTiles = 0; // of the bake under way; == TILES → the targets wait for their mips
         glm::vec3 boundsMin{0.f};
         glm::vec3 boundsMax{1.f};
         float crownMetallic = 0.f;   // crown surface of the species (see View)
         float crownRoughness = 1.f;
         float crownTranslucency = 0.f;
+        // The seasons of the crown: the fields of its material named season* (seasonal,
+        // seasonLeafOutStart ...). Not seasonal — an evergreen: one look the whole year.
+        struct Season {
+            bool seasonal = false;
+            float leafOutStart = 0.f;
+            float leafOutEnd = 0.f;
+            float turnStart = 0.f;
+            float turnEnd = 0.f;
+            float turnLength = 0.f;
+            float holdA = 0.f;
+            float holdB = 0.f;
+            float holdSpread = 0.f;
+        };
+        Season season;
+        int seasonLook = 0; // of the atlases, or of the bake under way
     };
 
+    // The look of the crown at a time of the year as a number: another number — another atlas.
+    static int seasonLookOf(const Entry &entry, float year);
+    void beginBake(Entry &entry);
     void bakeTile(Entry &entry, int tile);
     void releaseBakeResources(Entry &entry);
 

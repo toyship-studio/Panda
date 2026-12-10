@@ -84,11 +84,11 @@ Miren::ProgramHandle Renderer3D::bindShadowDepthProgram(
     if (!castsShadow(material)) { return MIREN_INVALID_HANDLE; }
     // A caster with its OWN depth variant (the shadowVariant of the shader — like
     // instancedVariant): the impostor billboard turns the quad towards the light in the vertex
-    // shader, the builtin shadow_depth cannot reproduce such geometry. The material fields are
-    // bound as a whole (the mask atlas + the parameters), the light direction comes with the
-    // scene blocks of the cascade view (begin).
+    // shader, a crown drops its leaves by the season — the builtin shadow_depth cannot reproduce
+    // either. The material fields are bound as a whole (the mask atlas + the parameters), the
+    // light direction comes with the scene blocks of the cascade view (begin).
     if (material) {
-        Miren::ProgramHandle shadowVariant = material->getShaderAsset()->getShadowMirenHandle();
+        Miren::ProgramHandle shadowVariant = material->getShaderAsset()->getShadowMirenHandle(instanced);
         if (shadowVariant.isValid()) {
             Miren::setState(buildShadowRenderState(material));
             Miren::setDepthBias(0.f, m_sceneLighting.shadows.slopeBias);
@@ -257,7 +257,7 @@ void Renderer3D::submitInstanced(
         // casts a shadow only with its OWN depth variant of the shader (the impostor billboard).
         AssetRef<ShaderAsset> shader =
             _material ? _material->getShaderAsset() : AssetRef<ShaderAsset>();
-        if (!shader || !shader->getShadowMirenHandle().isValid()) { return; }
+        if (!shader || !shader->getShadowMirenHandle(true).isValid()) { return; }
     }
     AssetRef<MaterialAsset> material = _material ? _material : StaticResources::instancedLitMaterial;
     drawInstancedPrimitive(
@@ -328,7 +328,7 @@ void Renderer3D::submitInstanced(
     if (m_mode == RenderingMode::SHADOW_DEPTH && draw.vertexLayout.id != StaticResources::generalVertexLayout.id) {
         // As for any instanced mesh: the builtin instanced depth knows only the common vertex.
         AssetRef<ShaderAsset> shader = draw.material ? draw.material->getShaderAsset() : AssetRef<ShaderAsset>();
-        if (!shader || !shader->getShadowMirenHandle().isValid()) { return; }
+        if (!shader || !shader->getShadowMirenHandle(true).isValid()) { return; }
     }
     AssetRef<MaterialAsset> material = draw.material.get() != nullptr ? draw.material : StaticResources::instancedLitMaterial;
     drawInstancedPrimitive(

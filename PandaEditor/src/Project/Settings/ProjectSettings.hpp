@@ -54,7 +54,8 @@ struct ProjectSettings final {
     // folder whose project.json does not name it is not opened (ProjectLoader::readName).
     std::string name;
     // "startWorld": the world the game starts in; it carries what that world reaches
-    // (context/export.md). The editor opens it when the session has no worlds.
+    // (context/export.md). The editor does not open it by itself: a project opens the worlds of
+    // its session (ProjectSession), and a session that names none opens no world.
     std::string startWorld;
     // "shaderFeatures": the shader features of the project (ShaderFeatures.hpp). Without the key
     // — every feature of the catalog, so a project keeps its look; the template writes the lean

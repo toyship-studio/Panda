@@ -70,7 +70,7 @@ bool AssetDocuments::setMaterialShader(AssetId materialId, AssetId shaderId) {
     material->setShader(AssetRef<ShaderAsset>(shaderId));
     material->updateFields();
     if (MaterialData *tmpl = AssetHandlerEditor::builtinShaderFieldTemplate(shaderId)) {
-        AssetHandlerEditor::syncMaterialFieldsWithTemplate(material->getInputs(), *tmpl);
+        material->getInputs().conformTo(*tmpl);
     }
     material->setChanged(true);
     return true;

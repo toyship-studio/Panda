@@ -182,10 +182,10 @@ Asset *AssetHandlerEditor::loadInternal(AssetId id, bool forcedReload) {
             // Updating fields is only for editor. In runtime no shader reflection used, only
             // loading material data
             material->updateFields();
-            // Builtin shaders have no reflection — the fields are kept consistent with the template on
+            // Builtin shaders have no reflection — the fields are made those of the template on
             // load as well (the file may have been saved before the shader change).
             if (MaterialData *fieldsTemplate = builtinShaderFieldTemplate(dataDto.shader)) {
-                syncMaterialFieldsWithTemplate(material->getInputs(), *fieldsTemplate);
+                material->getInputs().conformTo(*fieldsTemplate);
             }
             asset = material;
             removeMissingFiles(id);
@@ -395,27 +395,6 @@ bool AssetHandlerEditor::canImport(const path_t &path) {
 MaterialData *AssetHandlerEditor::builtinShaderFieldTemplate(AssetId shaderId) {
     const ShaderTemplate *shaderTemplate = GameContext::getExtensions().shaderTemplates.find(shaderId);
     return shaderTemplate && shaderTemplate->material ? &shaderTemplate->material->getInputs() : nullptr;
-}
-
-void AssetHandlerEditor::syncMaterialFieldsWithTemplate(MaterialData &data, MaterialData tmpl) {
-    for (int i = static_cast<int>(data.inputs.size()) - 1; i >= 0; --i) {
-        if (!tmpl.hasField(data.inputs[i].name)) { data.inputs.erase(data.inputs.begin() + i); }
-    }
-    for (auto &tmplField : tmpl.inputs) {
-        if (!data.hasField(tmplField.name)) {
-            data.addField(tmplField);
-            continue;
-        }
-        MaterialField &field = data.getField(tmplField.name);
-        if (field.type != tmplField.type) {
-            // VEC4 ↔ COLOR — the same value shape: a change of interpretation does not reset the color.
-            const bool sameShape =
-                (field.type == MaterialFieldType::VEC4 || field.type == MaterialFieldType::COLOR) &&
-                (tmplField.type == MaterialFieldType::VEC4 || tmplField.type == MaterialFieldType::COLOR);
-            field.type = tmplField.type;
-            if (!sameShape) { field.value = tmplField.value; }
-        }
-    }
 }
 
 namespace {
@@ -649,8 +628,11 @@ void AssetHandlerEditor::scanProject() {
     }
 
     // The remaining newcomers get a full import (the same as dragging a file into the project).
+    // A model imports its pictures by their roles: one a model of this pass has registered is
+    // not imported again as a file of its own — that made a color of a normal map whenever the
+    // folder listed the model first.
     for (size_t i = 0; i < newFiles.size(); i++) {
-        if (!newFileTaken[i]) { registerAsset(newFiles[i]); }
+        if (!newFileTaken[i] && getAssetId(newFiles[i]) == 0) { registerAsset(newFiles[i]); }
     }
     // The remaining orphans are garbage (the data file was deleted externally).
     for (size_t i = 0; i < orphans.size(); i++) {

@@ -71,6 +71,15 @@ bool readPixelsRGBA8(
         const size_t size = static_cast<size_t>(texture.m_width) * texture.m_height * 4;
         pixels.resize(size);
         std::memcpy(pixels.data(), texture.m_data.data, size);
+    } else if (texture.m_format == Miren::R8) {
+        // One channel is what the device samples it as: red, no green and blue, opaque.
+        const size_t count = static_cast<size_t>(texture.m_width) * texture.m_height;
+        const uint8_t *reds = static_cast<const uint8_t *>(texture.m_data.data);
+        pixels.assign(count * 4, 0);
+        for (size_t index = 0; index < count; ++index) {
+            pixels[index * 4] = reds[index];
+            pixels[index * 4 + 3] = 255;
+        }
     } else {
         return false;
     }

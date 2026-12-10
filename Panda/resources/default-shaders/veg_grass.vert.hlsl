@@ -9,30 +9,12 @@
 // Strength/gustiness are system material fields (set by the engine, SceneWind); direction
 // and phases come from PANDA_WIND (the wind feature; without it the grass stands still).
 // windStrength=0 disables the branch — parity with default_lit.
-// MATERIAL_FIELDS is a full copy of the fragment shader layout (one std140 contract per program).
+// The fields are the block of the fragment shader (one declaration for the stages of a program:
+// panda/fields/veg_grass.hlsli).
 
 #include "panda/draw.hlsli"
 
-cbuffer MATERIAL_FIELDS {
-    float4 baseColorFactor;
-    float metallicFactor;
-    float roughnessFactor;
-    float normalScale;
-    float occlusionStrength;
-    float4 emissiveFactor;
-    uint alphaMode;
-    float alphaCutoff;
-    uint doubleSided;
-    float emissiveIntensity;
-    float viewFade;
-    float windStrength;
-    float windGustiness;
-    float4 rootColor; // tuft gradient — fragment shader (the vertex shader does not read it)
-    float4 tipColor;
-    // Per-tuft dissolve towards the far boundary of the flora layer (x — start, y — end, m from the
-    // camera). The template default is "do not fade out"; the terrain sets it as a runtime field.
-    float4 grassFade;
-};
+#include "panda/fields/veg_grass.hlsli"
 
 #if PANDA_FEATURE_WIND
 #include "panda/wind.hlsli"

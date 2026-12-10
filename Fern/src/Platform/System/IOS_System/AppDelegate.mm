@@ -1,28 +1,29 @@
 #import "AppDelegate.h"
-#import "UIKitWindow/WonderController.h"
+#import "SceneDelegate.h"
 
 #import <filesystem>
-
-extern int startApp(int argc, const char **argv);
 
 std::filesystem::path g_ios_resources_path;
 
 @implementation WonderAppDelegate
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
-    WonderController* controller = [[WonderController alloc] init];
-    _window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-
-    NSString* path = NSBundle.mainBundle.resourcePath;
-    g_ios_resources_path = path.UTF8String;
-    NSLog(@"Resources path: %@", path);
-
-    _window.rootViewController = controller;
-    [_window makeKeyAndVisible];
-
-    startApp(0, nullptr);
-
+    g_ios_resources_path = NSBundle.mainBundle.resourcePath.UTF8String;
     return YES;
+}
+
+// The scene life cycle of UIKit, adopted here and not in the Info.plist of a game: UIKit asks
+// which delegate a scene gets. The game is the scene of the application. Any other one — a
+// display that was plugged in — gets none, and the system shows the game there by itself.
+- (UISceneConfiguration *)application:(UIApplication *)application
+    configurationForConnectingSceneSession:(UISceneSession *)connectingSceneSession
+                                   options:(UISceneConnectionOptions *)options {
+    UISceneConfiguration *configuration =
+        [[[UISceneConfiguration alloc] initWithName:nil sessionRole:connectingSceneSession.role] autorelease];
+    if ([connectingSceneSession.role isEqualToString:UIWindowSceneSessionRoleApplication]) {
+        configuration.delegateClass = [WonderSceneDelegate class];
+    }
+    return configuration;
 }
 
 @end

@@ -6,6 +6,7 @@
 #include "Panda/GameLogic/GameContext.hpp"
 #include <Foundation/GraphicsAPI.hpp>
 #include "Panda/Renderer/SceneBlocks.hpp"
+#include "Panda/Renderer/SceneSeason.hpp"
 #include "Panda/Renderer/ShaderInterface/ShaderBlocks.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -144,30 +145,9 @@ FloraImposter::View FloraImposter::ensure(const InstancedModel &model) {
             created->boundsMin = glm::vec3(-0.5f, 0.f, -0.5f);
             created->boundsMax = glm::vec3(0.5f, 1.f, 0.5f);
         }
-        // The atlas is in the HDR format of the scene: the color is baked in linear light
-        // (ambient=1 → albedo).
-        AssetHandler *handler = GameContext::getAssetHandler();
-        created->colorAtlas = handler->createRuntimeAsset<TextureAsset>(
-            atlasTextureCreate(Miren::TextureFormat::RGBA16F, COLOR_TILE_SIZE)
-        );
-        created->normalAtlas = handler->createRuntimeAsset<TextureAsset>(
-            atlasTextureCreate(Miren::TextureFormat::RGBA8, NORMAL_TILE_SIZE)
-        );
-        created->colorDepth = Miren::createTexture(atlasDepthCreate(COLOR_TILE_SIZE));
-        created->normalDepth = Miren::createTexture(atlasDepthCreate(NORMAL_TILE_SIZE));
-        Miren::FrameBufferAttachment colorAttachments[] = {
-            created->colorAtlas->getMirenHandle(), created->colorDepth
-        };
-        Miren::FrameBufferSpecification colorSpec(colorAttachments, 2);
-        created->colorFb = Miren::createFrameBuffer(colorSpec);
-        Miren::FrameBufferAttachment normalAttachments[] = {
-            created->normalAtlas->getMirenHandle(), created->normalDepth
-        };
-        Miren::FrameBufferSpecification normalSpec(normalAttachments, 2);
-        created->normalFb = Miren::createFrameBuffer(normalSpec);
         // The crown surface comes from the vegCrown material of the model (the first part that
         // has one): the billboard repeats the Cook-Torrance of the mesh crown (surfaceParams of
-        // the billboard).
+        // the billboard). Its seasons say when the atlas has to be baked again.
         for (const InstancedModel::Part &part : model.parts()) {
             InstancedModel::Draw draw;
             InstancedModel::resolve(part, draw);
@@ -179,10 +159,30 @@ FloraImposter::View FloraImposter::ensure(const InstancedModel &model) {
             created->crownMetallic = material->getFloatFieldValue("metallicFactor", 0.f);
             created->crownRoughness = material->getFloatFieldValue("roughnessFactor", 1.f);
             created->crownTranslucency = material->getFloatFieldValue("translucency", 0.f);
+            Entry::Season &season = created->season;
+            season.seasonal = material->getUIntFieldValue("seasonal", 0) != 0;
+            season.leafOutStart = material->getFloatFieldValue("seasonLeafOutStart", 0.f);
+            season.leafOutEnd = material->getFloatFieldValue("seasonLeafOutEnd", 0.f);
+            season.turnStart = material->getFloatFieldValue("seasonTurnStart", 0.f);
+            season.turnEnd = material->getFloatFieldValue("seasonTurnEnd", 0.f);
+            season.turnLength = material->getFloatFieldValue("seasonTurnLength", 0.f);
+            season.holdA = material->getFloatFieldValue("seasonHoldA", 0.f);
+            season.holdB = material->getFloatFieldValue("seasonHoldB", 0.f);
+            season.holdSpread = material->getFloatFieldValue("seasonHoldSpread", 0.f);
             break;
         }
+        created->seasonLook = seasonLookOf(*created, SceneSeason::yearPhase());
+        beginBake(*created);
         m_entries.push_back(std::move(created));
         entry = m_entries.back().get();
+    } else if (!entry->baking) {
+        // Another time of the year, another crown: the atlas is baked again, and the billboards
+        // keep the one they have until it is whole.
+        const int look = seasonLookOf(*entry, SceneSeason::yearPhase());
+        if (look != entry->seasonLook) {
+            entry->seasonLook = look;
+            beginBake(*entry);
+        }
     }
 
     view.colorAtlas = entry->colorAtlas;
@@ -194,22 +194,69 @@ FloraImposter::View FloraImposter::ensure(const InstancedModel &model) {
     view.crownMetallic = entry->crownMetallic;
     view.crownRoughness = entry->crownRoughness;
     view.crownTranslucency = entry->crownTranslucency;
-    view.ready = entry->bakedTiles >= TILES;
+    view.ready = entry->colorAtlas.isValid();
     return view;
+}
+
+int FloraImposter::seasonLookOf(const Entry &entry, float year) {
+    const Entry::Season &season = entry.season;
+    if (!season.seasonal) { return 0; } // an evergreen, or no seasons at all
+    // The same reading of the fields as panda/season.hlsli, for a tree with no lot of its own
+    // (the bake mutes the spread between trees). Summer — every leaf open, none turning — and
+    // the bare crown are one look each; between them the year goes in steps.
+    constexpr int SUMMER_LOOK = -1;
+    constexpr int BARE_LOOK = -2;
+    constexpr float STEPS_PER_YEAR = 64.f;
+    if (year >= season.leafOutEnd && year < season.turnStart) { return SUMMER_LOOK; }
+    const float longestHold = glm::max(glm::max(season.holdA, season.holdB), 0.f) * (1.f + std::abs(season.holdSpread));
+    const float lastFall = season.turnEnd + glm::max(season.turnLength, 1.0e-4f) + longestHold;
+    if (year >= lastFall || (year < season.leafOutStart && year + 1.f >= lastFall)) { return BARE_LOOK; }
+    return static_cast<int>(year * STEPS_PER_YEAR);
+}
+
+void FloraImposter::beginBake(Entry &entry) {
+    // The atlas is in the HDR format of the scene: the color is baked in linear light
+    // (ambient=1 → albedo).
+    AssetHandler *handler = GameContext::getAssetHandler();
+    entry.bakeColorAtlas = handler->createRuntimeAsset<TextureAsset>(
+        atlasTextureCreate(Miren::TextureFormat::RGBA16F, COLOR_TILE_SIZE)
+    );
+    entry.bakeNormalAtlas = handler->createRuntimeAsset<TextureAsset>(
+        atlasTextureCreate(Miren::TextureFormat::RGBA8, NORMAL_TILE_SIZE)
+    );
+    entry.colorDepth = Miren::createTexture(atlasDepthCreate(COLOR_TILE_SIZE));
+    entry.normalDepth = Miren::createTexture(atlasDepthCreate(NORMAL_TILE_SIZE));
+    Miren::FrameBufferAttachment colorAttachments[] = {entry.bakeColorAtlas->getMirenHandle(), entry.colorDepth};
+    Miren::FrameBufferSpecification colorSpec(colorAttachments, 2);
+    entry.colorFb = Miren::createFrameBuffer(colorSpec);
+    Miren::FrameBufferAttachment normalAttachments[] = {entry.bakeNormalAtlas->getMirenHandle(), entry.normalDepth};
+    Miren::FrameBufferSpecification normalSpec(normalAttachments, 2);
+    entry.normalFb = Miren::createFrameBuffer(normalSpec);
+    entry.bakedTiles = 0;
+    entry.baking = true;
 }
 
 void FloraImposter::processBaking() {
     for (auto &entry : m_entries) {
-        if (entry->bakedTiles >= TILES) { continue; }
+        if (!entry->baking) { continue; }
+        if (entry->bakedTiles >= TILES) {
+            // The mips were built after the frame of the last view angle: the targets are whole
+            // atlases now, and the ones before them go with their last reference.
+            entry->colorAtlas = std::move(entry->bakeColorAtlas);
+            entry->normalAtlas = std::move(entry->bakeNormalAtlas);
+            entry->bakeColorAtlas = {};
+            entry->bakeNormalAtlas = {};
+            entry->baking = false;
+            continue;
+        }
         bakeTile(*entry, entry->bakedTiles);
         entry->bakedTiles++;
         if (entry->bakedTiles >= TILES) {
             releaseBakeResources(*entry);
-            // The mip chains of the atlases are built from the finished mip 0: the command is
-            // executed after this frame is rendered (the last view angle is already in the atlas),
-            // the billboards start being drawn from the next one (ready from this moment).
-            Miren::generateTextureMipmaps(entry->colorAtlas->getMirenHandle());
-            Miren::generateTextureMipmaps(entry->normalAtlas->getMirenHandle());
+            // The mip chains are built from the finished mip 0: the command is executed after
+            // this frame is rendered (the last view angle is already in the target).
+            Miren::generateTextureMipmaps(entry->bakeColorAtlas->getMirenHandle());
+            Miren::generateTextureMipmaps(entry->bakeNormalAtlas->getMirenHandle());
         }
         return; // one view angle per frame
     }
@@ -279,6 +326,10 @@ void FloraImposter::bakeTile(Entry &entry, int tile) {
                 ? std::get<float>(*systemWind)
                 : 0.f;
         if (savedWind != 0.f) { MaterialSystemValues::set("windStrength", 0.f); }
+        // So is the spread of the season between trees: the atlas is the tree of the year of
+        // the scene, not the one whose lot the origin happens to draw.
+        const float savedTreeSpread = material->getFloatFieldValue("seasonTreeSpread", 0.f);
+        if (savedTreeSpread != 0.f) { material->setFieldValue("seasonTreeSpread", 0.f); }
 
         // Color: the primitive's material as is (textures/cutoff/fields), ambient light.
         Miren::ProgramHandle colorShader = material->getShaderAsset()->getMirenHandle();
@@ -339,6 +390,7 @@ void FloraImposter::bakeTile(Entry &entry, int tile) {
         if (suppressDoubleSided) { material->setFieldValue("doubleSided", savedDoubleSided); }
         if (savedViewFade != 0.f) { material->setFieldValue("viewFade", savedViewFade); }
         if (savedWind != 0.f) { MaterialSystemValues::set("windStrength", savedWind); }
+        if (savedTreeSpread != 0.f) { material->setFieldValue("seasonTreeSpread", savedTreeSpread); }
     }
 }
 

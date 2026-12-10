@@ -2,19 +2,7 @@
 // so a material can switch between lit and pbr shaders without recreating its inputs.
 
 cbuffer MATERIAL_FIELDS {
-    float4 baseColorFactor;
-    float metallicFactor;
-    float roughnessFactor;
-    float normalScale;
-    float occlusionStrength;
-    float4 emissiveFactor;
-    uint alphaMode;
-    float alphaCutoff;
-    uint doubleSided;
-    float emissiveIntensity; // HDR: glow multiplier (may be > 1)
-    // Glass (with alphaMode 2): the share of the light that goes through the surface instead of
-    // being scattered by it. 0 — an ordinary surface, 1 — clear glass: only its reflections are seen.
-    float transmissionFactor;
+#include "panda/fields/lit.hlsli"
 };
 
 #include "panda/lighting.hlsli"

@@ -40,7 +40,7 @@ both need version 14 or newer on Apple Silicon. iOS is an export target; Android
 | Folder | Content |
 |---|---|
 | `Foundation` | the bottom layer: logging, asserts, the allocator and the memory blob, the profiler, platform and graphics API detection |
-| `Fern` | platform layer: windows, OS events, input, graphics context |
+| `Fern` | platform layer: windows, OS events, input, graphics context, network, files |
 | `Miren`, `MirenTools` | rendering backend library and the shader tools |
 | `Rain` | field reflection and serialization (JSON, binary) |
 | `PandaAsync` | worker pool, priority queues, main-thread completions |
@@ -51,7 +51,7 @@ both need version 14 or newer on Apple Silicon. iOS is an export target; Android
 | `PandaEditor` | the editor |
 | `PandaRuntime` | the runtime of exported games |
 | `PandaSDK` | the public SDK: the Bamboo scripting API, CMake package, documentation |
-| `Vendor` | third-party libraries |
+| `Vendor` | third-party libraries of the engine; a library that builds alone keeps its own in `<Folder>/Vendor` |
 | `context` | engineering documentation: subsystem contracts and plans |
 | `scripts` | configure, build and run scripts |
 
@@ -155,7 +155,8 @@ license; Panda is free and its source is public.
 
 The libraries that are useful on their own, `Foundation`, `PandaAsync`, `Fern`, `Miren`, `Rain` and
 `PandaUI`, are licensed under the MIT License instead: the `LICENSE.txt` in each of these folders. The
-game engine condition does not apply to them.
+game engine condition does not apply to them. Each of them builds from its folder alone
+(`cmake -S Rain -B build`) and has a `Readme.md` of its own.
 
 The license covers the code and the resources. It does not cover the Marks: the names Panda, Panda
 Engine, PandaEditor and Toyship, the panda logos, the app icons and the mascots identify the

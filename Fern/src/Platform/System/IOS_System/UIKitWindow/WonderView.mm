@@ -5,6 +5,11 @@
 
 #include <Foundation/Profile.hpp>
 
+#include <algorithm>
+#include <climits>
+#include <utility>
+#include <vector>
+
 #import <OpenGLES/ES3/gl.h>
 #ifdef PANDA_GRAPHICS_METAL
 #import <QuartzCore/CAMetalLayer.h>
@@ -22,6 +27,12 @@ EventQueue* getEventQueue();
     CFTimeInterval lastFrameTimestamp;
     BOOL hasPostedSize;
     BOOL hasFrameTimestamp;
+    // The fingers on the screen, each with the id it got when it came down. A UITouch object does
+    // not name a touch: UIKit hands the same object to the finger that lands right after another
+    // one lifted, and a game that asks for the touches once a frame would take the two for one
+    // finger that jumped across the screen. The object is only the key while its finger is down.
+    std::vector<std::pair<const void *, int>> fingers;
+    int lastTouchId;
 }
 
 // MARK: - Init
@@ -41,6 +52,7 @@ EventQueue* getEventQueue();
     hasFrameTimestamp = NO;
     lastPostedSize = CGSizeMake(0, 0);
     lastFrameTimestamp = 0;
+    lastTouchId = 0;
     [self setupPlatform];
     [self initDisplayLink];
 }
@@ -116,38 +128,59 @@ EventQueue* getEventQueue();
     [self refreshMetricsAndPostResize:YES];
 }
 
-- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    for (UITouch *touch in touches) {
-        CGPoint touchLocation = [touch locationInView:self];
-        // touchLocation.x *= self.contentScaleFactor;
-        // touchLocation.y *= self.contentScaleFactor;
-        // printf("TOUCH BEGAN: %d\n", touch.hash);
-        getEventQueue()->postTouchBeganEvent(int(touch.hash), touchLocation.x, touchLocation.y, nullptr);
+// The id of a finger: a number of its own from the moment it comes down, never given to another
+// one (Fern/Events/TouchEvents.hpp). 0 — a finger this view did not see come down.
+- (int)idOfFinger:(UITouch *)touch {
+    const void *key = (__bridge const void *)touch;
+    for (const auto &finger : fingers) {
+        if (finger.first == key) { return finger.second; }
     }
+    return 0;
 }
 
-- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     for (UITouch *touch in touches) {
-        // printf("TOUCH ENDED: %d\n", touch.hash);
-        getEventQueue()->postTouchEndedEvent(int(touch.hash), nullptr);
+        const void *key = (__bridge const void *)touch;
+        // A finger whose end never came (it cannot, but the table must not grow by it).
+        fingers.erase(
+            std::remove_if(fingers.begin(), fingers.end(), [key](const auto &finger) { return finger.first == key; }), fingers.end()
+        );
+        lastTouchId = lastTouchId == INT_MAX ? 1 : lastTouchId + 1;
+        fingers.emplace_back(key, lastTouchId);
+        CGPoint touchLocation = [touch locationInView:self];
+        getEventQueue()->postTouchBeganEvent(lastTouchId, touchLocation.x, touchLocation.y, nullptr);
     }
 }
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     for (UITouch *touch in touches) {
+        const int touchId = [self idOfFinger:touch];
+        if (touchId == 0) { continue; }
         CGPoint touchLocation = [touch locationInView:self];
-        // touchLocation.x *= self.contentScaleFactor;
-        // touchLocation.y *= self.contentScaleFactor;
-        // printf("TOUCH MOVED: %d\n", touch.hash);
-        getEventQueue()->postTouchMovedEvent(int(touch.hash), touchLocation.x, touchLocation.y, nullptr);
+        getEventQueue()->postTouchMovedEvent(touchId, touchLocation.x, touchLocation.y, nullptr);
     }
 }
 
-- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+// A finger left the screen, or the system took the touches away (a call, a gesture of its own):
+// either way the touch is over.
+- (void)endFingers:(NSSet<UITouch *> *)touches {
     for (UITouch *touch in touches) {
-        // printf("TOUCH CANCELLED: %d\n", touch.hash);
-        getEventQueue()->postTouchEndedEvent(int(touch.hash), nullptr);
+        const int touchId = [self idOfFinger:touch];
+        if (touchId == 0) { continue; }
+        const void *key = (__bridge const void *)touch;
+        fingers.erase(
+            std::remove_if(fingers.begin(), fingers.end(), [key](const auto &finger) { return finger.first == key; }), fingers.end()
+        );
+        getEventQueue()->postTouchEndedEvent(touchId, nullptr);
     }
+}
+
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self endFingers:touches];
+}
+
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self endFingers:touches];
 }
 
 @end

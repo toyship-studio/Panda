@@ -77,6 +77,80 @@ namespace {
         return materialData;
     }
 
+    // What the file says for the engine (AssetInfo::GltfMaterial::pandaFields) on the fields the
+    // material has. A field takes a value of its own type — a number, four numbers (a color as
+    // the material file holds it: in sRGB), a picture; a name the material does not have, or a
+    // value of another shape, is left out.
+    void applyEngineFields(
+        MaterialData &materialData,
+        const AssetInfo::GltfMaterial &materialMeta,
+        const std::unordered_map<path_t, AssetId> &pathIndex
+    ) {
+        for (const AssetInfo::GltfMaterial::PandaField &engineField : materialMeta.pandaFields) {
+            const auto field = materialData.findField(engineField.name);
+            if (field == materialData.inputs.end() || field->runtime) { continue; }
+            const float *number = std::get_if<float>(&engineField.value);
+            const Vec4 *vector = std::get_if<Vec4>(&engineField.value);
+            const path_t *picture = std::get_if<path_t>(&engineField.value);
+            switch (field->type) {
+                case MaterialFieldType::FLOAT:
+                    if (number != nullptr) { field->value = *number; }
+                    break;
+                case MaterialFieldType::UINT:
+                    if (number != nullptr) { field->value = static_cast<uint32_t>(std::max(*number, 0.f) + 0.5f); }
+                    break;
+                case MaterialFieldType::VEC4:
+                case MaterialFieldType::COLOR:
+                    if (vector != nullptr) { field->value = *vector; }
+                    break;
+                case MaterialFieldType::TEXTURE:
+                    if (picture != nullptr) {
+                        const AssetRef<Asset> texture = findImportedTexture(pathIndex, *picture);
+                        if (texture.getId() != 0) { field->value = texture; }
+                    }
+                    break;
+                default: break;
+            }
+        }
+    }
+
+    // A picture read by its exact values (an id map, a lookup table): linear, not compressed, one
+    // level, no filtering.
+    void makeExact(AssetInfo::TextureSettings &settings) {
+        settings.minFiltering = Miren::NEAREST;
+        settings.magFiltering = Miren::NEAREST;
+        settings.numMips = 1;
+        settings.srgb = false;
+        settings.compressed = false;
+    }
+
+    bool sameSettings(const AssetInfo::TextureSettings &left, const AssetInfo::TextureSettings &right) {
+        return left.minFiltering == right.minFiltering && left.magFiltering == right.magFiltering &&
+               left.numMips == right.numMips && left.srgb == right.srgb && left.compressed == right.compressed;
+    }
+
+    // An image that has nothing but its red channel — green and blue 0, alpha 255 in every pixel —
+    // is stored as that channel: R8 samples the same and takes a quarter of the memory. For
+    // linear data only: R8 has no sRGB variant.
+    bool keepRedChannelOnly(Miren::TextureCreate &create) {
+        if (create.m_format != Miren::RGBA8 || create.m_isCubeMap || create.m_dataMips != 0 || !create.m_data.data) {
+            return false;
+        }
+        const size_t count = static_cast<size_t>(create.m_width) * create.m_height;
+        const uint8_t *pixels = static_cast<const uint8_t *>(create.m_data.data);
+        for (size_t index = 0; index < count; ++index) {
+            const uint8_t *pixel = pixels + index * 4;
+            if (pixel[1] != 0 || pixel[2] != 0 || pixel[3] != 255) { return false; }
+        }
+        Foundation::Memory red = Foundation::Memory::alloc(static_cast<uint32_t>(count));
+        uint8_t *reds = static_cast<uint8_t *>(red.data);
+        for (size_t index = 0; index < count; ++index) { reds[index] = pixels[index * 4]; }
+        create.m_data.release();
+        create.m_data = red;
+        create.m_format = Miren::R8;
+        return true;
+    }
+
     MaterialData
     mergeMaterialDataPreservingExisting(const MaterialData &importedData, const MaterialData &existingData) {
         MaterialData mergedData = importedData;
@@ -131,11 +205,11 @@ void AssetImportPipeline::registerAsset(const path_t &path) {
 }
 
 void AssetImportPipeline::importTextureSourceAsset(const path_t &path) {
-    importTextureSourceAssetAs(path, true);
+    importTextureSourceAssetAs(path, TextureUse::Color);
 }
 
 void AssetImportPipeline::importHdrTextureSourceAsset(const path_t &path) {
-    importTextureSourceAssetAs(path, false);
+    importTextureSourceAssetAs(path, TextureUse::Data);
 }
 
 void AssetImportPipeline::setTextureSrgb(AssetId id, bool srgb) {
@@ -185,8 +259,9 @@ void AssetImportPipeline::setTextureMips(AssetId id, uint32_t numMips) {
     if (m_handler.isLoaded(id)) { m_handler.loadInternal(id, true); }
 }
 
-void AssetImportPipeline::importTextureSourceAssetAs(const path_t &path, bool srgb) {
+void AssetImportPipeline::importTextureSourceAssetAs(const path_t &path, TextureUse use) {
     path_t sourceAssetPath = std::filesystem::relative(path, m_handler.m_projectPath);
+    const bool srgb = use == TextureUse::Color;
 
     auto existingAssetIt = m_handler.m_registeredAssets.find(sourceAssetPath);
     if (existingAssetIt != m_handler.m_registeredAssets.end()) {
@@ -195,10 +270,15 @@ void AssetImportPipeline::importTextureSourceAssetAs(const path_t &path, bool sr
             LOG_ERROR_EDITOR("%s is registered as an asset of another kind already.", sourceAssetPath.string().c_str());
             return;
         }
-        // Repeated import (for example, gltf refines the sRGB role of a texture).
+        // Repeated import: a gltf refines what the texture is — the sRGB role of a color or a
+        // data map (the rest of its settings is the user's), every setting of an exact one (they
+        // are what makes it readable at all).
         AssetInfo::TextureSettings &meta = std::get<AssetInfo::TextureSettings>(info.settings);
-        if (meta.srgb == srgb) { return; }
-        meta.srgb = srgb;
+        AssetInfo::TextureSettings refined = meta;
+        refined.srgb = srgb;
+        if (use == TextureUse::Exact) { makeExact(refined); }
+        if (sameSettings(meta, refined)) { return; }
+        meta = refined;
         m_handler.savePmeta(existingAssetIt->second);
         if (m_handler.isLoaded(existingAssetIt->second)) { m_handler.reload(existingAssetIt->second); }
         return;
@@ -212,6 +292,7 @@ void AssetImportPipeline::importTextureSourceAssetAs(const path_t &path, bool sr
     meta.magFiltering = Miren::LINEAR;
     meta.numMips = 16; // full pyramid (backends clamp it to the actual size)
     meta.srgb = srgb;
+    if (use == TextureUse::Exact) { makeExact(meta); }
     info.settings = meta;
     m_handler.m_registry[info.id] = info;
     m_handler.registerPath(info.id, sourceAssetPath); // the cook itself happens lazily on the first load
@@ -294,8 +375,9 @@ bool AssetImportPipeline::refreshMeshSettings(AssetId assetId) {
 }
 
 // The cooked file of a texture (.Panda/Textures/<path>.ptex) is derived from the source image
-// and from the settings that change its bytes: `compressed` (BC7 with its mips, or RGBA8) and,
-// for a compressed one, `srgb` (the mips of a color texture are filtered in linear light). It is
+// and from the settings that change its bytes: `compressed` (BC7 with its mips, or RGBA8) and
+// `srgb` (the mips of a compressed color texture are filtered in linear light; linear data that
+// is not compressed and has only its red channel is stored as R8 — keepRedChannelOnly). It is
 // cooked again when the source is another file than the one it was made from, when the file is of
 // another version of the format and when it is not what the settings ask for. "Another file" is
 // told by the time: a cooked file carries the modification time of its source
@@ -322,10 +404,13 @@ bool AssetImportPipeline::ensureTextureIsCooked(
         } else if (cooked.timeOfSource ? sourceTime != cookedTime : sourceTime > cookedTime) {
             shouldRecook = true;
         } else {
-            // What can be compressed (an 8-bit image) is, when the settings say so.
+            // What can be compressed (an 8-bit image) is, when the settings say so. One channel
+            // is for linear data: a color needs the four it came with.
             const bool isCompressed = Miren::TextureCreate::isCompressedFormat(cooked.format);
-            const bool compressible = isCompressed || cooked.format == Miren::RGBA8;
-            shouldRecook = compressible && (isCompressed != settings.compressed || (isCompressed && cooked.srgbMips != settings.srgb));
+            const bool isRed = cooked.format == Miren::R8;
+            const bool compressible = isCompressed || isRed || cooked.format == Miren::RGBA8;
+            shouldRecook = compressible && (isCompressed != settings.compressed ||
+                                            (isCompressed && cooked.srgbMips != settings.srgb) || (isRed && settings.srgb));
             if (!shouldRecook && !cooked.timeOfSource) { AssetImporterBase::stampCookedTexture(cookedPath, sourcePath); }
         }
     }
@@ -339,6 +424,8 @@ bool AssetImportPipeline::ensureTextureIsCooked(
                 create.m_data.release();
                 create = compressed;
             }
+        } else if (!settings.srgb) {
+            keepRedChannelOnly(create);
         }
         cookedExists = AssetImporterBase::saveCookedTexture(cookedPath, create, create.isCompressed() && settings.srgb);
         create.m_data.release();
@@ -350,9 +437,11 @@ bool AssetImportPipeline::ensureTextureIsCooked(
 
 void AssetImportPipeline::importTexturesFromGltfMeta(const AssetInfo::MeshSettings &meta) {
     // Color space by role per the glTF spec: baseColor/emissive — sRGB,
-    // normal/metallicRoughness/occlusion — linear data.
+    // normal/metallicRoughness/occlusion — linear data. A picture a field of the engine's own
+    // part names (extras.panda) is read by its exact values.
     std::vector<path_t> srgbPaths;
     std::vector<path_t> linearPaths;
+    std::vector<path_t> exactPaths;
     srgbPaths.reserve(meta.materials.size() * 2);
     linearPaths.reserve(meta.materials.size() * 3);
     for (const AssetInfo::GltfMaterial &materialMeta : meta.materials) {
@@ -361,14 +450,21 @@ void AssetImportPipeline::importTexturesFromGltfMeta(const AssetInfo::MeshSettin
         appendUniqueTexturePath(linearPaths, materialMeta.metallicRoughnessTexturePath);
         appendUniqueTexturePath(linearPaths, materialMeta.normalTexturePath);
         appendUniqueTexturePath(linearPaths, materialMeta.occlusionTexturePath);
+        for (const AssetInfo::GltfMaterial::PandaField &field : materialMeta.pandaFields) {
+            if (const path_t *picture = std::get_if<path_t>(&field.value)) { appendUniqueTexturePath(exactPaths, *picture); }
+        }
     }
 
-    // Color ones go last: a file used both as data and as color stays sRGB.
+    // Color ones go after the data ones: a file used both as data and as color stays sRGB. The
+    // exact ones go last: their settings are what makes them readable at all.
     for (const path_t &texturePath : linearPaths) {
-        importTextureSourceAssetAs(m_handler.m_projectPath / texturePath, false);
+        importTextureSourceAssetAs(m_handler.m_projectPath / texturePath, TextureUse::Data);
     }
     for (const path_t &texturePath : srgbPaths) {
-        importTextureSourceAssetAs(m_handler.m_projectPath / texturePath, true);
+        importTextureSourceAssetAs(m_handler.m_projectPath / texturePath, TextureUse::Color);
+    }
+    for (const path_t &texturePath : exactPaths) {
+        importTextureSourceAssetAs(m_handler.m_projectPath / texturePath, TextureUse::Exact);
     }
 }
 
@@ -425,7 +521,8 @@ size_t AssetImportPipeline::createMaterialsFromGltf(AssetId meshAssetId) {
         // before keeps its shader and its values (a reimport adds only what it lacks).
         AssetId shader = BuiltinAsset::PBR_SHADER;
         std::ifstream existingMaterialFile(m_handler.m_projectPath / materialPath);
-        if (existingMaterialFile.is_open()) {
+        const bool madeBefore = existingMaterialFile.is_open();
+        if (madeBefore) {
             MaterialDataDto existingMaterialDataDto;
             Rain::JsonDecoder jsonDecoder;
             jsonDecoder.decode(existingMaterialFile, existingMaterialDataDto);
@@ -435,6 +532,27 @@ size_t AssetImportPipeline::createMaterialsFromGltf(AssetId meshAssetId) {
             materialData = mergeMaterialDataPreservingExisting(importedMaterialData, existingMaterialData);
             shader = existingMaterialDataDto.shader;
         }
+        // What the file says for the engine itself (extras.panda) is the exception: the shader it
+        // names and the fields it sets follow the file at every import — they are tuned in the
+        // tool that wrote them, and a file written again has to arrive.
+        if (materialMeta.pandaShader != 0 && materialMeta.pandaShader != shader) {
+            if (AssetHandlerEditor::builtinShaderFieldTemplate(materialMeta.pandaShader) != nullptr) {
+                shader = materialMeta.pandaShader;
+                if (madeBefore) {
+                    LOG_INFO_EDITOR("The material %s takes the shader its model names.", materialPath.string().c_str());
+                }
+            } else {
+                LOG_WARN_EDITOR(
+                    "The material %s is made for a shader this engine does not have (%llu): it keeps its own.",
+                    materialPath.string().c_str(), static_cast<unsigned long long>(materialMeta.pandaShader)
+                );
+            }
+        }
+        // The fields of a built-in shader are those of its template, in its order.
+        if (const MaterialData *fieldsTemplate = AssetHandlerEditor::builtinShaderFieldTemplate(shader)) {
+            materialData.conformTo(*fieldsTemplate);
+        }
+        applyEngineFields(materialData, materialMeta, m_handler.m_registeredAssets);
         if (!m_handler.documents().saveMaterial(materialInfo, materialData, shader)) { continue; }
 
         // A slot is bound only if it is still empty: a reimport does not overwrite the user's replacement.

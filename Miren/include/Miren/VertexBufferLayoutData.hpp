@@ -37,9 +37,9 @@ struct VertexBufferElement {
 class VertexBufferLayoutData {
 public:
     VertexBufferLayoutData()
-        : m_stride(0)
+        : m_elements()
         , m_elementsCount(0)
-        , m_elements() {}
+        , m_stride(0) {}
 
     virtual ~VertexBufferLayoutData() = default;
 

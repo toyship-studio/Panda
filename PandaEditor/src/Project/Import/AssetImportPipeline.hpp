@@ -34,10 +34,12 @@ public:
     );
     // Rebuilds the mesh meta from the gltf (reimport); slot bindings survive BY NAME.
     bool refreshMeshSettings(AssetId assetId);
-    // Imports the textures of glTF materials with sRGB/linear roles per the spec.
+    // Imports the textures of glTF materials with sRGB/linear roles per the spec, and the
+    // pictures the engine's own part of a material names (extras.panda) as exact data.
     void importTexturesFromGltfMeta(const AssetInfo::MeshSettings &meta);
     // Generates/updates the .mat files for the materials of the mesh meta; EMPTY slots are bound
-    // to the generated materials (user replacements are not overwritten).
+    // to the generated materials (user replacements are not overwritten). A material made before
+    // keeps its shader and values, but for what the file says for the engine itself.
     size_t createMaterialsFromGltf(AssetId meshAssetId);
 
     // Texture import settings: applied immediately (no document dirty state), persisted
@@ -53,7 +55,10 @@ private:
     void importTextureSourceAsset(const path_t &path);
     // Radiance .hdr (environment map): linear data, the cook is RGBA16F.
     void importHdrTextureSourceAsset(const path_t &path);
-    void importTextureSourceAssetAs(const path_t &path, bool srgb);
+    // What a picture is imported as: a color (sRGB), a data map (linear), or data read by its
+    // exact values — linear, not compressed, one level, no filtering.
+    enum class TextureUse { Color, Data, Exact };
+    void importTextureSourceAssetAs(const path_t &path, TextureUse use);
     void registerShaderAsset(const path_t &path);
     void registerMaterialAsset(const path_t &path);
     void registerMeshAsset(const path_t &path);

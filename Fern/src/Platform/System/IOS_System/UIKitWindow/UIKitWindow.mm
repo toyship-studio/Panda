@@ -1,5 +1,5 @@
 #import "UIKitWindow.h"
-#import "../AppDelegate.h"
+#import "../SceneDelegate.h"
 #ifdef PANDA_GRAPHICS_METAL
 #import "GraphicsContext/IOS_MetalContext.h"
 #else
@@ -20,12 +20,11 @@ UIKitWindow::UIKitWindow() {
     void (^createContext)(void) = ^{
         s_mainWindow = this;
         refreshMetricsFromView();
-        auto delegate = (WonderAppDelegate*)[UIApplication sharedApplication].delegate;
-        UIViewController *rootViewController = delegate.window.rootViewController;
+        UIView *view = FernIOSGameView();
 #ifdef PANDA_GRAPHICS_METAL
-        m_context = new IOS_MetalContext((CAMetalLayer*)[rootViewController view].layer);
+        m_context = new IOS_MetalContext((CAMetalLayer*)view.layer);
 #else
-        m_context = new GLES_Context((CAEAGLLayer*)[rootViewController view].layer);
+        m_context = new GLES_Context((CAEAGLLayer*)view.layer);
 #endif
     };
     if ([NSThread isMainThread]) {
@@ -44,8 +43,7 @@ UIKitWindow::~UIKitWindow() {
 void UIKitWindow::refreshMetricsFromView() {
     if (![NSThread isMainThread]) { return; }
 
-    auto delegate = (WonderAppDelegate*)[UIApplication sharedApplication].delegate;
-    UIView *view = delegate.window.rootViewController.view;
+    UIView *view = FernIOSGameView();
     const CGFloat scale = view.contentScaleFactor > 0 ? view.contentScaleFactor : UIScreen.mainScreen.nativeScale;
     CGSize size = view.bounds.size;
     UIEdgeInsets insets = view.safeAreaInsets;

@@ -11,6 +11,8 @@
 #include <MirenTools.hpp>
 
 #include <Panda/Assets/Base/AssetImporterBase.hpp>
+#include <Panda/Assets/StaticResources.hpp>
+#include <Panda/Renderer/SceneSeason.hpp>
 #include <Panda/Renderer/SceneWind.hpp>
 #include <Panda/Renderer/ShaderInterface/ShaderInterface.hpp>
 #include <Panda/GameLogic/GameContext.hpp>
@@ -115,6 +117,10 @@ void EditorLayer::onAttach() {
     // ShaderBlocks.hpp: a mismatch means the layout has drifted and the files were not regenerated.
     const std::string staleIncludes = ShaderInterface::checkIncludes(AssetImporterBase::getShaderIncludeRoot());
     if (!staleIncludes.empty()) { LOG_ERROR_EDITOR("%s", staleIncludes.c_str()); }
+    // The same for the field blocks of the built-in shader templates (panda/fields) against the
+    // template materials: a field missing on one side shifts every field after it.
+    const std::string shiftedFields = StaticResources::checkTemplateFields(AssetImporterBase::getShaderIncludeRoot());
+    if (!shiftedFields.empty()) { LOG_ERROR_EDITOR("%s", shiftedFields.c_str()); }
     Editor::selection().setWorld(shownWorld()); // the selection is of the world the editor shows
     m_play.initialize();
     m_viewports.init();
@@ -122,11 +128,12 @@ void EditorLayer::onAttach() {
     m_viewports.cameraController().setPosition({0.f, 0.f, 4.f});
     // A project of the launch that is not one: the start screen says why (it is built below).
     const std::string notOpened = m_loader.loadInitialData(m_launch.openLastProject, m_launch.project);
-    // A world applies its wind itself when its frame begins. Here the wind of the loaded world
-    // goes into SceneWind BEFORE the first frame and before the UI is built: the material tabs of
-    // the layout build their forms in applyDockLayout and must show the value of the system
-    // fields (windStrength/windGustiness) the world blows, not the default.
+    // A world applies its wind and its season itself when its frame begins. Here those of the
+    // loaded world are applied BEFORE the first frame and before the UI is built: the material
+    // tabs of the layout build their forms in applyDockLayout and must show the values of the
+    // system fields (windStrength, windGustiness, seasonPhase) of the world, not the defaults.
     SceneWind::apply(editingWorld().wind());
+    SceneSeason::apply(editingWorld().season());
     if (!m_loader.hasOpenedProject()) { updateWindowState(); }
     // The user's keys, next to the editor's settings.json; the menu is rebuilt by the listener.
     const path_t settingsPath = m_documents.editorSettingsFile().path();

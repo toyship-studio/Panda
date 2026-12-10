@@ -462,7 +462,7 @@ void EditorMcp::registerTools() {
         R"("x":{"type":"number"},"y":{"type":"number"},)"
         R"("toX":{"type":"number","description":"drag: where it ends."},"toY":{"type":"number"},)"
         R"("button":{"type":"string","enum":["left","right","middle"],"description":"drag, down, up: the button. Default left."},)"
-        R"("dx":{"type":"number","description":"scroll: the wheel, in lines; dy > 0 scrolls the content down."},"dy":{"type":"number"},)"
+        R"("dx":{"type":"number","description":"scroll: the wheel, in lines; dy > 0 goes towards the end of the content (what is below comes into view)."},"dy":{"type":"number"},)"
         R"("trackpad":{"type":"boolean","description":"scroll: a two-finger swipe of the trackpad instead of a wheel (a viewport and a preview orbit by it)."},)"
         R"("scale":{"type":"number","description":"pinch: the share the fingers move apart by, 0.2 — 20% larger, negative — smaller."},)"
         R"("steps":{"type":"integer","description":"drag: the frames of the movement, default 8. scroll: the events of the swipe, each by dx, dy; default 1."},)"
@@ -2154,7 +2154,6 @@ Mcp::PendingResult EditorMcp::gameInput(const Rain::Value &arguments) {
         g->button = button == "right" ? Fern::MouseButton::RIGHT : button == "middle" ? Fern::MouseButton::MIDDLE : Fern::MouseButton::LEFT;
     }
     if (arguments.isObject() && arguments.find("touches") != nullptr && arguments.find("touches")->isArray()) {
-        int id = 7000;
         for (const auto &t : arguments.find("touches")->items()) {
             Finger f;
             if (!t.isObject() || t.find("at") == nullptr || !pointArgument((*t.find("at")), f.at)) {
@@ -2162,7 +2161,9 @@ Mcp::PendingResult EditorMcp::gameInput(const Rain::Value &arguments) {
             }
             f.to = f.at;
             if (t.find("to") != nullptr && !pointArgument((*t.find("to")), f.to)) { return Mcp::ready(Mcp::ToolResult::error("to of a touch is [x, y]")); }
-            f.id = id++;
+            // An id of its own, as a window gives one to every finger (Fern/Events/TouchEvents.hpp):
+            // two gestures that follow each other, or overlap, are different fingers to the game.
+            f.id = ++m_gameFingers;
             g->fingers.push_back(f);
         }
     }

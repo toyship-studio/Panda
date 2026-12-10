@@ -27,7 +27,7 @@ one per PNG of the editor. For the current preview:
 | Gizmo | `gizmo-move`, `gizmo-rotate`, `gizmo-scale`, `space-local`, `space-world`, `maximize`, `restore` |
 | Navigation | `home`, `folder`, `folder-open`, `chevron-left`, `chevron-right`, `chevron-up` |
 | Views | `view-grid`, `view-list`, `sidebar` |
-| Objects and assets | `entity-cube`, `light-sun`, `light-point`, `camera`, `mesh`, `material`, `sprite`, `script`, `audio`, `globe` |
+| Objects and assets | `entity-cube`, `light-sun`, `light-point`, `camera`, `mesh`, `material`, `sprite`, `script`, `audio`, `globe`, `wind`, `season` |
 | Status | `info`, `warning`, `error` |
 | Settings and tools | `tune`, `configure`, `hammer`, `plugins` |
 | Panels (the visibility strip) | `panel-hierarchy`, `panel-inspector`, `panel-content-browser`, `panel-output`, `panel-statistics`, `panel-profiler`, `panel-world-settings`, `panel-viewport`, `panel-cmake`, `panel-bottom-dock` |

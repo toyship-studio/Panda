@@ -66,6 +66,8 @@ namespace BuiltinAsset {
     inline constexpr uint32_t FLORA_BILLBOARD_SHADOW_SHADER = 67;
     inline constexpr uint32_t FLORA_IMPOSTER_NORMAL_CROWN_SHADER = 68;
     inline constexpr uint32_t OCCLUSION_FALLBACK_TEXTURE = 69;
+    inline constexpr uint32_t VEG_CROWN_SHADOW_SHADER = 70;
+    inline constexpr uint32_t INSTANCED_VEG_CROWN_SHADOW_SHADER = 71;
 } // namespace BuiltinAsset
 
 } // namespace Panda

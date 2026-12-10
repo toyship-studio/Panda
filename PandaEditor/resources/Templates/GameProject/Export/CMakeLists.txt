@@ -188,6 +188,9 @@ elseif(PLATFORM_IOS)
         XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "${GAME_BUNDLE_IDENTIFIER}"
         RESOURCE "${APPLE_RESOURCES}"
         XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "iPhone Developer"
+        # The devices the game is made for: 1 is the iPhone, 2 the iPad. A game made for the
+        # iPhone alone runs on an iPad as a phone application, in a window the size of a phone.
+        XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
         BUILD_RPATH "@executable_path"
     )
     if(GAME_DEVELOPMENT_TEAM)

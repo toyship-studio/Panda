@@ -3,9 +3,9 @@
 // regular slot, as in any PBR) is RGB: the normal of EACH leaf/needle from the baker's 3D mesh
 // in card space (X right, Y up, Z outward), A is the stable random of the leaf (wind phases).
 // Tuft variability is a per-card rotation/UV mirroring baked into the vertices.
-// The MATERIAL_FIELDS layout = the pbr set + the crown fields AT THE END (std140 order):
-// the prefix matches PBR — the impostor normal pass binds the material fields as is and
-// cuts out the silhouette by the same alpha.
+// The fields are the lit set with the fields of the crown after it (panda/fields/veg_crown.hlsli):
+// a pass that knows only the lit set — the normal pass of the impostor bake — binds the block as
+// is and cuts out the silhouette by the same alpha.
 // Lighting: the normal of EACH leaf is the baked tile normal through the tangent basis of the
 // card PLANE (strength — the regular normalScale) at any distance: damping the per-leaf detail
 // by mip (leafDetail) made distant groves flat — the leaf mottling in the distance is exactly
@@ -14,30 +14,7 @@
 // from the material's metallic/roughness, the per-leaf wind flutter — independently. The impostor
 // bakes the same leaf normal (flora_imposter_normal_crown.frag is a copy of this branch).
 
-cbuffer MATERIAL_FIELDS {
-    float4 baseColorFactor;
-    float metallicFactor;
-    float roughnessFactor;
-    float normalScale;
-    float occlusionStrength;
-    float4 emissiveFactor;
-    uint alphaMode;
-    float alphaCutoff;
-    uint doubleSided;
-    float emissiveIntensity;
-    // Dissolve of cards turned edge-on to the camera (0 — off): without it the edge
-    // reads as a "glowing line". The field name is a contract with the impostor bake: it mutes
-    // viewFade during baking (8 ortho views would bake holes into the atlas permanently).
-    float viewFade;
-    // Foliage wind — a per-leaf oscillation of the NORMAL (see the branch in main): the geometry
-    // is static, the shadows and the silhouette are stable. Strength and gustiness are SYSTEM
-    // fields (same-named fields of all materials are set by the engine — the scene wind SceneWind);
-    // during the impostor bake the engine mutes windStrength (0 disables the branch).
-    float windStrength;  // strength: the flutter share in calm and the amplitude in a gust
-    float windGustiness; // gust contrast: 0 — a steady flow, 1 — lulls and squalls
-    float canopyNormal;  // leaf lighting basis: 0 — card plane, 1 — crown volume normal
-    float translucency;  // leaf translucency: share of sun through the blade when the sun is behind the leaf
-};
+#include "panda/fields/veg_crown.hlsli"
 
 #define PANDA_SHADOW_SINGLE_TAP // vegetation: a single compare tap (see panda/shadows.hlsli)
 #include "panda/lighting.hlsli"
@@ -45,6 +22,7 @@ cbuffer MATERIAL_FIELDS {
 #if PANDA_FEATURE_WIND
 #include "panda/wind.hlsli"
 #endif
+#include "panda/season.hlsli"
 
 Texture2D baseColorTexture;
 SamplerState baseColorTextureSampler;
@@ -52,6 +30,9 @@ SamplerState baseColorTextureSampler;
 // RGB is the leaf/needle normal in card space, A is the random of the leaf.
 Texture2D normalTexture;
 SamplerState normalTextureSampler;
+// The leaf map of the tile: which leaf a texel belongs to (panda/season.hlsli); read unfiltered.
+Texture2D leafMapTexture;
+SamplerState leafMapTextureSampler;
 
 struct PSInput {
     float4 position : SV_POSITION;
@@ -61,6 +42,8 @@ struct PSInput {
     float fragLight : TEXCOORD4;
     nointerpolation float3 fragTint : TEXCOORD6; // per-instance tone jitter (vert)
     float fragGust : TEXCOORD7; // gust energy — from the vertex shader (smooth over the world)
+    nointerpolation uint fragCard : TEXCOORD8; // the id of the card (the lots of its leaves)
+    nointerpolation float fragYear : TEXCOORD9; // the year of this tree (seasonTreeYear)
 };
 
 float3 hash3(float n) {
@@ -115,7 +98,11 @@ PSOutput main(PSInput input) {
     const float2 dx = uvDx * tileTexSize;
     const float2 dy = uvDy * tileTexSize;
     const float mip = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1.0));
-    const float alpha = tile.a * (1.0 + mip * 0.25);
+    // The season: the leaves that have not opened yet or have fallen are not in the coverage.
+    const LeafSeason season = leafSeason(
+        leafMapTexture, baseColorTexture, input.fragTexCoord, uvDx, uvDy, input.fragCard, input.fragYear
+    );
+    const float alpha = tile.a * (1.0 + mip * 0.25) * season.coverage;
     if (alpha < alphaCutoff) {
         discard;
     }
@@ -191,7 +178,18 @@ PSOutput main(PSInput input) {
     }
 #endif
     // Undo the shoot tile's brightness normalization (CROWN_BRIGHTNESS_GAIN).
-    const float3 albedo = baseColorFactor.rgb * input.fragTint * tile.rgb * 1.28;
+    float3 albedo = baseColorFactor.rgb * input.fragTint * tile.rgb * 1.28;
+    // The autumn color takes the place of the green and keeps the light and the dark of the blade
+    // (its veins, the shade baked into the tile): the luminance of the tile, about 0.2 on a lit
+    // green leaf, scales it.
+    [branch]
+    if (season.turned > 0.0) {
+        const float blade = min(dot(tile.rgb, float3(0.2126, 0.7152, 0.0722)) * 1.28 * 4.0, 1.4);
+        albedo = lerp(albedo, season.color * input.fragTint * blade, season.turned);
+    }
+    // Far away, where a pixel is leaves and the wood between them: what the fallen leaves held
+    // of its color is the wood now.
+    albedo = lerp(albedo, baseColorFactor.rgb * input.fragTint * season.woodColor * 1.28, season.wood);
     const float metallic = saturate(metallicFactor);
     const float roughness = clamp(roughnessFactor, 0.04, 1.0);
     const float3 f0 = lerp(float3(0.04, 0.04, 0.04), albedo, metallic);
@@ -240,8 +238,8 @@ PSOutput main(PSInput input) {
         );
     }
 
-    const float3 ambient = ambientColorIntensity.rgb * ambientColorIntensity.w * albedo *
-                           ambientOcclusion(volume);
+    // The light of the sky: from the side a leaf faces and, through the blade, from behind it.
+    const float3 ambient = foliageAmbientLight(leafNormal, translucency) * albedo * ambientOcclusion(volume);
     const float3 color = (ambient + lighting) * input.fragLight;
 
     PSOutput output;

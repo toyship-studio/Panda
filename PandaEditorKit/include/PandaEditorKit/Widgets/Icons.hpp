@@ -59,6 +59,7 @@ namespace Ic {
     inline constexpr const char *Script = "script";
     inline constexpr const char *Globe = "globe";
     inline constexpr const char *Wind = "wind"; // the wind of a world (WindComponent)
+    inline constexpr const char *Season = "season"; // the season of a world (SeasonComponent): a leaf
     inline constexpr const char *Audio = "audio";
     inline constexpr const char *Trash = "trash";
     inline constexpr const char *Configure = "tune";          // settings (sliders)

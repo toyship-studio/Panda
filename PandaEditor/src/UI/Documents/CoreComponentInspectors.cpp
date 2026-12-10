@@ -384,6 +384,16 @@ namespace {
             ->setHelp("Where it blows to, degrees in the ground plane: 0 — along +X");
     }
 
+    // The season of the world: the time of its year.
+    void buildSeason(CollapsibleSection &section, const ComponentInspectorContext &context) {
+        const ComponentForm<Panda::SeasonComponent> form(context);
+        const auto data = form.data;
+        const auto emit = form.commit;
+        addMainRow(section, form, "season", "The season of the world; another one is a spare");
+        addNumberRow(section, "Year", 0.f, 1.f, data->year, [data, emit](float v) { data->year = v; emit(); }, "year")
+            ->setHelp("0 — spring begins, 0.25 — summer, 0.5 — autumn, 0.75 — winter");
+    }
+
     // component — the name of the type in the registry of the engine (the key of the world file).
     template<typename T>
     ComponentInspector inspectorOf(
@@ -414,6 +424,7 @@ void registerCoreComponentInspectors(EditorExtensions &extensions) {
     inspectors.add(inspectorOf<PointLightComponent>("pointLightComponent", "Point Light", Ic::LightPoint, buildPointLight));
     inspectors.add(inspectorOf<SkyComponent>("skyComponent", "Sky", Ic::Globe, buildSky, false));
     inspectors.add(inspectorOf<WindComponent>("windComponent", "Wind", Ic::Wind, buildWind));
+    inspectors.add(inspectorOf<SeasonComponent>("seasonComponent", "Season", Ic::Season, buildSeason));
     inspectors.add(inspectorOf<SpriteRendererComponent>(
         "spriteRendererComponent", "Sprite Renderer", Ic::Sprite, buildSpriteRenderer, false
     ));

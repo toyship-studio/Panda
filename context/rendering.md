@@ -228,6 +228,11 @@ of RGBA8 — for color and for data alike (RGB and RGBA, the alpha kept).
 - **Pixels on the CPU.** `AssetHandler::readTexturePixelsRGBA8` (the script API behind the
   images of the game UI) decodes a compressed texture: it works, with the loss of the format
   in the pixels — an image that must be exact has `compressed` off.
+- **One channel.** An uncompressed linear image that has nothing but its red channel — green and
+  blue 0, alpha 255 in every pixel: an id map, a mask — is cooked as `Miren::R8`
+  (`ensureTextureIsCooked` of the import): it samples the same (r, 0, 0, 1) and takes a quarter of
+  the memory. R8 has no sRGB variant, so such a cook is redone when `srgb` is turned on;
+  `TextureCodec::readPixelsRGBA8` gives the pixels back as RGBA8.
 - **Ahead.** ASTC for iOS and Android instead of the decode; BC5 for normal maps (two channels
   at the same size, the third from the shader) and BC6H for HDR maps; a quality setting.
 
@@ -324,6 +329,11 @@ D3D11: HLSL → [expand] → HLSL' is the cooked shader; D3DCompile at runtime (
     `sunTransmittance` and `sunVisibility` degrade to "open" without their feature, so one
     source compiles in every project;
   - `draw.hlsli` (`PANDA_DRAW`, the matrices of a draw), `post.hlsli` (`PANDA_POST`);
+  - `fields/`: the `MATERIAL_FIELDS` of the templates several shaders are bound with —
+    `lit.hlsli` (the lit set: the body of a block), `veg_crown.hlsli` and `veg_grass.hlsli` (a
+    whole block each); see "Material fields: the shader declares them" below;
+  - `season.hlsli`: the seasons of foliage — `seasonTreeYear` and `leafSeason`
+    (`context/vegetation.md`, "Seasons");
   - `brdf.hlsli`: the surface model — GGX with the height-correlated Smith visibility,
     `shadeLight(…, diffuseAlbedo, …)` for a light (PBR passes `albedo / PI`; foliage and
     billboards pass the raw albedo, which is the energy convention of the world: the lit,
@@ -381,6 +391,37 @@ D3D11: HLSL → [expand] → HLSL' is the cooked shader; D3DCompile at runtime (
   field is never removed or renamed: the names are the contract of every project shader
   (`context/shader-features.md`).
 
+### Material fields: the shader declares them
+
+- `MATERIAL_FIELDS` is packed by `MaterialAsset::buildFieldsUbo` in the order of the fields of
+  the MATERIAL (std140, textures skipped), so a material has to hold exactly the fields its
+  shader declares, in the order the shader declares them — a field missing in the middle shifts
+  every value after it. One operation makes it so: `MaterialData::conformTo(reference)` — the
+  fields of the reference in its order, each with the value the material had under that name
+  (the same type, or a vector for a color and back), the default of the reference otherwise;
+  fields the reference does not have go.
+- The reference is what the shader says: for a built-in shader — the fields of its template
+  (`ShaderTemplateRegistry`, `AssetHandlerEditor::builtinShaderFieldTemplate`); for a shader of
+  the project — its reflection (`ShaderReflectionDataMapper::toMaterialData`: the members of the
+  block in declaration order, then the textures). The editor conforms a material when it loads
+  it, when its shader is changed, at the import of a model and when the export cooks it; the
+  runtime does when a shader is compiled again (`MaterialAsset::updateFields`). A `.mat` written
+  under an older set of fields is therefore read right, and a field may be added to a template
+  or to a project shader anywhere.
+- A template whose block several shaders declare (the stages of a program, an instanced variant,
+  a shadow variant, the impostor passes) has ONE declaration of it, a file of `panda/fields/`
+  that all of them include. `StaticResources::checkTemplateFields(includeRoot)` compares those
+  files with the templates — names, types, order — at the start of the editor
+  (`LOG_ERROR_EDITOR`) and in PandaSmoke: a field added to one side alone is an error at once,
+  not a shifted block found by eye. The templates of the Terrain and Particles modules and the
+  billboard shaders still keep hand copies of their blocks (open).
+- A shader may name variants the renderer swaps in (`ShaderAsset`): the instanced one
+  (`setInstancedVariant` — a draw of instances) and the shadow one (`setShadowVariant` — the
+  depth pass of a caster whose geometry or coverage the built-in depth shaders cannot reproduce:
+  the billboard of an impostor, a crown that drops its leaves; `getShadowMirenHandle(instanced)`
+  takes the depth variant of the instanced variant for an instanced caster). A variant is bound
+  with the fields of the material, so it declares the same block.
+
 ### Why this design
 
 - dxc has NO official macOS builds and no brew formula, and building it from source (it is an
@@ -414,7 +455,7 @@ resolves it.
   `editorHost().showMain(component)`; "Wind"). A tooltip does not work on a disabled view (it is
   excluded from hit testing), which is why the hint is a line of its own.
 - The system values of today are `windStrength` and `windGustiness`, published by the scene wind
-  (next section).
+  (next section), and `seasonPhase`, published by the scene season (the section after it).
 
 ## Scene wind
 
@@ -465,6 +506,17 @@ Shared by `veg_crown` (frag and vert), `veg_grass` (vert) and the terrain `grass
 
 Strength drives the ENERGY, not the lean: the lean saturates, so grass bends but does not lie
 flat. The signal is value noise: a sine reads as machine-made waves, white noise as jitter.
+
+## Scene season
+
+`Panda::SceneSeason` (`Panda/include/Panda/Renderer/SceneSeason.hpp`) is where in its year the
+world drawn is: a phase in 0..1 (0 — spring begins, 0.25 — summer, 0.5 — autumn, 0.75 —
+winter). In a world it is the `year` of the main `SeasonComponent` (`World::season`: the
+`seasonComponent` of an entity, the Season section of its inspector); a world without one stays
+in summer. `WorldView::render` applies it for the world it draws and `EditorLayer::onAttach` for
+the loaded one, as they do the wind; `apply()` publishes the system field `seasonPhase`, which
+the crown template has, and the foliage that has seasons lives by it
+(`context/vegetation.md`, "Seasons"). Scripts have no call for the year yet (open there).
 
 ## Open items
 

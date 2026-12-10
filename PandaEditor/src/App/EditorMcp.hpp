@@ -128,6 +128,7 @@ private:
     uint32_t m_windowCaptureWidth = 0;
     uint32_t m_windowCaptureHeight = 0;
     int m_port = 0; // the port the server was last asked to listen on; 0 — off
+    int m_gameFingers = 7000; // the id of the last finger `game_input` gave the game
     Exit m_exit = Exit::None;
     int m_exitFrames = 0; // frames since the answer to "restart" / "quit" / "open_project" has left
     path_t m_projectToOpen; // open_project: the project that takes the place of the open one

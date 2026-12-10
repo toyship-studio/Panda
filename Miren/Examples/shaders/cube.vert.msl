@@ -1,0 +1,37 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct type_UBO_VERT
+{
+    float4x4 projViewMtx;
+    float4x4 modelMtx;
+};
+
+struct main0_out
+{
+    float3 entryPointParam_main_normal [[user(locn0)]];
+    float2 entryPointParam_main_texCoord [[user(locn1)]];
+    float4 entryPointParam_main_color [[user(locn2)]];
+    float4 gl_Position [[position]];
+};
+
+struct main0_in
+{
+    float3 input_position [[attribute(0)]];
+    float3 input_normal [[attribute(1)]];
+    float2 input_texCoord [[attribute(2)]];
+    float4 input_color [[attribute(3)]];
+};
+
+vertex main0_out main0(main0_in in [[stage_in]], constant type_UBO_VERT& UBO_VERT [[buffer(0)]])
+{
+    main0_out out = {};
+    out.gl_Position = UBO_VERT.projViewMtx * (UBO_VERT.modelMtx * float4(in.input_position, 1.0));
+    out.entryPointParam_main_normal = (UBO_VERT.modelMtx * float4(in.input_normal, 0.0)).xyz;
+    out.entryPointParam_main_texCoord = in.input_texCoord;
+    out.entryPointParam_main_color = in.input_color;
+    return out;
+}
+

@@ -257,4 +257,12 @@ struct WindComponent final {
     float directionDegrees = 0.f; // where it blows to, in XZ (0 = +X)
 };
 
+// The season of a world: the time of its year, which the foliage that has seasons lives by (the
+// system material field seasonPhase: leaves open, turn and fall — context/vegetation.md). The
+// main one counts; a world without one stays in summer.
+struct SeasonComponent final {
+    bool isMain = true;
+    float year = 0.25f; // 0 — spring begins, 0.25 — summer, 0.5 — autumn, 0.75 — winter; it goes round
+};
+
 } // namespace Panda

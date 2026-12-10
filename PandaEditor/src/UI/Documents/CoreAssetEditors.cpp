@@ -23,6 +23,7 @@
 #include <Fern/Fonts/FontCatalog.hpp>
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -262,14 +263,18 @@ namespace {
                             markSystem(widget);
                             continue;
                         }
-                        if (fieldName == "doubleSided") {
+                        // A flag is a toggle, and its tooltip says what it turns on.
+                        const char *flag = nullptr;
+                        if (fieldName == "doubleSided") { flag = "both faces of the surface are drawn"; }
+                        if (fieldName == "seasonal") { flag = "the leaves open, turn and fall with the year of the world"; }
+                        if (flag != nullptr) {
                             auto widget = std::make_shared<Toggle>();
                             widget->setOn(value != 0);
                             widget->setOnValueChanged([emitField](Toggle &toggle) {
                                 emitField(static_cast<uint32_t>(toggle.isOn() ? 1 : 0));
                             });
                             row = std::make_shared<PropertyRow>(title, widget, false);
-                            row->setHelp(fieldName + ": both faces of the surface are drawn");
+                            row->setHelp(fieldName + ": " + flag);
                             section->addContent(row);
                             markSystem(widget);
                             continue;
@@ -287,10 +292,45 @@ namespace {
                         markSystem(widget);
                         break;
                     }
-                    // COLOR is an sRGB color (converted to linear on upload to the GPU); raw VEC4
-                    // values are edited with the same widget — the value goes as is.
-                    case Panda::MaterialFieldType::COLOR:
+                    // A raw vector is four numbers — phases, distances, a scale and an offset:
+                    // whatever its shader reads from the components. (A color is a COLOR field.)
                     case Panda::MaterialFieldType::VEC4: {
+                        const Panda::Vec4 v = std::get<Panda::Vec4>(shownValue);
+                        const float values[4] = {v.x, v.y, v.z, v.w};
+                        auto widget = std::make_shared<Panel>();
+                        widget->setBackgroundColor(Color(0x00000000));
+                        widget->layout().setFlexDirection(FlexDirection::Row);
+                        widget->layout().setAlignItems(Align::Stretch);
+                        widget->layout().setGap(6.f);
+                        static const char *const COMPONENTS[4] = {"X", "Y", "Z", "W"};
+                        std::array<NumberField *, 4> components{};
+                        for (int i = 0; i < 4; i++) {
+                            auto component = std::make_shared<NumberField>();
+                            component->setFont(Typo::Value);
+                            component->setValue(values[i]);
+                            component->layout().setFlexGrow(1.f);
+                            component->layout().setFlexShrink(1.f);
+                            component->layout().setFlexBasis(0.f); // the four split the width equally
+                            component->setAccessibilityId(COMPONENTS[i]);
+                            components[i] = component.get();
+                            widget->addSubview(component);
+                        }
+                        // The four live and die with the row, so each may read the others.
+                        for (NumberField *component : components) {
+                            component->setOnValueChanged([emitField, components](NumberField &) {
+                                emitField(Panda::Vec4(
+                                    components[0]->getValue(), components[1]->getValue(), components[2]->getValue(),
+                                    components[3]->getValue()
+                                ));
+                            });
+                        }
+                        row = std::make_shared<PropertyRow>(title, widget);
+                        section->addContent(row);
+                        markSystem(widget);
+                        break;
+                    }
+                    // An sRGB color (converted to linear on upload to the GPU).
+                    case Panda::MaterialFieldType::COLOR: {
                         const Panda::Vec4 v = std::get<Panda::Vec4>(shownValue);
                         auto widget = std::make_shared<ColorWell>(Color(v.x, v.y, v.z, v.w));
                         // The fourth component of a color field is its to keep and to edit:

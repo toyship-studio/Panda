@@ -1,9 +1,14 @@
+cmake_minimum_required(VERSION 3.22)
 project(PandaAsync)
 
 set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# Built on its own (this folder alone, as in the read-only mirror toyship-studio/PandaAsync),
+# PandaAsync brings its smoke test; inside the engine the desktop build adds it.
+option(PANDAASYNC_BUILD_SMOKE "Build the PandaAsync smoke test" ${PROJECT_IS_TOP_LEVEL})
 
-file(GLOB_RECURSE SOURCES src/*.cpp)
-file(GLOB_RECURSE INCLUDE src/*.hpp include/PandaAsync/*.hpp)
+file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp)
+file(GLOB_RECURSE INCLUDE CONFIGURE_DEPENDS src/*.hpp include/PandaAsync/*.hpp)
 
 # PandaAsync target
 
@@ -21,7 +26,8 @@ target_include_directories(PandaAsync PUBLIC ${PROJECT_SOURCE_DIR}/include)
 find_package(Threads REQUIRED)
 target_link_libraries(PandaAsync PUBLIC Threads::Threads)
 
-if (DESKTOP)
-    add_executable(PandaAsyncSmoke test/SmokeTest.cpp)
-    target_link_libraries(PandaAsyncSmoke PRIVATE PandaAsync)
+# Smoke
+
+if (PANDAASYNC_BUILD_SMOKE OR DESKTOP)
+    add_subdirectory(Smoke)
 endif ()

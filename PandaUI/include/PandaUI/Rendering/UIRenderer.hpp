@@ -19,12 +19,12 @@ public:
     struct RectData {
         RectData()
             : center()
+            , textureCoords(0, 0, 1, 1)
             , size()
             , color()
-            , texture()
             , rotation(0)
-            , textureCoords(0, 0, 1, 1)
-            , transform(1.f) {}
+            , transform(1.f)
+            , texture() {}
 
         glm::vec3 center;
         Rect textureCoords;

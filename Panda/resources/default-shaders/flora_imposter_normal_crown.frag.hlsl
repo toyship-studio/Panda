@@ -6,26 +6,10 @@
 // the mottled mesh foliage. The silhouette is the same cutout as in the color pass (Castano
 // mip compensation): the normals lie exactly under the color. The wind is stubbed out by the
 // bake — the cards are static and the flutter is not baked in (as for the color).
-// The MATERIAL_FIELDS layout = veg_crown (bindFields binds the blob as a whole); the vertex
-// shader is veg_crown.vert (PSInput mirrors its VSOutput).
+// The fields are the block of the crown (bindFields binds it as a whole); the vertex shader is
+// veg_crown.vert (PSInput mirrors its VSOutput).
 
-cbuffer MATERIAL_FIELDS {
-    float4 baseColorFactor;
-    float metallicFactor;
-    float roughnessFactor;
-    float normalScale;
-    float occlusionStrength;
-    float4 emissiveFactor;
-    uint alphaMode;
-    float alphaCutoff;
-    uint doubleSided;
-    float emissiveIntensity;
-    float viewFade;
-    float windStrength;
-    float windGustiness;
-    float canopyNormal;  // leaf lighting basis: 0 — card plane, 1 — crown volume normal
-    float translucency;  // leaf translucency: share of sun through the blade when the sun is behind the leaf
-};
+#include "panda/fields/veg_crown.hlsli"
 
 // Bake view: an ortho camera — the direction TO THE OBSERVER is the same for the whole tile. The
 // scene formula "camera − point" would be off by up to 26° at the frame edges and flip the plane
@@ -38,6 +22,10 @@ Texture2D baseColorTexture;
 SamplerState baseColorTextureSampler;
 Texture2D normalTexture;
 SamplerState normalTextureSampler;
+// The leaves the color pass has dropped for the season are not in the normals either.
+#include "panda/season.hlsli"
+Texture2D leafMapTexture;
+SamplerState leafMapTextureSampler;
 
 struct PSInput {
     float4 position : SV_POSITION;
@@ -47,6 +35,8 @@ struct PSInput {
     float fragLight : TEXCOORD4;
     nointerpolation float3 fragTint : TEXCOORD6;
     float fragGust : TEXCOORD7;
+    nointerpolation uint fragCard : TEXCOORD8;
+    nointerpolation float fragYear : TEXCOORD9;
 };
 
 // Tangent basis of the card from derivatives (cotangent frame, Schüler) — as in veg_crown.frag.
@@ -70,7 +60,10 @@ float4 main(PSInput input) : SV_Target0 {
     const float2 dx = uvDx * tileTexSize;
     const float2 dy = uvDy * tileTexSize;
     const float mip = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1.0));
-    if (tile.a * (1.0 + mip * 0.25) < alphaCutoff) {
+    const float seasonCoverage = leafSeason(
+        leafMapTexture, baseColorTexture, input.fragTexCoord, uvDx, uvDy, input.fragCard, input.fragYear
+    ).coverage;
+    if (tile.a * (1.0 + mip * 0.25) * seasonCoverage < alphaCutoff) {
         discard;
     }
 

@@ -25,7 +25,7 @@ contract fixed for every version of the engine: a block only grows at its end, n
 | `panda/ssao.hlsli` | `PANDA_SSAO` + `ssaoMap` | the screen-space ambient occlusion; `sampleScreenOcclusion(pos)` |
 | `panda/wind.hlsli` | `PANDA_WIND` | `sceneWind`: xy direction (XZ), z gust wave travel (m), w flutter phase |
 | `panda/post.hlsli` | `PANDA_POST` | the data of a postprocessing pass: `resolutionTime`, `cameraNearFar`, `sunScreen`, `tonemapParams` (x — the tonemap curve of the camera, y — its exposure multiplier) |
-| `panda/lighting.hlsli` | — | the umbrella of a lit shader: `view` + `lights` + whatever of shadows, occlusion, ssao and environment the project has; `ambientLight(normal)`, `screenOcclusion(pos)`, `sunVisibility(pos, normal, T)`, `lampLight(index, pos, normal, out direction)` — a lamp with its shadow, `sceneOcclusion(pos)`, `ambientOcclusion(occlusion)`, `occlusionSurfaceOffset()` |
+| `panda/lighting.hlsli` | — | the umbrella of a lit shader: `view` + `lights` + whatever of shadows, occlusion, ssao and environment the project has; `ambientLight(normal)`, `foliageAmbientLight(normal, through)` — the same for a thin leaf, with the light that comes through it from behind, `screenOcclusion(pos)`, `sunVisibility(pos, normal, T)`, `lampLight(index, pos, normal, out direction)` — a lamp with its shadow, `sceneOcclusion(pos)`, `ambientOcclusion(occlusion)`, `occlusionSurfaceOffset()` |
 | `panda/brdf.hlsli` | — | the surface model: `shadeLight(...)` — one light on a Cook-Torrance GGX surface, `shadeAmbient(...)` — the light of the surroundings on it, `environmentBrdf`, `specularOcclusion`, `filterRoughness` |
 
 The system textures (`shadowMap`, `occlusionVolume`, `environmentMap`, `environmentLighting`,
@@ -203,11 +203,16 @@ vertex shader that needs them declares the same block): `float`, `uint` and `flo
 std140 order; a `float4` annotated `// @color` becomes a color in the editor (authored in sRGB,
 converted to linear on load). Every `Texture2D` with its `<name>Sampler` that is not a system
 texture is a texture field. The editor reads the fields from the compiled shader and keeps the
-materials on that shader in sync: a new field appears with a default, a removed one disappears.
-Add fields at the end of the block: `MATERIAL_FIELDS` is packed in field order.
+materials on that shader in sync: a new field appears with a default, a removed one disappears,
+and the fields of a material take the order of the block — a field may be added anywhere in it.
+A plain `float4` is shown as four numbers; a renamed field is a new field (its value starts from
+the default).
 
-The names `windStrength` and `windGustiness` are system fields: with the `wind` feature on the
-engine sets them from the scene wind in every material, and the inspector shows them disabled.
+Some names are system fields: the engine sets them in every material that has them, and the
+inspector shows them disabled, with where the value comes from. `windStrength` and
+`windGustiness` (float) are the scene wind, with the `wind` feature on; `seasonPhase` (float) is
+the time of the year of the world — 0 spring begins, 0.25 summer, 0.5 autumn, 0.75 winter — from
+its Season component (summer without one).
 
 ## Vertex layouts
 

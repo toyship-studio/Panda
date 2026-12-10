@@ -580,7 +580,17 @@ the same equirectangular layout, one under another.
   ambient alone they reflect that color.
 - `default_lit.frag`: `ambientLight(normal)` of `panda/lighting.hlsli` (the flat ambient plus
   `environmentDiffuse`), with both occlusions.
-- The terrain, grass, foliage and billboard shaders still use the flat ambient alone.
+- The terrain (`terrain.frag`, `terrain3d.frag`): `ambientLight(normal)` with the sky visibility
+  of the Occlusion Volume.
+- The grass — the blades of a terrain (`grass.frag`) and the grass meshes (`veg_grass.frag`) —
+  is lit as a field: `ambientLight` of the vertical, since a blade stands among its neighbors and
+  its own normal looks sideways.
+- The foliage and its billboards (`veg_crown.frag`, `flora_billboard.frag`):
+  `foliageAmbientLight(normal, translucency)` of `panda/lighting.hlsli` — the light on the face
+  of a leaf plus the share that comes through the blade from the side behind it (the
+  translucency of the material, with the warm hue the sun takes on the same way). The underside
+  of a crown under an open sky is lit by that sky through its leaves; with the flat ambient alone
+  the shade of a forest was one dark color.
 
 ### Import
 
@@ -623,8 +633,6 @@ Environment map:
 
 - Rotation of the map by azimuth; the sun of the map is not turned into the directional light
   of the world (the author aims a directional light at it).
-- The terrain, vegetation and module shaders take the flat ambient only (`ambientLight` is
-  there for them).
 - A world whose sky is a custom sky material is still lit by its environment map (or by the
   built-in gradient): the light does not follow a sky shader.
 

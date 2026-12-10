@@ -113,6 +113,8 @@ public:
     void setMain(const ComponentType &type, Entity main);
     // The wind of a frame of the world: its main WindComponent; calm without one.
     SceneWindSettings wind();
+    // The time of the year of the world (0..1): its main SeasonComponent; summer without one.
+    float season();
     // The main camera: the one the game looks through.
     Entity findMainCameraEntity() {
         return findMain<CameraComponent>();

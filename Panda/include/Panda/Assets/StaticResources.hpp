@@ -1,11 +1,13 @@
 #pragma once
 
 #include "Panda/Assets/Base/AssetRef.hpp"
+#include "Panda/Assets/Base/Path.hpp"
 #include "Panda/Assets/BuiltinAssets.hpp"
 #include "Panda/Assets/RuntimeMeshAsset.hpp"
 #include "Panda/Assets/MaterialAsset.hpp"
 
 #include <cstdint>
+#include <string>
 
 namespace Panda {
 
@@ -17,6 +19,11 @@ namespace StaticResources {
     // the built-in assets of the modules (Extensions::resourceProviders).
     void initStaticResources();
     void deinitStaticResources();
+    // The field blocks the shaders of the built-in templates declare (panda/fields/*.hlsli under
+    // the shader include root) against the fields of the template materials: MATERIAL_FIELDS is
+    // bound as bytes, so the two lists hold the same fields in the same order. Empty — they do;
+    // otherwise the first difference. Called by the smoke test and by the editor at its start.
+    std::string checkTemplateFields(const path_t &includeRoot);
 
     extern AssetRef<TextureAsset> defaultSkyTexture;
     extern AssetRef<RuntimeMeshAsset> defaultSkyMesh;
@@ -80,6 +87,9 @@ namespace StaticResources {
     // vegCrownMaterial is the template carrier for choosing the shader in the editor.
     extern AssetRef<ShaderAsset> vegCrownShader;
     extern AssetRef<ShaderAsset> instancedVegCrownShader; // flora draws trees as instances
+    // The depth variants of the two (shadowVariant): the shadow of a crown goes with its leaves.
+    extern AssetRef<ShaderAsset> vegCrownShadowShader;
+    extern AssetRef<ShaderAsset> instancedVegCrownShadowShader;
     extern AssetRef<MaterialAsset> vegCrownMaterial;
     // Vegetation grass: billboard tufts (wind + view fade); the imported "grass"
     // material is switched to this shader manually, the template is vegGrassMaterial.

@@ -1,14 +1,5 @@
 cbuffer MATERIAL_FIELDS {
-    float4 baseColorFactor;
-    float metallicFactor;
-    float roughnessFactor;
-    float normalScale;
-    float occlusionStrength;
-    float4 emissiveFactor;
-    uint alphaMode;
-    float alphaCutoff;
-    uint doubleSided;
-    float emissiveIntensity; // HDR: glow multiplier (may be > 1)
+#include "panda/fields/lit.hlsli"
 };
 
 #include "panda/lighting.hlsli"

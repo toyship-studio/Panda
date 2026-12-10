@@ -10,9 +10,9 @@
 namespace Panda {
 
 // A cooked texture on its way to the device (context/rendering.md, "Compressed textures"). The
-// cook of the editor stores a texture as RGBA8 or block-compressed (BC7 with its mip levels);
-// what the asset settings say and what the device can do is applied here, in one place for the
-// editor and the runtime.
+// cook of the editor stores a texture as RGBA8, as R8 (linear data that has only its red
+// channel) or block-compressed (BC7 with its mip levels); what the asset settings say and what
+// the device can do is applied here, in one place for the editor and the runtime.
 namespace TextureCodec {
 
     // The creation data of a cooked texture as its asset is set up: the filters, the number of

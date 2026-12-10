@@ -47,7 +47,9 @@ PSOutput main(PSInput input) {
     // point lights shine under a tree as well.
     // Occlusion volume: grass under the canopy gets darker (sampled at the tuft root).
     const float2 volume = sceneOcclusion(input.rootPos);
-    float3 lighting = ambientColorIntensity.rgb * ambientColorIntensity.w * ambientOcclusion(volume);
+    // The light of the sky falls on the field from above: a blade stands among its neighbors,
+    // its own normal looks sideways.
+    float3 lighting = ambientLight(float3(0.0, 1.0, 0.0)) * ambientOcclusion(volume);
 
     if (sunDirectionIntensity.w > 0.0) {
         float3 lightDirection = normalize(sunDirectionIntensity.xyz);

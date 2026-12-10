@@ -7,33 +7,18 @@
 // There is NO high-frequency flutter in the vertices (it is per-leaf and lives in the frag);
 // there is also no static "lean" from the wind strength — the sway is around a slightly
 // blown-off neutral (the previous vertex wind "laid down" the vegetation with a static offset).
-// MATERIAL_FIELDS is a full copy of the frag layout (a single std140 contract per program,
-// the precedent for vertex material fields is grass/flora_billboard). windStrength = 0
-// (calm, impostor bake) disables the branch: parity with default_lit.vert.
+// The fields are the block of the fragment shader (one declaration for the stages of a program:
+// panda/fields/veg_crown.hlsli). windStrength = 0 (calm, impostor bake) disables the branch:
+// parity with default_lit.vert.
 
 #include "panda/draw.hlsli"
 
-cbuffer MATERIAL_FIELDS {
-    float4 baseColorFactor;
-    float metallicFactor;
-    float roughnessFactor;
-    float normalScale;
-    float occlusionStrength;
-    float4 emissiveFactor;
-    uint alphaMode;
-    float alphaCutoff;
-    uint doubleSided;
-    float emissiveIntensity;
-    float viewFade;
-    float windStrength;
-    float windGustiness;
-    float canopyNormal;  // leaf lighting basis: 0 — card plane, 1 — crown volume normal
-    float translucency;  // leaf translucency: share of sun through the blade when the sun is behind the leaf
-};
+#include "panda/fields/veg_crown.hlsli"
 
 #if PANDA_FEATURE_WIND
 #include "panda/wind.hlsli"
 #endif
+#include "panda/season.hlsli"
 
 struct VSInput {
     float3 position : POSITION;
@@ -55,6 +40,10 @@ struct VSOutput {
     // Gust energy (wind layers 1+2) — smooth over the world, computed here once
     // per card, not per pixel (the frag keeps only the per-leaf flutter for itself).
     float fragGust : TEXCOORD7;
+    // The card: a leaf of the tile has a lot of its own on every card that shows it (seasons).
+    nointerpolation uint fragCard : TEXCOORD8;
+    // The year of this tree: the year of the world shifted by the lot of its place.
+    nointerpolation float fragYear : TEXCOORD9;
 };
 
 #if PANDA_FEATURE_WIND
@@ -113,5 +102,7 @@ VSOutput main(VSInput input) {
     output.fragTint = float3(1.0, 1.0, 1.0);
     output.fragLight = input.light;
     output.fragGust = gust;
+    output.fragCard = input.id;
+    output.fragYear = seasonTreeYear(mul(modelMtx, float4(0.0, 0.0, 0.0, 1.0)).xz);
     return output;
 }

@@ -10,6 +10,10 @@ namespace Bamboo {
 
 class Input {
 public:
+    // A finger on the screen, in points of the view of the game from its top left corner. `id`
+    // names the finger while it is down and is never given to another one: a touch whose id was
+    // not there the frame before is a finger that has just come down — also when another finger
+    // lifted in that same frame.
     struct Touch {
         int id = 0;
         float x = 0.f;

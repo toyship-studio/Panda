@@ -157,7 +157,9 @@ PSOutput main(PSInput input) {
     // darker; without the shift, at the zone junction the billboard darkened by the visibility
     // difference inside its own crown.
     const float2 volume = sceneOcclusion(input.worldPos + volumeNormal * occlusionSurfaceOffset());
-    float3 color = ambientColorIntensity.rgb * ambientColorIntensity.w * albedo * ambientOcclusion(volume);
+    // The light of the sky — as in veg_crown: from the side a leaf faces and, through the blade,
+    // from behind it.
+    float3 color = foliageAmbientLight(normal, surfaceParams.z) * albedo * ambientOcclusion(volume);
     if (sunDirectionIntensity.w > 0.0) {
         const float3 lightDirection = normalize(sunDirectionIntensity.xyz);
         const float3 rayN = float3(

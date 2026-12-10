@@ -75,12 +75,15 @@ set(PANDA_RUNTIME_PACKAGE_TARGETS
     box3d
     cgltf
     miniaudio
-    glad
     stb_image
     bc7decomp
     yogacore
 )
 
+# The loader of the desktop OpenGL (Miren/Vendor/glad): a phone takes OpenGL ES from its SDK.
+if(DESKTOP)
+    list(APPEND PANDA_RUNTIME_PACKAGE_TARGETS glad)
+endif()
 if(PLATFORM_LINUX)
     list(APPEND PANDA_RUNTIME_PACKAGE_TARGETS glfw)
 endif()
@@ -99,12 +102,14 @@ set(PANDA_RUNTIME_PACKAGE_LIB_NAMES
     box3d
     cgltf
     miniaudio
-    glad
     stb_image
     bc7decomp
     yogacore
 )
 
+if(DESKTOP)
+    list(APPEND PANDA_RUNTIME_PACKAGE_LIB_NAMES glad)
+endif()
 if(PLATFORM_LINUX)
     list(APPEND PANDA_RUNTIME_PACKAGE_LIB_NAMES glfw)
 endif()

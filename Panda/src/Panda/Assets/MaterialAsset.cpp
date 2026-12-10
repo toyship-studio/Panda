@@ -190,31 +190,15 @@ void MaterialAsset::updateFields() {
     // An empty reflection = there is no data (built-in/binary shader), not "a shader without
     // fields": do not erase the existing material fields.
     if (shaderData.inputs.empty()) { return; }
-    for (auto &field : m_data.inputs) {
+    for (const MaterialField &field : m_data.inputs) {
         if (!shaderData.hasField(field.name)) {
             LOG_INFO_EDITOR("The shader has no field %s any more: it is removed from the material.", field.name.c_str());
-            m_data.removeField(field);
-            continue;
         }
     }
-    for (const auto &shaderField : shaderData.inputs) {
-        // Check if field is new
-        if (!m_data.hasField(shaderField.name)) {
-            MaterialField field = MaterialField(shaderField.name, shaderField.type, shaderField.value);
-            m_data.addField(field);
-            continue;
-        }
-        MaterialField &field = m_data.getField(shaderField.name);
-        if (field.type != shaderField.type) {
-            // VEC4 ↔ COLOR — the same value, only the interpretation changes:
-            // annotating with @color in the shader must not reset the configured color.
-            const bool sameShape =
-                (field.type == MaterialFieldType::VEC4 || field.type == MaterialFieldType::COLOR) &&
-                (shaderField.type == MaterialFieldType::VEC4 || shaderField.type == MaterialFieldType::COLOR);
-            field.type = shaderField.type;
-            if (!sameShape) { field.value = shaderField.value; }
-        }
-    }
+    // The fields of the shader, in the order of its block (annotating a vector with @color does
+    // not reset the configured color).
+    m_data.conformTo(shaderData);
+    m_fieldsUboDirty = true;
 }
 
 void MaterialAsset::setChanged(bool value) {

@@ -6,35 +6,10 @@
 // View fade — dissolving of cards that are edge-on to the camera (the veg_crown pattern: the
 // actual triangle normal from the worldPos derivatives, the dither pinned to UV, a guaranteed
 // discard right at the edge).
-// MATERIAL_FIELDS layout = the pbr set + the grass fields AT THE END (std140 order: the prefix
-// matches PBR — template merge and the standard passes are compatible).
+// The fields are the lit set with the fields of the grass after it (panda/fields/veg_grass.hlsli):
+// template merge and the passes that know only the lit set are compatible.
 
-cbuffer MATERIAL_FIELDS {
-    float4 baseColorFactor;
-    float metallicFactor;
-    float roughnessFactor;
-    float normalScale;
-    float occlusionStrength;
-    float4 emissiveFactor;
-    uint alphaMode;
-    float alphaCutoff;
-    uint doubleSided;
-    float emissiveIntensity;
-    // Dissolving of cards that are edge-on to the camera (0 — off). The field name is the shared
-    // muting contract (the impostor bake zeroes viewFade by name).
-    float viewFade;
-    // Wind (vertex shader): strength and gustiness are SYSTEM fields (the engine sets the fields
-    // of the same name in all materials — the scene wind, SceneWind); direction and phases come
-    // from PANDA_WIND. The three-layer model is shared with the foliage and the terrain grass.
-    float windStrength;
-    float windGustiness;
-    // Tuft gradient root→tip (dark root = volume): by the height fraction COLOR_0.a.
-    float4 rootColor; // @color
-    float4 tipColor; // @color
-    // Per-tuft dissolve towards the far boundary of the flora layer (x — start, y — end, m from the
-    // camera). The template default is "do not fade out"; the terrain sets it as a runtime field.
-    float4 grassFade;
-};
+#include "panda/fields/veg_grass.hlsli"
 
 #define PANDA_SHADOW_SINGLE_TAP // vegetation: a single compare tap (see panda/shadows.hlsli)
 #include "panda/lighting.hlsli"
@@ -129,8 +104,8 @@ PSOutput main(PSInput input) {
         lighting += lightRadiance * albedo * shade;
     }
 
-    const float3 ambient = ambientColorIntensity.rgb * ambientColorIntensity.w * albedo *
-                           ambientOcclusion(volume);
+    // The light of the sky falls on the field from above, like the sun.
+    const float3 ambient = ambientLight(fieldNormal) * albedo * ambientOcclusion(volume);
     const float3 color = (ambient + lighting) * input.fragLight;
 
     PSOutput output;

@@ -8,7 +8,9 @@
 #include <Rain/Rain.hpp>
 #include <Miren/Miren.hpp>
 #include <cstdint>
+#include <string>
 #include <variant>
+#include <vector>
 
 namespace Panda {
 
@@ -65,6 +67,17 @@ struct AssetInfo : public Rain::Codable {
         // by paths. 0 — the slot is unbound (the renderer paints with a fallback). Mesh
         // document, written on Save.
         UUID materialAssetId = 0;
+        // What the file says for the engine beyond glTF — the `panda` object in the extras of
+        // the material (PandaSDK/docs/assets.md): the built-in shader template the material is
+        // for and the values of the fields that template has. Read from the file at every
+        // import; not a part of the mesh document.
+        struct PandaField {
+            std::string name;
+            // A number, four numbers, or a picture (its path relative to the project).
+            std::variant<float, Vec4, path_t> value;
+        };
+        AssetId pandaShader = 0; // 0 — the file names none
+        std::vector<PandaField> pandaFields;
 
         RAIN_FIELDS_BEGIN(GltfMaterial)
         RAIN_FIELD(name)

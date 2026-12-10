@@ -6,6 +6,7 @@
 #include <Foundation/PlatformDetection.hpp>
 #include <Miren/Miren.hpp>
 #include <Fern/Fern.hpp>
+#include <Rain/Value.hpp>
 #include <stb_image.h>
 #include <glm/gtc/packing.hpp>
 #include <cctype>
@@ -348,20 +349,59 @@ bool isProjectRelativePath(const path_t &path) {
     return it == path.end() || *it != "..";
 }
 
-path_t
-makeProjectRelativeTexturePath(const path_t &gltfPath, const path_t &projectPath, const cgltf_texture_view &view) {
-    if (!view.texture || !view.texture->image) { return {}; }
-    const cgltf_image *image = view.texture->image;
-    if (!image->uri || image->buffer_view) { return {}; }
-
-    std::string uri = image->uri;
-    if (uri.starts_with("data:") || uri.find("://") != std::string::npos) { return {}; }
+// A file the glTF names by a uri, as a path relative to the project; empty — it is not a file of
+// the project (embedded data, a link, a path outside).
+path_t makeProjectRelativeFilePath(const path_t &gltfPath, const path_t &projectPath, const std::string &uri) {
+    if (uri.empty() || uri.starts_with("data:") || uri.find("://") != std::string::npos) { return {}; }
 
     path_t uriPath(uri);
     path_t resolvedPath = uriPath.is_absolute() ? uriPath : (gltfPath.parent_path() / uriPath);
     path_t relativePath = resolvedPath.lexically_normal().lexically_relative(projectPath.lexically_normal());
     if (!isProjectRelativePath(relativePath)) { return {}; }
     return relativePath;
+}
+
+path_t
+makeProjectRelativeTexturePath(const path_t &gltfPath, const path_t &projectPath, const cgltf_texture_view &view) {
+    if (!view.texture || !view.texture->image) { return {}; }
+    const cgltf_image *image = view.texture->image;
+    if (!image->uri || image->buffer_view) { return {}; }
+    return makeProjectRelativeFilePath(gltfPath, projectPath, image->uri);
+}
+
+// The `panda` object of the extras of a material (PandaSDK/docs/assets.md): the shader template
+// the material is for and the values of its fields — a number, four numbers, or the uri of a
+// picture next to the glTF. Anything else there is left alone.
+void readPandaMaterialExtras(
+    const char *extrasJson, const path_t &gltfPath, const path_t &projectPath, AssetInfo::GltfMaterial &material
+) {
+    Rain::Value extras;
+    if (extrasJson == nullptr || !Rain::parseJson(std::string_view(extrasJson), extras)) { return; }
+    const Rain::Value *panda = extras.find("panda");
+    if (panda == nullptr || !panda->isObject()) { return; }
+    const Rain::Value *shader = panda->find("shader");
+    if (shader != nullptr && shader->isUint64()) { material.pandaShader = shader->getUint64(); }
+    const Rain::Value *fields = panda->find("fields");
+    if (fields == nullptr || !fields->isObject()) { return; }
+    for (const Rain::Value::Member &member : fields->members()) {
+        AssetInfo::GltfMaterial::PandaField field;
+        field.name = member.key;
+        const Rain::Value &value = member.value;
+        if (value.isNumber()) {
+            field.value = value.getFloat();
+        } else if (value.isString()) {
+            const path_t picture = makeProjectRelativeFilePath(gltfPath, projectPath, value.getString());
+            if (picture.empty()) { continue; }
+            field.value = picture;
+        } else if (value.isArray() && value.size() == 4) {
+            const Rain::Value::Array &items = value.items();
+            if (!items[0].isNumber() || !items[1].isNumber() || !items[2].isNumber() || !items[3].isNumber()) { continue; }
+            field.value = Vec4(items[0].getFloat(), items[1].getFloat(), items[2].getFloat(), items[3].getFloat());
+        } else {
+            continue;
+        }
+        material.pandaFields.push_back(std::move(field));
+    }
 }
 
 Vec4 toVec4(const cgltf_float *value, float w) {
@@ -544,6 +584,7 @@ AssetInfo::MeshSettings AssetImporterBase::loadGltfMeshMeta(const path_t &gltfPa
             // Glass is drawn with the blended surfaces: what is behind it shows through.
             if (materialMeta.transmissionFactor > 0.f) { materialMeta.alphaMode = 2; }
         }
+        readPandaMaterialExtras(material->extras.data, gltfPath, projectPath, materialMeta);
     }
 
     for (size_t meshIndex = 0; meshIndex < data->meshes_count; ++meshIndex) {

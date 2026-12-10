@@ -76,6 +76,9 @@ documentation site (`context/infrastructure.md`, section 4).
   data, events and handles cross the ABI.
 - The id of a built-in asset is named (`BuiltinAsset::…` in `StaticResources.hpp`) and means one
   thing forever — a contract with the files of projects: a new asset takes a new number, a
-  retired one leaves its number unused. The engine blocks (`PANDA_*`, `ShaderBlocks.hpp`) and the
-  `MATERIAL_FIELDS` of shader templates take new fields at the end only; a block, a field, a
-  feature or a system texture is never renamed (`shader-features.md`).
+  retired one leaves its number unused. The engine blocks (`PANDA_*`, `ShaderBlocks.hpp`) take
+  new fields at the end only; a block, a field, a feature or a system texture is never renamed
+  (`shader-features.md`). The `MATERIAL_FIELDS` of a shader are its own to order: a material
+  follows the fields its shader declares (`rendering.md`, "Material fields: the shader declares
+  them"), and a field of a template is never renamed — the name is what a `.mat` keeps its
+  value under.

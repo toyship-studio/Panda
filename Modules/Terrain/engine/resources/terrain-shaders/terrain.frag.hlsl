@@ -77,7 +77,7 @@ PSOutput main(PSInput input) {
     // Occlusion volume: the ground under the canopy gets darker (sky visibility), the sun —
     // transmittance.
     const float2 volume = sceneOcclusion(input.worldPos);
-    float3 lighting = ambientColorIntensity.rgb * ambientColorIntensity.w * ambientOcclusion(volume);
+    float3 lighting = ambientLight(surfaceNormal) * ambientOcclusion(volume);
 
     if (sunDirectionIntensity.w > 0.0) {
         float3 lightDirection = normalize(sunDirectionIntensity.xyz);

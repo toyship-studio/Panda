@@ -61,10 +61,28 @@ and background jobs (`PandaAsync`).
   a dead process left (the backups of the editor). The smoke test `FernFilesSmoke`
   (`scripts/fern_files_run_smoke.*`) checks the write and the lock and runs the system's backend
   of the watch and the scan over a folder of its own; CI runs it on the three systems.
+  **An application on iOS** (`Fern/src/Platform/System/IOS_System`) lives by the scenes of UIKit
+  (required of everything built with the iOS 27 SDK), and adopts them in code: the app delegate
+  answers `configurationForConnectingSceneSession` with `WonderSceneDelegate`, so the Info.plist
+  of a game carries no scene manifest. The game starts with its first scene (`startApp`). The
+  controller and the view the engine draws into live as long as the process, and every scene
+  that connects puts a window around them: UIKit may let a scene of a process in the background
+  go and connect one again later. A scene of another role (a display that was plugged in) gets
+  no delegate, and the system shows the game there by itself. The screen is the game's, whole:
+  the controller hides the status bar (an iPad shows one in landscape too; with it hidden
+  iPadOS draws no resize handle in the corner of a game that fills the screen) and defers the
+  system gestures of the screen edges to the second swipe. What devices a game is made for and
+  how it may be held are files of its Export project (`TARGETED_DEVICE_FAMILY`,
+  `UISupportedInterfaceOrientations`): a game built for the iPhone alone runs on an iPad as a
+  phone application, in a window the size of a phone. The orientation is not locked
+  (`prefersInterfaceOrientationLocked`): the lock holds whatever the screen showed when it was
+  taken, and a game started on an iPad held upright would stay small after the turn.
 - `Miren`: the renderer abstraction with Metal, Direct3D 11 and OpenGL/GLES backends. The backend
   is fixed at build time by the CMake option `PANDA_SHADER_BACKEND` (`cmake/shader_bake.cmake`):
   Metal is the default on macOS, D3D11 on Windows, OpenGL elsewhere (GLES on mobile targets). The
-  SDK build scripts also select Metal for iOS.
+  SDK build scripts also select Metal for iOS. The option reaches the code as a compile
+  definition `Foundation/GraphicsAPI.hpp` reads; Fern built alone names the same choice
+  `FERN_GRAPHICS_API` and carries the definition on its target, to Miren and to whoever links it.
 - `MirenTools`: shader baking with `slangc` and the vendored SPIRV-Cross (see the shader toolchain
   in `context/rendering.md`).
 - `Panda`: the engine core: application loop, world, ECS, assets, script host.
@@ -104,7 +122,10 @@ and background jobs (`PandaAsync`).
 - `PandaUI`: the retained-mode UI library, independent of Panda, Miren and Fern
   (`context/pandaui.md`); its gallery, `PandaUI/examples/gallery`, is a library the editor shows under
   Help → UI Gallery.
-- `Vendor`: third-party dependencies.
+- `Vendor`: third-party dependencies of the engine. What one of the libraries that build alone
+  needs lives in the folder of that library (`Rain/Vendor`, `PandaUI/Vendor`, `Miren/Vendor`):
+  Foundation, PandaAsync, Fern, Miren, Rain and PandaUI are each a complete project with a
+  read-only mirror (`context/infrastructure.md`, decision 12).
 
 ### Dependency direction
 
@@ -1170,7 +1191,8 @@ What follows from the rules:
   type registration (`CoreComponentTypes.cpp` in the core, or the registration function of a
   module).
 - **The main one of a kind.** A world has no settings: what it looks like is components of its
-  entities. A world uses one camera, one sun, one sky and one wind (`BaseComponents.hpp`): of each
+  entities. A world uses one camera, one sun, one sky, one wind and one season
+  (`BaseComponents.hpp`): of each
   kind the component with `isMain` is the one it uses (`World::findMain<T>`), the others are
   spares — a sky of the night, the camera of a cutscene — until `World::setMain<T>(entity)` (a
   script: `SkyComponentAPI::setMain`, … — `entity_SetMain` of the ABI) makes one of them the main
@@ -1187,10 +1209,11 @@ What follows from the rules:
   the world uses is not a rule to count on (the order of its registry). A world without a main
   sky is lit by its lamps and its sun alone,
   against black (no ambient, no light of a sky, no fog); without a main sun it has no sunlight and
-  no cascaded shadows; without a main wind it is calm (`World::wind`); without a main camera the
-  game looks through nothing. The look of the frame is the main components' (`LightingSystem`:
+  no cascaded shadows; without a main wind it is calm (`World::wind`); without a main season it
+  is summer (`World::season`); without a main camera the game looks through nothing. The look of the frame is the main components' (`LightingSystem`:
   the sun, the ambient and the environment of the sky; `PostprocessingFrameInputs`: the ambient
-  occlusion of the camera, the fog of the sky; `WorldView::render`: the wind), and what it may
+  occlusion of the camera, the fog of the sky; `WorldView::render`: the wind and the season), and
+  what it may
   cost is the project's (`GameContext::getProjectSettings`: the maps of the shadows, the budget of
   the occlusion, the occlusion volume — a world where nothing occludes has none).
 - The per-world state of systems lives in the world's `TypeContext`: `World::context<T>()`

@@ -1,18 +1,9 @@
 // Baking the NORMALS of the impostor atlas (PBR materials): the mesh's world normals into color
 // (encode ×0.5+0.5), the silhouette is a discard by the baseColor alpha (the same cutout as for
-// the color). The MATERIAL_FIELDS layout must match default_pbr.frag — the fields are bound by
-// the primitive's material as is.
+// the color). The fields are the lit set: the material of the primitive binds its block as is,
+// and a template that adds fields of its own keeps the set in front of them.
 cbuffer MATERIAL_FIELDS {
-    float4 baseColorFactor;
-    float metallicFactor;
-    float roughnessFactor;
-    float normalScale;
-    float occlusionStrength;
-    float4 emissiveFactor;
-    uint alphaMode;
-    float alphaCutoff;
-    uint doubleSided;
-    float emissiveIntensity;
+#include "panda/fields/lit.hlsli"
 };
 
 Texture2D baseColorTexture;

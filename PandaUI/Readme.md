@@ -1,0 +1,176 @@
+# PandaUI
+
+PandaUI is a retained-mode UI library in C++20 for games, tools and applications: a tree of views
+with a flexbox layout, text, themes and a full set of controls. It is the UI of the
+[Panda](https://github.com/toyship-studio/Panda) engine — the Panda editor is written in it, and so
+are the interfaces of the games made with the engine — and it does not depend on the engine: the
+library produces a draw list, and a backend draws it.
+
+PandaUI lives in the Panda engine repository;
+[toyship-studio/PandaUI](https://github.com/toyship-studio/PandaUI) is its read-only mirror. Issues
+and pull requests go to the engine repository.
+
+<img src="Gallery.png" alt="The PandaUI gallery: the same controls with the default look and with a game skin" style="width:1000px;"/>
+
+## What it is
+
+- **Retained, like UIKit or AppKit, not immediate.** A view is an object with a lifetime and a
+  state. It is built once and changed where it changes; a parent owns its children. A window where
+  nothing changed is not laid out and not drawn again.
+- **Layout is flexbox** (Yoga underneath): direction, wrap, gap, padding, margin, grow and shrink,
+  sizes in points or percent. A label measures its text, an image its texture, a scroll view its
+  content.
+- **Controls**: Button, Toggle, Slider, Stepper, TextField (one line or many, selection,
+  clipboard), NumberField, Combobox, SegmentedControl, ProgressBar, ColorPicker, Menu and
+  MenuButton, Popup, Modal and Dialog, Tooltip, ScrollView, StackView, ListView, CollectionView,
+  TreeView, CollapsibleSection, PropertyRow, ImageView, Label.
+- **Text**: one text layout for labels and fields, word wrap, fonts by family and weight with
+  fallback, rasterized from TrueType files into atlases.
+- **Themes and skins.** Colors are tokens of a theme that can be replaced while the application
+  runs (dark and light are built in). A control takes an appearance — nine-slice images,
+  gradients, outlines, a font — so the same Button is an editor button and a button of a fantasy
+  game.
+- **Input is events**: mouse, touch and trackpad pointers, the keyboard with a focus chain, text
+  input, drag and drop, files dropped from outside. A finger scrolls a list from anywhere in it.
+- **Several windows**, each with a context of its own.
+- **Described for automation**: every element names its role, label and state, so a test presses
+  a control by what it is, not by a point of a picture.
+
+## A first application
+
+```cpp
+#include <PandaUI/PandaUI.hpp>
+#include <PandaUIGlfwOpenGL/Application.hpp>
+
+#include <memory>
+#include <string>
+
+using namespace PandaUI;
+
+class Counter final : public View {
+public:
+    Counter() {
+        m_label = std::make_shared<Label>("Clicked 0 times");
+        addSubview(m_label);
+
+        auto button = std::make_shared<Button>("Click");
+        button->setStyle(ButtonStyle::Accent);
+        button->setOnClick([this](Button &) { m_label->setText("Clicked " + std::to_string(++m_count) + " times"); });
+        addSubview(button);
+
+        layout().setFlexDirection(FlexDirection::Column);
+        layout().setAlignItems(Align::Start);
+        layout().setPadding(24.f);
+        layout().setGap(12.f);
+        setBackgroundColor(ThemeColor::windowBackground);
+    }
+
+private:
+    std::shared_ptr<Label> m_label;
+    int m_count = 0;
+};
+
+int main() {
+    GlfwOpenGL::Application application;
+    if (!application.init({"Counter", 480, 240})) { return 1; }
+    if (!application.loadFont("examples/fonts/Inter/InterDisplay-Regular.ttf")) { return 1; }
+    Window::main().setRootView(std::make_shared<Counter>());
+    return application.run();
+}
+```
+
+## The folder
+
+| | |
+| --- | --- |
+| `include/PandaUI`, `src/PandaUI` | The library: the target `PandaUI`. `Core` (View, Control, events, themes), `Elements` (the controls), `Layout`, `Rendering` (text, fonts, the draw list), `Runtime` (Context, Window, overlays). |
+| `backends/glfw-opengl` | The target `PandaUIGlfwOpenGL`: PandaUI on GLFW and OpenGL 3.3 for Windows, Linux and macOS. `Renderer` draws a draw list and owns the textures; `Application` adds the windows, their events, the cursors, the clipboard, the fonts and the loop. |
+| `examples/gallery` | The gallery as a library (`PandaUIGallery`): every element with a live example, one section per file in `src/Sections` — the place to see how an element is used. |
+| `examples/gallery-glfw-opengl` | The gallery in a window of its own on the backend above: one `Main.cpp`, the start of an application of your own. |
+| `examples/fonts` | The faces the examples load: Inter Display and JetBrains Mono. |
+| `Vendor/stb_truetype` | The font rasterizer, one header. |
+
+## Building
+
+PandaUI needs CMake 3.22 or newer and a C++20 compiler (MSVC 2022, GCC 11, Clang or Apple Clang).
+The folder builds on its own. stb_truetype and the OpenGL loader of the backend are in the folder;
+GLM, Yoga and GLFW are fetched from their repositories at pinned tags when it is configured, and
+the example fetches two stb headers the same way. On Linux the backend needs the X11 and OpenGL
+development packages (Debian and Ubuntu: `libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev
+libxi-dev libxext-dev libgl1-mesa-dev`); `-DGLFW_BUILD_WAYLAND=ON` builds GLFW for Wayland as
+well.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+./build/examples/gallery-glfw-opengl/PandaUIGalleryGlfwOpenGL
+```
+
+The example takes `--section <title>` to open on a section of the list, and `--screenshot
+<file.png>` to draw the gallery in a window nobody sees, write the picture and leave — the picture
+above was made so.
+
+In another CMake project, add the folder or fetch the mirror. By default only the library is
+built there; the options bring the rest:
+
+```cmake
+include(FetchContent)
+set(PANDAUI_BUILD_BACKENDS ON) # the GLFW + OpenGL backend
+FetchContent_Declare(PandaUI GIT_REPOSITORY https://github.com/toyship-studio/PandaUI.git GIT_TAG main)
+FetchContent_MakeAvailable(PandaUI)
+target_link_libraries(MyApp PRIVATE PandaUIGlfwOpenGL) # or PandaUI alone, with a backend of your own
+```
+
+| Option | Builds | On by default |
+| --- | --- | --- |
+| `PANDAUI_BUILD_BACKENDS` | `backends/` | when the folder is the top-level project |
+| `PANDAUI_BUILD_EXAMPLES` | the example applications, with the backends and the gallery they need | when the folder is the top-level project |
+| `PANDAUI_BUILD_GALLERY` | the gallery library alone, for an application that shows it itself | when the folder is the top-level project |
+
+A project that already has the targets `glm`, `yogacore`, `glfw` or `glad` keeps its own: PandaUI
+fetches only what is missing.
+
+## A backend of your own
+
+PandaUI knows nothing of a window system or a graphics API. A backend does four things; the one in
+`backends/glfw-opengl` is about a thousand lines and is the reference.
+
+1. **Feeds a context with events.** A `PandaUI::Context` is the UI of one window. The backend
+   tells it the size of the window in points and the scale of the display
+   (`updateViewportSize`), and passes on what the window reports: `handlePointerDown`, `Up`,
+   `Move`, `handleScroll`, `handleKeyDown`, `Up`, `handleTextInput`, `dropFiles`. Key codes are
+   those of GLFW.
+2. **Steps it and draws.** `Context::update(deltaTime)` returns true when the UI changed and a new
+   draw list was built; otherwise the frame on the screen is still right. A draw list
+   (`Rendering/DrawList.hpp`) is vertices, 32-bit indices and commands; a command is a range of
+   indices with a texture, a clip rectangle, a rounded mask and one of two primitives — textured
+   triangles, or a rounded rectangle from its distance field. Two small shaders draw everything,
+   with straight alpha blending and no depth.
+3. **Owns the textures.** PandaUI holds abstract `TextureHandle`s. The backend makes a texture
+   from RGBA8 pixels — for the font atlases (`FontAtlas::createFromMemory` takes the function) and
+   for the images of the application — and finds it by the handle when a command names it.
+4. **Lends the rest of the system**: the cursor a context asks for (`getCurrentCursor`), the
+   clipboard (`setClipboardHooks`), and — for more than one window — a `WindowHost`, so
+   `PandaUI::Window::create` opens a native window.
+
+Inside the Panda engine the same four are done once over the engine's window and render libraries,
+[Fern](https://github.com/toyship-studio/Panda/tree/main/Fern) and
+[Miren](https://github.com/toyship-studio/Panda/tree/main/Miren), on Metal, Direct3D 11 and
+OpenGL.
+
+## Status
+
+PandaUI changes with the engine and gives no promise of a stable API yet. Known gaps: anti-aliased
+fills of arbitrary shapes, virtualization of long lists, input methods (IME), and a bridge from the
+elements to the screen reader of a system.
+
+## License
+
+PandaUI is licensed under the MIT License: [LICENSE.txt](LICENSE.txt).
+
+What comes with the folder keeps its own license: stb_truetype in `Vendor/` (MIT or public domain,
+the end of the header), the OpenGL loader generated by glad in `backends/glfw-opengl/Vendor/glad`
+(public domain, with the Khronos platform header under its notice), and the fonts of the examples —
+Inter and JetBrains Mono, both under the SIL Open Font License 1.1 (`examples/fonts/*/LICENSE.txt`).
+GLM (MIT), Yoga (MIT), GLFW (zlib) and the stb headers of the example (MIT or public domain) are
+fetched when the folder is built and are not part of it.

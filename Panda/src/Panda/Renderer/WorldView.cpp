@@ -4,6 +4,7 @@
 #include "Panda/GameLogic/Components/BaseComponents.hpp"
 #include "Panda/GameLogic/GameContext.hpp"
 #include "Panda/GameLogic/World.hpp"
+#include "Panda/Renderer/SceneSeason.hpp"
 #include "Panda/Renderer/SceneWind.hpp"
 
 #include <Foundation/Profile.hpp>
@@ -69,9 +70,10 @@ void WorldView::ensureTargets() {
 void WorldView::render(World &world, const ViewCamera &camera) {
     ensureTargets();
     if (!m_color.isValid()) { return; } // no size yet
-    // The wind of this world for everything its frame draws (the scene blocks, the system
-    // material fields, the modules): a world brings its own, nobody sets it from outside.
+    // The wind and the season of this world for everything its frame draws (the scene blocks, the
+    // system material fields, the modules): a world brings its own, nobody sets them from outside.
     SceneWind::apply(world.wind());
+    SceneSeason::apply(world.season());
     m_renderer3d.resetStats();
     m_camera = camera;
     // What the world draws is read once, for every pass of the frame.
