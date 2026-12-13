@@ -243,6 +243,8 @@ bool DockManager::activateTransientPanel(const std::string &id) {
     DockPanel *existing = findPanel(id);
     if (!existing) { return false; }
     // Activation in the tab's CURRENT dock (the user's drag is respected), without changing the focus.
+    // A tab of another dock than the maximized one would show behind the zoom: the zoom ends.
+    if (m_zoomView && existing->dock != m_maximizedDock) { restoreMaximized(); }
     const auto tv = dockTabView(existing->dock);
     setVisible(existing->dock, true);
     if (tv) { tv->setSelectedIndex(tabIndexOf(existing->id)); }
@@ -284,6 +286,7 @@ void DockManager::openTransientPanel(DockPanel panel, Dock dock) {
     }
     const std::string id = panel.id;
     m_panels.insert(m_panels.begin() + static_cast<std::ptrdiff_t>(position), std::move(panel));
+    if (m_zoomView && dock != m_maximizedDock) { restoreMaximized(); } // the new tab would open behind the zoom
     rebuild();
     setVisible(dock, true);
     // Selection without moving the focus: the user selects objects in a row from the Hierarchy/viewport.

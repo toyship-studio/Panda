@@ -34,11 +34,13 @@ const std::vector<DefaultBinding> &defaultKeymap() {
         {"tab.close", "primary-w"},
         {"dock.toggleFullscreen", "shift-space"},
         // Window: the parts of the window, shown and hidden — the files (the navigator of Xcode),
-        // the tree and the inspector of the world tab, the output under the center (the panel of VS Code).
+        // the tree and the inspector of the world tab, the output under the center (the panel of
+        // VS Code) and the dock at the right of it.
         {"window.toggleFiles", "primary-0"},
         {"window.toggleHierarchy", "primary-alt-1"},
         {"window.toggleInspector", "primary-alt-0"},
         {"window.toggleBottomPanel", "primary-j"},
+        {"window.toggleRightPanel", "primary-alt-j"},
         // View
         {"camera.focusSelection", "f"},
         // Entity (the world has the keyboard)

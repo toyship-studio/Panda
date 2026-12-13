@@ -9,9 +9,11 @@ the export puts into the game as it is.
 ## The asset class
 
 ```cpp
-class Terrain2DAsset : public Asset {
+class TerrainAsset : public Asset {
 public:
-    explicit Terrain2DAsset(TerrainData2D data, FloraSettings flora = {}, TerrainTrees trees = {});
+    explicit TerrainAsset(
+        TerrainData data, FloraSettings flora = {}, FloraPoints trees = {}, FloraPoints grassPoints = {}
+    );
     …
 #ifdef PND_EDITOR
     bool isChanged() const override { return m_changed; }   // the "unsaved" dot of the tab
@@ -22,7 +24,7 @@ public:
 
 An `Asset` is an in-memory object owned by the asset handler and referenced by `AssetRef<T>`
 (the id; `get()` resolves it, `isValid()` tells whether it is loaded). The constructor takes
-the kind id: `Asset(Terrain::TYPE_2D)`. Under `PND_EDITOR` the asset is a document — the
+the kind id: `Asset(Terrain::ASSET_TYPE)`. Under `PND_EDITOR` the asset is a document — the
 editor sets `setChanged(true)` on edits and `false` on save; an asset without an editor keeps
 the defaults.
 
@@ -34,20 +36,19 @@ entry; the owner must hold the returned `AssetRef`, or the next cleanup frees it
 
 ```cpp
 AssetKind kind;
-kind.name = "terrain2d";            // the kind string of the editor: pickers, D&D payloads, AssetKindUi
-kind.type = Terrain::TYPE_2D;       // the numeric id persisted in .pmeta and the runtime registry
-kind.displayName = "Terrain 2D";
+kind.name = "terrain";              // the kind string of the editor: pickers, D&D payloads, AssetKindUi
+kind.type = Terrain::ASSET_TYPE;    // the numeric id persisted in .pmeta and the runtime registry
+kind.displayName = "Terrain";
 kind.folder = "Terrains";           // the default folder in the project and in the export
-kind.extensions = {".terrain"};
-kind.detect = detect2D;             // two kinds share .terrain: the file header tells them apart
-kind.load = load2D;                 // Asset *(Foundation::AllocatorI *, const path_t &): nullptr — unreadable
-kind.placeholder = placeholder2D;   // Asset *(Foundation::AllocatorI *): shown instead of an unreadable file
-kind.save = save2D;                 // bool (Asset &, const path_t &): the document to the file
-kind.encodeReferences = references2D; // void (const path_t &, Rain::Encoder &): the assets the file names
+kind.extensions = {".terrain"};     // an extension names one kind
+kind.load = loadTerrain;            // Asset *(Foundation::AllocatorI *, const path_t &): nullptr — unreadable
+kind.placeholder = placeholderTerrain; // Asset *(Foundation::AllocatorI *): shown instead of an unreadable file
+kind.save = saveTerrain;            // bool (Asset &, const path_t &): the document to the file
+kind.encodeReferences = encodeTerrainReferences; // void (const path_t &, Rain::Encoder &): the assets the file names
 extensions.assetKinds.add(kind);
 ```
 
-- `load` allocates with the handler's allocator: `F_NEW(allocator, Terrain2DAsset)(…)`.
+- `load` allocates with the handler's allocator: `F_NEW(allocator, TerrainAsset)(…)`.
   It is called by the editor when the project is scanned or the asset is first used, and by
   the runtime from the copy of the file in the game. **It opens the file through `GameFiles`**
   (`Panda/Runtime/GameFiles.hpp`: `open` for a stream, `read` for the whole file), not through
@@ -62,8 +63,8 @@ extensions.assetKinds.add(kind);
   shows the asset as missing.
 - `save` is called by the document model when the user saves the tab; a kind without `save`
   is read-only.
-- `detect` runs only among kinds that share an extension, in registration order; the first
-  that confirms wins. A kind with its own extension leaves it `nullptr`.
+- An extension names one kind: the kind of a file is known without opening it. Two formats
+  that would share an extension are two extensions.
 - `fileBased()` is `load != nullptr`; the core kinds are not file based from the registry's
   point of view.
 
@@ -71,15 +72,16 @@ extensions.assetKinds.add(kind);
 
 `type` is a number written into every `.pmeta` sidecar and into the runtime registry: it
 never changes. A new kind takes `AssetKind::idOf(name)`, a stable hash of the name outside
-the range of the built-in ids (below 256); the terrain kinds keep the historical small
-numbers 9 and 10 because projects already carry them. Two kinds with the same id or the same
+the range of the built-in ids (below 256); the terrain keeps the historical small
+number 9 because projects already carry it. Two kinds with the same id or the same
 name are a registration error (asserted).
 
 ## In the editor
 
 The file appears in the Content Browser with the generic icon until the editor part registers
-its look: `AssetKindUi {kind, icon, color, createEditor}` gives the icon and the color of the
-kind in the browser and on tabs, and the form of the asset tab (`AssetEditor`); an
+its look: `AssetKindUi {kind, icon, color, createEditor, dock}` gives the icon and the color of
+the kind in the browser and on tabs, the form of the asset tab (`AssetEditor`) and the dock the
+tab opens in; an
 `AssetCreator {title, create(directory)}` adds a "New …" entry that writes an empty file of
 the kind. Edits of the asset go as commands into the document's undo stack
 (`EditorHost::assetUndoStack(id)`), which the Save of the tab writes with `save`. See

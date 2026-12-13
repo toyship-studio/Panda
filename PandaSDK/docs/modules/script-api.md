@@ -20,7 +20,7 @@ engine types.
 namespace Panda::Scripting {
 
 constexpr const char *TERRAIN_HOST_API_NAME = "terrain";
-constexpr uint32_t TERRAIN_HOST_API_VERSION = 1;
+constexpr uint32_t TERRAIN_HOST_API_VERSION = 2;
 
 using TerrainSampleSurfaceFn = uint32_t (*)(Handle entityHandle, float x, float z, float *outHeight, float *outNormal3);
 using TerrainRaycastFn = uint32_t (*)(Handle entityHandle, const float *origin3, const float *direction3, float maxDistance, float *outPoint3, float *outNormal3);
@@ -45,7 +45,7 @@ The engine part implements the functions and registers the table:
 namespace {
     uint32_t sampleSurface(Handle entityHandle, float x, float z, float *outHeight, float *outNormal3) {
         Entity entity = resolveScriptEntity(entityHandle); // invalid + a one-time error for a broken handle
-        if (!entity.isValid() || !entity.hasComponent<Terrain2DComponent>()) { return 0; }
+        if (!entity.isValid() || !entity.hasComponent<TerrainComponent>()) { return 0; }
         …
         return 1;
     }

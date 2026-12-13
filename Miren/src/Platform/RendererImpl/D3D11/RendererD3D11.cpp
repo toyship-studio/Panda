@@ -10,6 +10,8 @@
 #    include <windows.h>
 #    include <d3d11.h>
 
+#    include <Foundation/Profile.hpp>
+
 #    include <vector>
 
 namespace Miren {
@@ -159,24 +161,25 @@ void RendererD3D11::readTexture(TextureHandle handle, void *data) {
     temporary.terminate();
 }
 
-void RendererD3D11::addInput(ProgramHandle program, const PassInput &input) {
+bool RendererD3D11::addInput(ProgramHandle program, const PassInput &input) {
     D3D11Shader &shader = m_shaders[program.id];
-    if (!shader.isValid()) { return; }
+    if (!shader.isValid()) { return true; }
     switch (input.type) {
         case RenderPassInputType::UniformBuffer:
-            shader.setUbo(m_device, m_deviceContext, input.name.data(), input.data, input.size);
-            return;
+            return shader.setUbo(m_device, m_deviceContext, input.name.data(), input.data, input.size);
         case RenderPassInputType::ImageSampler2D:
         case RenderPassInputType::ImageSamplerCube: {
             const TextureHandle handle = *static_cast<const TextureHandle *>(input.data);
             D3D11Texture &texture = m_textures[handle.id];
-            shader.setTexture(m_deviceContext, input.name.data(), texture.getShaderResourceView(), texture.getSampler());
-            return;
+            return shader.setTexture(
+                m_deviceContext, input.name.data(), texture.getShaderResourceView(), texture.getSampler()
+            );
         }
         case RenderPassInputType::Count:
-            return;
+            return true;
     }
     LOG_ERROR("D3D11: A view input of an unknown type is ignored");
+    return true;
 }
 
 uint32_t RendererD3D11::currentRenderTargetHeight() {
@@ -361,16 +364,20 @@ void RendererD3D11::submit(Frame *frame) {
     std::vector<Fern::GraphicsContext *> swapContexts;
     m_deviceContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
-    ViewId viewId = -1;
-    for (int i = 0; i < frame->m_drawCallsCount; i++) {
-        RenderPass &draw = frame->m_drawCalls[i];
-        if (!draw.m_isSubmitted) { continue; }
-        if (draw.m_viewId != viewId) {
-            viewId = draw.m_viewId;
-            viewChanged(frame->m_views[viewId]);
-            addUniqueContext(swapContexts, m_ctx);
+    {
+        // What the draws of a frame cost this thread; the swap that follows waits for the display.
+        PANDA_PROFILE_SCOPE_N("Miren: draws");
+        ViewId viewId = -1;
+        for (int i = 0; i < frame->m_drawCallsCount; i++) {
+            RenderPass &draw = frame->m_drawCalls[i];
+            if (!draw.m_isSubmitted) { continue; }
+            if (draw.m_viewId != viewId) {
+                viewId = draw.m_viewId;
+                viewChanged(frame->m_views[viewId]);
+                addUniqueContext(swapContexts, m_ctx);
+            }
+            submit(&draw, frame->m_viewInputs[draw.m_viewId]);
         }
-        submit(&draw, frame->m_viewInputs[draw.m_viewId]);
     }
     for (Fern::GraphicsContext *ctx : swapContexts) {
         ctx->swapBuffers();

@@ -218,11 +218,11 @@ D3D11Shader::findSlots(const std::unordered_map<std::string, StageSlots> &map, c
     return it != map.end() ? &it->second : nullptr;
 }
 
-void D3D11Shader::setUbo(
+bool D3D11Shader::setUbo(
     ID3D11Device *device, ID3D11DeviceContext *deviceContext, const char *name, const void *data, size_t size
 ) {
     const StageSlots *slots = findSlots(m_constantBuffers, name);
-    if (!slots) { return; }
+    if (!slots) { return false; }
 
     ID3D11Buffer *&buffer = m_uboBuffers[name];
     if (buffer) {
@@ -242,7 +242,7 @@ void D3D11Shader::setUbo(
         if (FAILED(device->CreateBuffer(&desc, nullptr, &buffer))) {
             LOG_ERROR("D3D11: Failed to create constant buffer %s", name);
             buffer = nullptr;
-            return;
+            return true;
         }
     }
 
@@ -253,13 +253,14 @@ void D3D11Shader::setUbo(
     }
     if (slots->vertex >= 0) { deviceContext->VSSetConstantBuffers(static_cast<UINT>(slots->vertex), 1, &buffer); }
     if (slots->pixel >= 0) { deviceContext->PSSetConstantBuffers(static_cast<UINT>(slots->pixel), 1, &buffer); }
+    return true;
 }
 
-void D3D11Shader::setTexture(
+bool D3D11Shader::setTexture(
     ID3D11DeviceContext *deviceContext, const char *name, ID3D11ShaderResourceView *view, ID3D11SamplerState *sampler
 ) {
     const StageSlots *textureSlots = findSlots(m_textures, name);
-    if (!textureSlots) { return; }
+    if (!textureSlots) { return false; }
     if (textureSlots->vertex >= 0) {
         deviceContext->VSSetShaderResources(static_cast<UINT>(textureSlots->vertex), 1, &view);
     }
@@ -270,13 +271,14 @@ void D3D11Shader::setTexture(
     // The engine's HLSL convention pairs "name" textures with "nameSampler" states.
     const std::string samplerName = std::string(name) + "Sampler";
     auto samplerIt = m_samplers.find(samplerName);
-    if (samplerIt == m_samplers.end()) { return; }
+    if (samplerIt == m_samplers.end()) { return true; }
     if (samplerIt->second.vertex >= 0) {
         deviceContext->VSSetSamplers(static_cast<UINT>(samplerIt->second.vertex), 1, &sampler);
     }
     if (samplerIt->second.pixel >= 0) {
         deviceContext->PSSetSamplers(static_cast<UINT>(samplerIt->second.pixel), 1, &sampler);
     }
+    return true;
 }
 
 ID3D11InputLayout *D3D11Shader::getInputLayout(

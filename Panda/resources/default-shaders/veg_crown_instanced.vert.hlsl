@@ -11,6 +11,8 @@
 #include "panda/wind.hlsli"
 #endif
 #include "panda/season.hlsli"
+#include "panda/foliage.hlsli"
+#include "panda/flora.hlsli"
 
 struct VSInput {
     float3 position : POSITION;
@@ -43,41 +45,11 @@ struct VSOutput {
     nointerpolation uint fragCard : TEXCOORD8;
     // The year of this tree: the year of the world shifted by the lot of its place.
     nointerpolation float fragYear : TEXCOORD9;
+    // The crown as a volume (panda/foliage.hlsli): the place of the vertex in the space of the
+    // crown and the radii of the crown (m; zero — the mesh has no box, no volume).
+    float3 crownPoint : TEXCOORD3;
+    nointerpolation float2 crownRadii : TEXCOORD5;
 };
-
-#if PANDA_FEATURE_WIND
-// A copy of veg_crown.vert (see the comments there).
-float windNoise(float t, float period) {
-    const float f = frac(t);
-    const float cell = fmod(floor(t), period);
-    const float a = frac(sin(cell * 12.9898) * 43758.5453);
-    const float b = frac(sin(fmod(cell + 1.0, period) * 12.9898) * 43758.5453);
-    return lerp(a, b, f * f * (3.0 - 2.0 * f));
-}
-
-float windGustEnergy(float2 worldXZ) {
-    const float envelope = lerp(0.5, smoothstep(0.15, 0.85,
-        windNoise(sceneWind.w / 13.0, 231.0) * 0.65 +
-        windNoise(sceneWind.w / 33.0 + 7.7, 91.0) * 0.35), windGustiness);
-    const float along = dot(worldXZ, sceneWind.xy) - sceneWind.z;
-    const float wave = windNoise(along / 11.0, 273.0) * 0.6 +
-                       windNoise(along / 21.0 + 61.8, 143.0) * 0.4;
-    const float local = (smoothstep(0.2, 0.9, wave) - 0.5) * (0.4 + 0.6 * windGustiness);
-    return saturate(envelope + local);
-}
-#endif
-
-// Per-instance tone jitter (brightness ±14% + a warm-cold shift of the green): a forest of a
-// single species does not read as clones. The hash is the world XZ position of the plant base,
-// the same formula is in the impostor billboard — the tone does not jump at the zone transition.
-float3 instanceTint(float2 worldXZ) {
-    // fmod keeps the sin argument small: fast-math sin lies at large coordinates
-    // (the windNoise lesson — "keep the sin argument small").
-    const float angle = fmod(dot(worldXZ, float2(12.9898, 78.233)), 6.2831853);
-    const float h = frac(sin(angle) * 43758.5453);
-    const float h2 = frac(h * 41.317 + 0.137);
-    return (0.86 + 0.28 * h) * lerp(float3(1.08, 1.0, 0.86), float3(0.90, 1.0, 1.10), h2);
-}
 
 #if PANDA_FEATURE_WIND
 float3 crownWindOffset(float gust, float windWeight, uint id) {
@@ -96,11 +68,20 @@ VSOutput main(VSInput input) {
     float4 localPos = mul(float4(input.position, 1.0), instMtx);
     float3 localNormal = mul(input.normal, (float3x3) instMtx);
     float4 worldPos = mul(modelMtx, localPos);
+    // The crown stands still in its volume: the place is taken before the wind moves the card.
+    const float2 radii = crownRadiiOf(
+        meshBoxHalf, mul(modelMtx, float4(input.iModel0.xyz, 0.0)).xyz, mul(modelMtx, float4(input.iModel1.xyz, 0.0)).xyz,
+        mul(modelMtx, float4(input.iModel2.xyz, 0.0)).xyz
+    );
+    output.crownRadii = radii;
+    output.crownPoint = crownPlace(
+        worldPos.xyz, mul(modelMtx, mul(float4(meshBoxCenter.xyz, 1.0), instMtx)).xyz, radii
+    );
     float gust = 0.0;
 #if PANDA_FEATURE_WIND
     [branch]
     if (windStrength > 0.001) {
-        gust = windGustEnergy(worldPos.xz);
+        gust = windGustEnergy(worldPos.xz, windGustiness);
         worldPos.xyz += crownWindOffset(gust, input.color.a, input.id);
     }
 #endif

@@ -249,8 +249,8 @@ int main(int argc, const char **argv) {
     }
 
     // A picture is made behind the work of who is at the machine: the window does not ask for
-    // the keyboard.
-    Fern::setStartsInBackground(!screenshot.empty());
+    // the keyboard and takes no input.
+    Fern::setUnattended(!screenshot.empty());
     Fern::initialize();
     Fern::Window *window =
         Fern::createWindow("Miren", Fern::Rect(120, 120, 800, 500), Fern::WindowState::WindowStateNormal);

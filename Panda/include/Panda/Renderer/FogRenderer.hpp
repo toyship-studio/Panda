@@ -21,8 +21,8 @@ class SceneBlocks;
 struct FogFrame final {
     FogSettings settings;
     glm::mat4 viewProj = glm::mat4(1.f);
-    // The scene blocks of the frame (the camera, the sun, the environment light): the pass reads
-    // the light of the world from them. nullptr — no fog.
+    // The scene blocks of the frame (the camera, the sun, the environment light, the Occlusion
+    // Volume): the pass reads the light of the world from them. nullptr — no fog.
     const SceneBlocks *scene = nullptr;
 };
 
@@ -30,8 +30,9 @@ struct FogFrame final {
 // the finished scene, in linear HDR, before the exposure, the bloom and the chain of the
 // project. The amount of air along the view ray has a closed form — no ray march, no noise. Its
 // color is not a constant: the fog scatters the light of the world, so it takes the sky of the
-// world near the horizon in the direction of the view and the sun around the sun, and follows
-// the environment map, the time of day and the exposure without a setting.
+// world just over the horizon in the direction of the view and the sun around the sun, and
+// follows the sky, the time of day and the exposure without a setting; where the Occlusion
+// Volume says the light does not come, the fog is dark.
 // A world without fog runs no pass: the feature costs nothing when off. Transparent surfaces
 // are fogged as what is behind them (they write no depth).
 class FogRenderer final {

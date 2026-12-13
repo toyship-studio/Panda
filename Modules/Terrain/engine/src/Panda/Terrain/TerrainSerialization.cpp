@@ -5,6 +5,7 @@
 #include <Rain/Coders/JsonDecoder.hpp>
 #include <Rain/Coders/JsonEncoder.hpp>
 
+#include <algorithm>
 #include <sstream>
 
 namespace Panda {
@@ -14,18 +15,12 @@ namespace TerrainSerialization {
     namespace {
 
         constexpr uint32_t TERRAIN_MAGIC = 0x4E525450; // 'PTRN'
-        // ONLY the current version is read (common to both kinds): a layout change = a bump,
-        // files of previous versions do not open — there are no migrations on purpose.
-        constexpr uint32_t TERRAIN_VERSION = 6;
+        // ONLY the current version is read: a layout change = a bump, files of previous
+        // versions do not open — there are no migrations on purpose.
+        constexpr uint32_t TERRAIN_VERSION = 8;
         constexpr uint32_t MAX_FLORA_JSON = 16u * 1024 * 1024; // ceiling against a garbage size
-        constexpr uint32_t MAX_TREES = 16u * 1024 * 1024;
-        static_assert(sizeof(TreeInstance) == 20, "TreeInstance is written to .terrain as is");
-
-        // Ceilings against garbage files. The grid size comes from the data itself, so that the
-        // write path cannot create an asset that the read path would reject.
-        constexpr uint32_t MAX_CELLS_2D = TerrainData2D::MAX_CELLS;
-        constexpr uint32_t MAX_CELLS_3D = TerrainData3D::MAX_CELLS;
-        constexpr uint64_t MAX_VOXELS_3D = 512ull * 1024 * 1024;
+        constexpr uint32_t MAX_POINTS = 16u * 1024 * 1024;     // of one list
+        static_assert(sizeof(FloraPoint) == 20, "FloraPoint is written to .terrain as is");
 
         template<typename T>
         void writeValue(std::ostream &stream, const T &value) {
@@ -38,23 +33,35 @@ namespace TerrainSerialization {
             return stream.good();
         }
 
-        void writeHeader(std::ostream &stream, TerrainKind kind) {
+        void writeHeader(std::ostream &stream) {
             writeValue(stream, TERRAIN_MAGIC);
             writeValue(stream, TERRAIN_VERSION);
-            writeValue(stream, static_cast<uint32_t>(kind));
+        }
+
+        // The points of a list — a dense POD array (FloraPoint: 4 float + uint32).
+        void writePoints(std::ostream &stream, const FloraPoints &points) {
+            const std::vector<FloraPoint> flat = points.flatten();
+            writeValue(stream, static_cast<uint32_t>(flat.size()));
+            stream.write(
+                reinterpret_cast<const char *>(flat.data()), static_cast<std::streamsize>(flat.size() * sizeof(FloraPoint))
+            );
+        }
+
+        bool readPoints(std::istream &stream, FloraPoints &outPoints) {
+            uint32_t count = 0;
+            if (!readValue(stream, count) || count > MAX_POINTS) { return false; }
+            std::vector<FloraPoint> flat(count);
+            stream.read(reinterpret_cast<char *>(flat.data()), static_cast<std::streamsize>(count) * sizeof(FloraPoint));
+            if (count > 0 && !stream.good()) { return false; }
+            outPoints.assign(flat);
+            return true;
         }
 
         TerrainFloraDto floraToDto(const FloraSettings &flora) {
             TerrainFloraDto dto;
-            dto.grain.root = flora.grain.root;
-            dto.grain.tip = flora.grain.tip;
-            dto.grain.extra = flora.grain.extra;
-            dto.grain.extraShare = flora.grain.extraShare;
-            dto.grain.coverage = flora.grain.coverage;
-            dto.grain.soil = flora.grain.soil;
-            dto.grain.brightness = flora.grain.brightness;
             for (const GrassLayer &layer : flora.grass) {
                 GrassLayerDto layerDto;
+                layerDto.id = layer.id;
                 layerDto.name = layer.name;
                 layerDto.enabled = layer.enabled;
                 layerDto.kind = static_cast<uint32_t>(layer.kind);
@@ -74,6 +81,12 @@ namespace TerrainSerialization {
                 layerDto.mesh = layer.mesh.getId();
                 layerDto.meshMaterial = layer.meshMaterial.getId();
                 layerDto.castShadows = layer.castShadows;
+                layerDto.grain.root = layer.grain.root;
+                layerDto.grain.tip = layer.grain.tip;
+                layerDto.grain.extra = layer.grain.extra;
+                layerDto.grain.extraShare = layer.grain.extraShare;
+                layerDto.grain.coverage = layer.grain.coverage;
+                layerDto.grain.brightness = layer.grain.brightness;
                 dto.grass.push_back(std::move(layerDto));
             }
             for (const TreeLayer &layer : flora.trees) {
@@ -95,24 +108,18 @@ namespace TerrainSerialization {
 
         FloraSettings floraFromDto(const TerrainFloraDto &dto) {
             FloraSettings flora;
-            flora.grain.root = dto.grain.root;
-            flora.grain.tip = dto.grain.tip;
-            flora.grain.extra = dto.grain.extra;
-            flora.grain.extraShare = dto.grain.extraShare;
-            flora.grain.coverage = dto.grain.coverage;
-            flora.grain.soil = dto.grain.soil;
-            flora.grain.brightness = dto.grain.brightness;
             for (const GrassLayerDto &layerDto : dto.grass) {
                 GrassLayer layer;
+                layer.id = layerDto.id;
                 layer.name = layerDto.name;
                 layer.enabled = layerDto.enabled;
                 layer.kind = static_cast<GrassKind>(
                     std::min(layerDto.kind, static_cast<uint32_t>(GrassKind::Mesh))
                 );
                 layer.placement = static_cast<GrassPlacement>(
-                    std::min(layerDto.placement, static_cast<uint32_t>(GrassPlacement::Combined))
+                    std::min(layerDto.placement, static_cast<uint32_t>(GrassPlacement::Points))
                 );
-                layer.maskChannel = std::min(layerDto.maskChannel, TerrainData2D::FLORA_MASK_CHANNELS - 1);
+                layer.maskChannel = std::min(layerDto.maskChannel, TerrainData::FLORA_MASK_CHANNELS - 1);
                 layer.density = layerDto.density;
                 layer.spacing = layerDto.spacing;
                 layer.soilLayer = layerDto.soilLayer;
@@ -127,7 +134,25 @@ namespace TerrainSerialization {
                 layer.mesh = AssetRef<Asset>(layerDto.mesh);
                 layer.meshMaterial = AssetRef<Asset>(layerDto.meshMaterial);
                 layer.castShadows = layerDto.castShadows;
+                layer.grain.root = layerDto.grain.root;
+                layer.grain.tip = layerDto.grain.tip;
+                layer.grain.extra = layerDto.grain.extra;
+                layer.grain.extraShare = layerDto.grain.extraShare;
+                layer.grain.coverage = layerDto.grain.coverage;
+                layer.grain.brightness = layerDto.grain.brightness;
                 flora.grass.push_back(std::move(layer));
+            }
+            // The id of a layer is what its points and its scattering pattern go by: a file
+            // written without one (by hand, by a tool) gets them here — a layer is never
+            // without an id of its own.
+            uint32_t maxId = 0;
+            for (const GrassLayer &layer : flora.grass) { maxId = std::max(maxId, layer.id); }
+            for (size_t i = 0; i < flora.grass.size(); i++) {
+                bool taken = flora.grass[i].id == 0;
+                for (size_t other = 0; other < i && !taken; other++) {
+                    taken = flora.grass[other].id == flora.grass[i].id;
+                }
+                if (taken) { flora.grass[i].id = ++maxId; }
             }
             for (const TreeLayerDto &layerDto : dto.trees) {
                 TreeLayer layer;
@@ -148,48 +173,61 @@ namespace TerrainSerialization {
 
     } // namespace
 
-    bool readHeader(std::istream &stream, TerrainKind &outKind) {
-        uint32_t magic = 0, version = 0, kind = 0;
+    bool readHeader(std::istream &stream) {
+        uint32_t magic = 0, version = 0;
         if (!readValue(stream, magic) || magic != TERRAIN_MAGIC) { return false; }
-        if (!readValue(stream, version) || version != TERRAIN_VERSION) { return false; }
-        if (!readValue(stream, kind) || kind > static_cast<uint32_t>(TerrainKind::Voxels3D)) {
-            return false;
-        }
-        outKind = static_cast<TerrainKind>(kind);
-        return true;
+        return readValue(stream, version) && version == TERRAIN_VERSION;
     }
 
-    bool read2DPayload(
-        std::istream &stream, TerrainData2D &outData, FloraSettings &outFlora, TerrainTrees &outTrees
+    bool readPayload(
+        std::istream &stream, TerrainData &outData, FloraSettings &outFlora, FloraPoints &outTrees,
+        FloraPoints &outGrassPoints
     ) {
-        TerrainData2D data;
+        TerrainData data;
         if (!readValue(stream, data.cellsX) || !readValue(stream, data.cellsZ) ||
             !readValue(stream, data.cellSize)) {
             return false;
         }
-        if (data.cellsX == 0 || data.cellsZ == 0 || data.cellsX > MAX_CELLS_2D ||
-            data.cellsZ > MAX_CELLS_2D || data.cellSize <= 0.f) {
+        // The ceiling of the grid comes from the data itself: the write path cannot create an
+        // asset that the read path would reject.
+        if (data.cellsX == 0 || data.cellsZ == 0 || data.cellsX > TerrainData::MAX_CELLS ||
+            data.cellsZ > TerrainData::MAX_CELLS || data.cellSize <= 0.f) {
             return false;
         }
-        // Heights are uint16 (the quantum is TerrainData2D::HEIGHT_QUANTUM), the layer and flora
+        // Heights are uint16 (the quantum is TerrainData::HEIGHT_QUANTUM), the layer and flora
         // maps are on their own, coarser grids (layerShift/floraShift).
         if (!readValue(stream, data.layerShift) || !readValue(stream, data.floraShift)) {
             return false;
         }
-        if (data.layerShift > TerrainData2D::MAX_MAP_SHIFT ||
-            data.floraShift > TerrainData2D::MAX_MAP_SHIFT) {
+        if (data.layerShift > TerrainData::MAX_MAP_SHIFT ||
+            data.floraShift > TerrainData::MAX_MAP_SHIFT) {
             return false;
         }
         const size_t count = static_cast<size_t>(data.vertexCountX()) * data.vertexCountZ();
-        const size_t layerCount = static_cast<size_t>(data.layerCountX()) * data.layerCountZ();
+        const size_t layerCount =
+            static_cast<size_t>(data.layerCountX()) * data.layerCountZ() * TerrainData::LAYER_COUNT;
         const size_t floraCount = static_cast<size_t>(data.floraCountX()) * data.floraCountZ() *
-                                  TerrainData2D::FLORA_MASK_CHANNELS;
+                                  TerrainData::FLORA_MASK_CHANNELS;
         data.heights.resize(count);
         stream.read(reinterpret_cast<char *>(data.heights.data()), count * sizeof(uint16_t));
         if (!stream.good()) { return false; }
         data.layers.resize(layerCount);
         stream.read(reinterpret_cast<char *>(data.layers.data()), layerCount);
         if (!stream.good()) { return false; }
+        // The shares of a node are a whole (255): the brush and the shader count on it. A node
+        // written otherwise is brought to it, an empty one is layer 1.
+        for (size_t node = 0; node < layerCount; node += TerrainData::LAYER_COUNT) {
+            uint8_t *shares = &data.layers[node];
+            int sum = 0;
+            for (uint32_t i = 0; i < TerrainData::LAYER_COUNT; i++) { sum += shares[i]; }
+            if (sum == 255) { continue; }
+            int given = 0;
+            for (uint32_t i = 1; i < TerrainData::LAYER_COUNT; i++) {
+                shares[i] = sum > 0 ? static_cast<uint8_t>(static_cast<int>(shares[i]) * 255 / sum) : 0;
+                given += shares[i];
+            }
+            shares[0] = static_cast<uint8_t>(255 - given);
+        }
         data.floraMask.resize(floraCount);
         stream.read(reinterpret_cast<char *>(data.floraMask.data()), floraCount);
         if (!stream.good()) { return false; }
@@ -206,47 +244,21 @@ namespace TerrainSerialization {
             if (!decoder.decode(jsonStream, dto)) { return false; }
             flora = floraFromDto(dto);
         }
-        uint32_t treeCount = 0;
-        if (!readValue(stream, treeCount) || treeCount > MAX_TREES) { return false; }
-        std::vector<TreeInstance> instances(treeCount);
-        stream.read(
-            reinterpret_cast<char *>(instances.data()),
-            static_cast<std::streamsize>(treeCount) * sizeof(TreeInstance)
-        );
-        if (treeCount > 0 && !stream.good()) { return false; }
-        TerrainTrees trees;
-        trees.assign(instances);
+        FloraPoints trees;
+        FloraPoints grassPoints;
+        if (!readPoints(stream, trees) || !readPoints(stream, grassPoints)) { return false; }
         outData = std::move(data);
         outFlora = std::move(flora);
         outTrees = std::move(trees);
+        outGrassPoints = std::move(grassPoints);
         return true;
     }
 
-    bool read3DPayload(std::istream &stream, TerrainData3D &outData) {
-        TerrainData3D data;
-        if (!readValue(stream, data.cellsX) || !readValue(stream, data.cellsY) ||
-            !readValue(stream, data.cellsZ) || !readValue(stream, data.cellSize)) {
-            return false;
-        }
-        if (data.cellsX == 0 || data.cellsY == 0 || data.cellsZ == 0 ||
-            data.cellsX > MAX_CELLS_3D || data.cellsY > MAX_CELLS_3D ||
-            data.cellsZ > MAX_CELLS_3D || data.cellSize <= 0.f) {
-            return false;
-        }
-        const uint64_t count = static_cast<uint64_t>(data.cellsX) * data.cellsY * data.cellsZ;
-        if (count > MAX_VOXELS_3D) { return false; }
-        data.materials.resize(count);
-        stream.read(reinterpret_cast<char *>(data.materials.data()), count);
-        if (!stream.good()) { return false; }
-        outData = std::move(data);
-        return true;
-    }
-
-    void write2D(
-        std::ostream &stream, const TerrainData2D &data, const FloraSettings &flora,
-        const TerrainTrees &trees
+    void write(
+        std::ostream &stream, const TerrainData &data, const FloraSettings &flora, const FloraPoints &trees,
+        const FloraPoints &grassPoints
     ) {
-        writeHeader(stream, TerrainKind::Heightmap2D);
+        writeHeader(stream);
         writeValue(stream, data.cellsX);
         writeValue(stream, data.cellsZ);
         writeValue(stream, data.cellSize);
@@ -269,30 +281,14 @@ namespace TerrainSerialization {
         const std::string json = jsonStream.str();
         writeValue(stream, static_cast<uint32_t>(json.size()));
         stream.write(json.data(), json.size());
-        // Tree points — as a dense POD array (TreeInstance: 4 float + uint32).
-        const std::vector<TreeInstance> instances = trees.flatten();
-        writeValue(stream, static_cast<uint32_t>(instances.size()));
-        stream.write(
-            reinterpret_cast<const char *>(instances.data()),
-            static_cast<std::streamsize>(instances.size() * sizeof(TreeInstance))
-        );
+        writePoints(stream, trees);
+        writePoints(stream, grassPoints);
     }
 
     void encodeFloraReferences(const FloraSettings &flora, Rain::Encoder &references) {
         const TerrainFloraDto dto = floraToDto(flora);
         std::ostringstream unused;
         references.encode(unused, dto);
-    }
-
-    void write3D(std::ostream &stream, const TerrainData3D &data) {
-        writeHeader(stream, TerrainKind::Voxels3D);
-        writeValue(stream, data.cellsX);
-        writeValue(stream, data.cellsY);
-        writeValue(stream, data.cellsZ);
-        writeValue(stream, data.cellSize);
-        stream.write(
-            reinterpret_cast<const char *>(data.materials.data()), data.materials.size()
-        );
     }
 
 } // namespace TerrainSerialization

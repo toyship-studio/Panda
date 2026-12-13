@@ -41,7 +41,7 @@ struct ComponentInspectorContext {
 };
 
 struct ComponentInspector final {
-    std::string component;   // type name in the engine registry ("terrain2dComponent"): presence on an entity — by it
+    std::string component;   // type name in the engine registry ("terrainComponent"): presence on an entity — by it
     std::string displayName; // "Terrain 2D": the Add Component item; the section title — in caps
     std::string icon;        // icon of an entity with this component (Hierarchy, tabs); empty — the regular one
     // The component says what the entity is (a camera, a lamp, a terrain): its icon is the
@@ -92,13 +92,23 @@ class AssetEditor {
 public:
     virtual ~AssetEditor() = default;
     virtual void build(PandaUI::View &container) = 0; // the container is already empty
+    // A form cut into pages (FormWidgets.hpp, the pages of a form): the page the last build
+    // made. A rebuild that makes another page shows the form from its top; one that makes the
+    // same page leaves the form where it was scrolled to.
+    virtual std::string page() const {
+        return {};
+    }
 };
 
 struct AssetKindUi final {
-    std::string kind; // AssetKind::name ("terrain2d")
+    std::string kind; // AssetKind::name ("terrain")
     std::string icon; // icon in the Content Browser grid and on tabs; empty — the generic file
     PandaUI::Color color = PandaUI::Color(0x8A8A8AFF); // icon color in the grid
     std::unique_ptr<AssetEditor> (*createEditor)(const AssetEditorContext &context) = nullptr; // nullptr — no form
+    // The dock the tab of an asset of the kind opens in (Dock.hpp). The center is for what is
+    // looked at by itself — a picture, a model, a material; a side dock for what is edited with
+    // the world in sight: the form of a terrain stands next to the Scene its brush works in.
+    Dock dock = Dock::Center;
 };
 
 class AssetKindUiRegistry final {
@@ -200,9 +210,6 @@ struct MaterialPreview final {
     // The material falls under the rule: by the id of the contribution's shader or by its field
     // convention. Rules are checked in registration order, the first matching one decides.
     bool (*matches)(Panda::MaterialAsset &material) = nullptr;
-    // The vertex color of the primitive: the contribution's shader may read it as data (terrain
-    // layer weights).
-    Panda::Color vertexColor = Panda::Color(1.f, 1.f, 1.f, 1.f);
     // Custom vertex format: the layout (lives with the static resources — taken when the
     // primitive is built) and the packing of its vertices into it, the position first; nullptr —
     // the common Vertex layout.

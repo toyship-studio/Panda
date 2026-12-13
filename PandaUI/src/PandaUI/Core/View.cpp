@@ -62,6 +62,7 @@ View::View(Rect frame)
     , m_isFocusable(false)
     , m_isFocused(false)
     , m_isUserInteractionEnabled(true)
+    , m_passesPointerThrough(false)
     , m_isHovered(false)
     , m_cursor(Cursor::Inherit)
     , m_themeGeneration(themeGeneration()) { // built against the current theme
@@ -307,6 +308,12 @@ void View::setUserInteractionEnabled(bool enabled) {
     if (!m_isUserInteractionEnabled) { Context::forgetViewInAllContexts(this); }
 }
 
+void View::setPassesPointerThrough(bool passes) {
+    if (m_passesPointerThrough == passes) { return; }
+    m_passesPointerThrough = passes;
+    if (m_passesPointerThrough) { Context::forgetViewInAllContexts(this); }
+}
+
 void View::setUsesIntrinsicContentSize(bool usesIntrinsicContentSize) {
     if (!m_internal) { return; }
     // The flip side of the same restriction: a node cannot be made a measure-leaf if it already has
@@ -384,7 +391,7 @@ View *View::hitTest(Point windowPosition) {
         View *hitView = (*it)->hitTest(windowPosition);
         if (hitView) { return hitView; }
     }
-    return this;
+    return m_passesPointerThrough ? nullptr : this;
 }
 
 void View::render(float offsetX, float offsetY) {

@@ -1071,7 +1071,7 @@ void EditorController::commitSettings(Panda::SettingsScope scope, Foundation::Sh
 }
 
 void EditorController::openPlugins() {
-    if (m_editorTabs) { m_editorTabs->openDocumentType(PLUGINS_DOCUMENT, Dock::Center); }
+    if (m_editorTabs) { m_editorTabs->openDocumentType(PLUGINS_DOCUMENT); }
 }
 
 void EditorController::openKeymap() {
@@ -1079,7 +1079,7 @@ void EditorController::openKeymap() {
 }
 
 void EditorController::openUiGallery() {
-    if (m_editorTabs) { m_editorTabs->openDocumentType(UI_GALLERY_DOCUMENT, Dock::Center); }
+    if (m_editorTabs) { m_editorTabs->openDocumentType(UI_GALLERY_DOCUMENT); }
 }
 
 void EditorController::openSettings(Panda::SettingsScope scope, const std::string &section) {
@@ -1121,6 +1121,15 @@ Document *EditorController::activeDocument() {
     // Browser) — the world.
     // The Settings window has the keyboard: Save and Undo mean the document of its page.
     if (Document *document = m_settings->focusedDocument()) { return document; }
+    // A session of the viewport edits ITS OWN document through the Scene: with the keyboard on the
+    // Scene, Cmd+Z takes back the stroke and Cmd+S saves what the brush changed — not the world
+    // whose tab the Scene is in. The tree and the inspector of that tab stay the world's.
+    if (m_viewportEditingDocument != Panda::AssetId(0) && m_editorTabs && m_viewportView && m_viewportView->sceneHasFocus()) {
+        if (Document *document = m_editorTabs->documentForAsset(m_viewportEditingDocument)) {
+            m_lastUndoDocument = document;
+            return document;
+        }
+    }
     Context *context = m_root ? m_root->getContext() : nullptr;
     View *focused = context ? context->getFocusedView() : nullptr;
     Dock dock;
@@ -1133,13 +1142,6 @@ Document *EditorController::activeDocument() {
         if (dock != Dock::Center) { // a side dock without a document tab — the world
             m_lastUndoDocument = m_worldTabs->activeDocument();
             return m_lastUndoDocument;
-        }
-    }
-    // The viewport (or focus nowhere): a viewport session edits ITS OWN document — Cmd+Z undoes the stroke.
-    if (m_viewportEditingDocument != Panda::AssetId(0) && m_editorTabs) {
-        if (Document *document = m_editorTabs->documentForAsset(m_viewportEditingDocument)) {
-            m_lastUndoDocument = document;
-            return document;
         }
     }
     if (!focused) {
@@ -1306,12 +1308,16 @@ void EditorController::registerCommands() {
     command("dock.toggleFullscreen", "Window", "Toggle Fullscreen of the Panel",
             [this] { return maximizeFocusedDock(); });
     // The parts of the window, shown and hidden: the files, the tree and the inspector of the world
-    // tab, the output under the center.
+    // tab, the output under the center, the documents at the right of it.
     action("window.toggleFiles", "Window", "Toggle Files", [this] { m_dockManager->toggle(Dock::Left); m_dockManager->refreshStrip(); });
     action("window.toggleHierarchy", "Window", "Toggle Hierarchy", [this] { setTreeVisible(!m_worldView->isTreeVisible()); });
     action("window.toggleInspector", "Window", "Toggle Inspector", [this] { setInspectorVisible(!m_worldView->isInspectorVisible()); });
     action("window.toggleBottomPanel", "Window", "Toggle Bottom Panel", [this] {
         m_dockManager->toggle(Dock::Bottom);
+        m_dockManager->refreshStrip();
+    });
+    action("window.toggleRightPanel", "Window", "Toggle Right Panel", [this] {
+        m_dockManager->toggle(Dock::Right);
         m_dockManager->refreshStrip();
     });
     // The middle of the world tab: the switch of the toolbar, by name.

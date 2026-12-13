@@ -8,12 +8,12 @@ namespace Panda {
 
 namespace TerrainTreeScatter {
 
-    std::vector<TreeInstance> scatter(
-        const TerrainData2D &data, const TreeLayer &layer, const TreeScatterRules &rules,
-        const TerrainTrees &occupied
+    std::vector<FloraPoint> scatter(
+        const TerrainData &data, const TreeLayer &layer, const TreeScatterRules &rules,
+        const FloraPoints &occupied
     ) {
         using namespace FloraPlacementMath;
-        std::vector<TreeInstance> trees;
+        std::vector<FloraPoint> trees;
         if (!data.isValid()) { return trees; }
         const float cell = glm::max(rules.spacing, 0.5f);
         const float extentX = static_cast<float>(data.cellsX) * data.cellSize;
@@ -27,9 +27,7 @@ namespace TerrainTreeScatter {
                 const float px = (static_cast<float>(ix) + hash01(ix, iz, 11u + seed)) * cell;
                 const float pz = (static_cast<float>(iz) + hash01(ix, iz, 12u + seed)) * cell;
                 if (px >= extentX || pz >= extentZ) { continue; }
-                const uint32_t vx = glm::min(static_cast<uint32_t>(px / data.cellSize + 0.5f), data.cellsX);
-                const uint32_t vz = glm::min(static_cast<uint32_t>(pz / data.cellSize + 0.5f), data.cellsZ);
-                const float weight = soilWeightAt(rules.soilLayer, data, vx, vz) *
+                const float weight = soilEdge(soilShareAt(rules.soilLayer, data, px, pz)) *
                                      noisePatchWeightAt(rules.noiseCoverage, px, pz, seed);
                 if (hash01(ix, iz, 13u + seed) >= weight) { continue; }
                 float height;
@@ -38,7 +36,7 @@ namespace TerrainTreeScatter {
                 if (height < rules.minHeight || height > rules.maxHeight) { continue; }
                 if (normal.y < minNormalY) { continue; }
                 if (occupied.anyWithin(px, pz, cell * 0.5f)) { continue; }
-                TreeInstance tree;
+                FloraPoint tree;
                 tree.x = px;
                 tree.z = pz;
                 tree.yaw = hash01(ix, iz, 31u + seed) * glm::two_pi<float>();

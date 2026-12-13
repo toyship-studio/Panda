@@ -1,15 +1,19 @@
-// Heightmap terrain, "details at the feet — a color mass in the distance": up close a layer is
-// the pure texture (the layer colors take no part in near at all), in the grass fade zone it
-// crossfades into the layer colors. On layer 1 (Grass) the far color is the mosaic of the terrain
-// grass palette as is (the layer has no color of its own): the disappearing grass changes
-// neither the tone nor the texture of the field.
+// Heightmap terrain: the ground of four layers and, in the distance, the grass that is no longer
+// drawn.
+// The ground is the textures of its layers at any distance. A layer is shown where its share
+// (the splatmap) is the largest, and the relief of the textures moves the edge between two
+// layers (a height blend): the transition is as wide as the detail of the textures, not as the
+// grid the layers are painted on.
+// Past the zone where the grass thins out, the grass lies on the ground itself: the far grass
+// maps of the terrain (TerrainFarView) give the share of the ground the layers of grass take
+// and the colors of a field of their blades — seen from above (deep between the blades, dark)
+// and along the ground (their tops), as a color mass and, where a grain is larger than a pixel
+// (a look from above), as grains.
 // Lighting — ambient + diffuse (directional and point lights), no specular.
 cbuffer MATERIAL_FIELDS {
-    float4 layer2Color; // dirt
-    float4 layer3Color; // rock
-    float4 layer4Color; // sand
-    // Far view — a runtime material field, fed by Terrain2DAsset every frame.
-    float4 farFade; // x — crossfade start (m), y — end, z — grain mosaic tile (m)
+    // Runtime material fields, fed by TerrainAsset every frame.
+    float4 farFade;  // x — where the far grass starts to show (m), y — where it is there in full, z — a grain (m)
+    float4 farMapUV; // splatUV → UV of the far grass maps: xy — scale, zw — offset
 };
 
 Texture2D layer1Texture;
@@ -20,16 +24,28 @@ Texture2D layer3Texture;
 SamplerState layer3TextureSampler;
 Texture2D layer4Texture;
 SamplerState layer4TextureSampler;
-// Terrain asset splatmap (layer weights over the map) — a runtime slot, fed by Terrain2DAsset.
+// The shares of the layers over the map (TerrainAsset) — a runtime slot.
 Texture2D splatmap;
 SamplerState splatmapSampler;
-// Baked mosaic of grass grains (TerrainGrainTexture): an opaque tile of the grains and the soil
-// of the palette; the mips give exact anti-aliasing of the distance. A runtime slot; until the
-// mosaic is baked, the fade stays beyond the horizon and the slot is not read.
-Texture2D farGrainTexture;
-SamplerState farGrainTextureSampler;
+// The far grass (TerrainFarView) — runtime slots. farAbove: a — the share of the ground the
+// grass takes, rgb — its mean color seen from above × a. farSide: rgb — its color seen along
+// the ground × the same a. farExtra: the share and the color of its blades of the extra colors.
+Texture2D farAbove;
+SamplerState farAboveSampler;
+Texture2D farSide;
+SamplerState farSideSampler;
+Texture2D farExtra;
+SamplerState farExtraSampler;
 
 #include "panda/lighting.hlsli"
+
+static const float PRESENT = 0.004;    // a layer with a smaller share is not read
+static const float RELIEF = 1.0;       // how far the relief of a texture moves the edge of its layer: shares per unit of brightness
+static const float EDGE = 0.1;         // the width of the edge between two layers, in shares
+// How fast the look leaves the tops of the blades as it rises over the ground: the sine of its
+// angle at which 1/e of the side color is left (measured with the blades: TerrainFarView.cpp,
+// HEIGHT_FROM_SIDE).
+static const float SIDE_VIEW = 0.072;
 
 // The PS input mirrors the VS output including SV_POSITION: DXBC links the stages by registers.
 struct PSInput {
@@ -46,33 +62,116 @@ struct PSOutput {
     float4 emissive : SV_Target1;
 };
 
+float brightnessOf(float3 color) {
+    return dot(color, float3(0.2126, 0.7152, 0.0722));
+}
+
 PSOutput main(PSInput input) {
-    float4 weights = splatmap.Sample(splatmapSampler, input.splatUV);
-    float weightSum = max(weights.r + weights.g + weights.b + weights.a, 0.0001);
-    weights /= weightSum;
-    float2 uv = input.tileUV;
+    // The gradients are taken before the branches: inside them the textures are read by these.
+    const float2 uv = input.tileUV;
+    const float2 uvDx = ddx(uv);
+    const float2 uvDy = ddy(uv);
+    const float2 worldDx = ddx(input.worldPos.xz);
+    const float2 worldDy = ddy(input.worldPos.xz);
+    const float3 surfaceNormal = normalize(input.worldNormal);
+    const float2 farUV = input.splatUV * farMapUV.xy + farMapUV.zw;
+    const float2 farDx = ddx(input.splatUV) * farMapUV.xy;
+    const float2 farDy = ddy(input.splatUV) * farMapUV.xy;
 
-    // Up close: layer = pure texture (the layer colors take no part here). The samples are
-    // unconditional (mip gradients), the contribution is faded out by the crossfade.
-    float3 nearColor = layer1Texture.Sample(layer1TextureSampler, uv).rgb * weights.r +
-                       layer2Texture.Sample(layer2TextureSampler, uv).rgb * weights.g +
-                       layer3Texture.Sample(layer3TextureSampler, uv).rgb * weights.b +
-                       layer4Texture.Sample(layer4TextureSampler, uv).rgb * weights.a;
+    float4 shares = splatmap.Sample(splatmapSampler, input.splatUV);
+    const float4 change = fwidth(shares);
+    const float4 present = step(PRESENT, shares);
+    shares *= present;
+    shares /= max(shares.r + shares.g + shares.b + shares.a, 0.0001);
 
-    // In the distance: layer 1 — the grain mosaic of the grass palette as is (a texel = a grain or
-    // the soil of the palette, the mip chain averages the pattern into a color mass), layers
-    // 2..4 — their colors. No noise, no darkening: the distance is colored only by the palette
-    // and the scene lighting.
-    float2 grainUV = input.worldPos.xz / farFade.z;
-    float3 grassGrain = farGrainTexture.Sample(farGrainTextureSampler, grainUV).rgb;
-    float3 farColor = grassGrain * weights.r + layer2Color.rgb * weights.g +
-                      layer3Color.rgb * weights.b + layer4Color.rgb * weights.a;
+    // What a layer gives the pixel is read only where the layer is: most of the ground is one
+    // layer. The relief of a layer is the brightness of its texture against the texture as a
+    // whole (its last mip).
+    float3 color1 = float3(0.0, 0.0, 0.0);
+    float3 color2 = float3(0.0, 0.0, 0.0);
+    float3 color3 = float3(0.0, 0.0, 0.0);
+    float3 color4 = float3(0.0, 0.0, 0.0);
+    float4 relief = float4(0.0, 0.0, 0.0, 0.0);
+    [branch]
+    if (present.r > 0.0) {
+        color1 = layer1Texture.SampleGrad(layer1TextureSampler, uv, uvDx, uvDy).rgb;
+        relief.r = brightnessOf(color1) - brightnessOf(layer1Texture.SampleLevel(layer1TextureSampler, uv, 16.0).rgb);
+    }
+    [branch]
+    if (present.g > 0.0) {
+        color2 = layer2Texture.SampleGrad(layer2TextureSampler, uv, uvDx, uvDy).rgb;
+        relief.g = brightnessOf(color2) - brightnessOf(layer2Texture.SampleLevel(layer2TextureSampler, uv, 16.0).rgb);
+    }
+    [branch]
+    if (present.b > 0.0) {
+        color3 = layer3Texture.SampleGrad(layer3TextureSampler, uv, uvDx, uvDy).rgb;
+        relief.b = brightnessOf(color3) - brightnessOf(layer3Texture.SampleLevel(layer3TextureSampler, uv, 16.0).rgb);
+    }
+    [branch]
+    if (present.a > 0.0) {
+        color4 = layer4Texture.SampleGrad(layer4TextureSampler, uv, uvDx, uvDy).rgb;
+        relief.a = brightnessOf(color4) - brightnessOf(layer4Texture.SampleLevel(layer4TextureSampler, uv, 16.0).rgb);
+    }
 
-    float cameraDistance = distance(input.worldPos, cameraPosition.xyz);
-    float farT = smoothstep(farFade.x, farFade.y, cameraDistance);
-    float3 albedo = lerp(nearColor, farColor, farT);
+    // The layer whose share raised by its relief is the highest is the one shown; the others
+    // show within an edge below it. The relief counts in full where the layer has a quarter of
+    // the ground: a layer does not break through far from its own ground. An absent layer
+    // takes no part.
+    const float4 level = lerp(float4(-1000.0, -1000.0, -1000.0, -1000.0), shares + relief * RELIEF * saturate(shares * 4.0), present);
+    const float top = max(max(level.r, level.g), max(level.b, level.a));
+    // The edge is not narrower than a pixel; where the shares themselves change within a few
+    // pixels (the distance), the ground is the plain shares — the mips of the splatmap average
+    // them.
+    const float edge = max(EDGE, max(max(change.r, change.g), max(change.b, change.a)) * 1.5);
+    float4 shown = saturate((level - (top - edge)) / edge);
+    shown /= shown.r + shown.g + shown.b + shown.a;
+    const float4 blend = lerp(shown, shares, saturate((edge - 0.15) / 0.15));
+    const float3 ground = color1 * blend.r + color2 * blend.g + color3 * blend.b + color4 * blend.a;
 
-    float3 surfaceNormal = normalize(input.worldNormal);
+    // The far grass: the color mass — the grass over the ground by its share — and grains.
+    float3 albedo = ground;
+    float grassShare = 0.0; // of the pixel
+    const float cameraDistance = distance(input.worldPos, cameraPosition.xyz);
+    const float farT = smoothstep(farFade.x, farFade.y, cameraDistance);
+    [branch]
+    if (farT > 0.0) {
+        const float4 grass = farAbove.SampleGrad(farAboveSampler, farUV, farDx, farDy);
+        // A look along the ground meets the tops of the blades, a look from above goes deep
+        // between them: by the sine of the angle of the look over the ground.
+        const float steep = saturate(dot(normalize(cameraPosition.xyz - input.worldPos), surfaceNormal));
+        const float sideT = exp(-steep / SIDE_VIEW);
+        float3 mass = grass.rgb;
+        [branch]
+        if (sideT > 0.01) { mass = lerp(mass, farSide.SampleGrad(farSideSampler, farUV, farDx, farDy).rgb, sideT); }
+        float3 farColor = mass + (1.0 - grass.a) * ground;
+        // A grain: a cell of the ground that is the grass (of the base color of the layers or of
+        // their extra one) or the ground between the grass — by the shares of the maps, so the
+        // grains average into the mass exactly. They show where a grain is larger than a pixel:
+        // only a look from above is that close to them.
+        const float grainPixels = farFade.z / max(max(length(worldDx), length(worldDy)), 0.00001);
+        const float grainT = saturate(grainPixels - 0.7);
+        [branch]
+        if (grainT > 0.0) {
+            const float4 extra = farExtra.SampleGrad(farExtraSampler, farUV, farDx, farDy);
+            const int2 cell = int2(floor(input.worldPos.xz / farFade.z));
+            uint hash = uint(cell.x) * 374761393u + uint(cell.y) * 668265263u;
+            hash = (hash ^ (hash >> 13)) * 1274126177u;
+            hash ^= hash >> 16;
+            const float3 random = (float3(float(hash & 255u), float((hash >> 8) & 255u), float((hash >> 16) & 255u)) + 0.5) / 256.0;
+            float3 grain = ground;
+            if (random.x < grass.a) {
+                if (random.y * grass.a < extra.a) {
+                    grain = extra.rgb / max(extra.a, 0.0001);
+                } else {
+                    grain = max(grass.rgb - extra.rgb, 0.0) / max(grass.a - extra.a, 0.0001) * (0.6 + 0.8 * random.z);
+                }
+            }
+            farColor = lerp(farColor, grain, grainT);
+        }
+        albedo = lerp(ground, farColor, farT);
+        grassShare = grass.a * farT;
+    }
+
     // point lights shine under a tree as well.
     // Occlusion volume: the ground under the canopy gets darker (sky visibility), the sun —
     // transmittance.
@@ -81,7 +180,10 @@ PSOutput main(PSInput input) {
 
     if (sunDirectionIntensity.w > 0.0) {
         float3 lightDirection = normalize(sunDirectionIntensity.xyz);
-        float diffuse = saturate(dot(surfaceNormal, lightDirection));
+        // The bare ground takes the sun as a surface; the grass — as thin blades do (grass.frag):
+        // softly, also when the sun is low, so the field keeps its tone where its blades end.
+        const float facing = dot(surfaceNormal, lightDirection);
+        const float diffuse = lerp(saturate(facing), saturate(facing * 0.5 + 0.5), grassShare);
         lighting += sunColor.rgb * sunDirectionIntensity.w * diffuse *
                     sunVisibility(input.worldPos, input.worldNormal, volume.y);
     }

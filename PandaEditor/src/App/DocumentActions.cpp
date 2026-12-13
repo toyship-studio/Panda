@@ -127,9 +127,16 @@ void DocumentActions::syncWithDisk(bool asked, bool followTree) {
     // The registry follows the tree first: a file put into the project since the last scan
     // becomes an asset (its sidecar gets an id), a file that is gone leaves the registry. The ids
     // of the known assets live in their sidecars and do not change, so nothing loaded is touched.
-    if (auto *assetHandler = AssetHandlerEditor::current(); assetHandler != nullptr && followTree) {
-        assetHandler->rescanProject();
-        if (m_app.controller()) { m_app.controller()->refreshAssetPanels(); }
+    // A model that is not loaded has no document to take a change of its file: the registry
+    // follows it (a scan ends with that).
+    if (auto *assetHandler = AssetHandlerEditor::current()) {
+        bool registryChanged = followTree;
+        if (followTree) {
+            assetHandler->rescanProject();
+        } else {
+            registryChanged = assetHandler->importChangedModels();
+        }
+        if (registryChanged && m_app.controller()) { m_app.controller()->refreshAssetPanels(); }
     }
     // What was taken, for the log: the first few by name, the rest by their number (a checkout
     // of a branch changes hundreds of files).

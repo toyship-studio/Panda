@@ -46,7 +46,7 @@
 #endif
 #if PANDA_SMOKE_HAS_TERRAIN
 #include <Panda/Terrain/FloraDistances.hpp>
-#include <Panda/Terrain/Terrain2DAsset.hpp>
+#include <Panda/Terrain/TerrainAsset.hpp>
 #include <Panda/Terrain/TerrainComponents.hpp>
 #include <Panda/Terrain/TerrainExtensions.hpp>
 #endif
@@ -166,8 +166,9 @@ float shadowEdgeX(const std::vector<uint8_t> &pixels, const glm::mat4 &viewProj,
     return x1;
 }
 
-// Average brightness (R) of a block of pixels of the middle row around the world point (x, 0, 0).
-float sampleGround(const std::vector<uint8_t> &pixels, const glm::mat4 &viewProj, float worldX) {
+// Average brightness (R, or another channel) of a block of pixels of the middle row around the
+// world point (x, 0, 0).
+float sampleGround(const std::vector<uint8_t> &pixels, const glm::mat4 &viewProj, float worldX, int channel = 0) {
     const glm::vec4 clip = viewProj * glm::vec4(worldX, 0.f, 0.f, 1.f);
     const float ndcX = clip.x / clip.w;
     const int column = static_cast<int>((ndcX * 0.5f + 0.5f) * TARGET_SIZE);
@@ -176,7 +177,7 @@ float sampleGround(const std::vector<uint8_t> &pixels, const glm::mat4 &viewProj
     for (int y = TARGET_SIZE / 2 - 2; y <= TARGET_SIZE / 2 + 2; y++) {
         for (int x = column - 2; x <= column + 2; x++) {
             if (x < 0 || x >= TARGET_SIZE) { continue; }
-            sum += pixels[(y * TARGET_SIZE + x) * 4];
+            sum += pixels[(y * TARGET_SIZE + x) * 4 + channel];
             count++;
         }
     }
@@ -196,7 +197,7 @@ int main(int argc, const char **argv) {
         std::printf("shader includes written to %s\n", argv[2]);
         return 0;
     }
-    Fern::setStartsInBackground(true); // a run nobody attends: its window does not take the keyboard
+    Fern::setUnattended(true); // nobody is at the machine: the window takes no keyboard and no input of it
     Fern::initialize();
     Fern::Window *window =
         Fern::createWindow("Panda Smoke: shadows", Fern::Rect(0, 0, 320, 320), Fern::WindowState::WindowStateNormal);
@@ -246,8 +247,8 @@ int main(int argc, const char **argv) {
         sun.getTransform().setRotation(glm::quatLookAt(-toLight, glm::vec3(0.f, 1.f, 0.f)));
         auto &light = sun.addComponent<Panda::DirectionalLightComponent>();
         light.intensity = 1.f;
-        // The sky lights the world: the light of its environment (the built-in gradient) and a
-        // little flat ambient.
+        // The sky lights the world: the light of its environment (it names no map: the sky of
+        // the air, lit by the sun) and a little flat ambient.
         Panda::Entity sky = world->instantiateEntity();
         sky.setName("Sky");
         sky.addComponent<Panda::SkyComponent>().ambientIntensity = 0.1f;
@@ -411,6 +412,48 @@ int main(int argc, const char **argv) {
         );
         std::stringstream garbage("not a mesh at all, just some text that is long enough");
         report("a file that is not a cooked mesh is refused", !Panda::CookedMesh::read(garbage, back) && back.empty());
+        std::filesystem::remove_all(folder, error);
+    }
+
+    // The mark of the content of a model file (MeshSettings::sourceHash) is what the editor
+    // compares to tell whether the file says something new. The same text with the line endings
+    // of another system is the same content — a checkout that changes them must not import
+    // every model again — and the settings read from a file carry the mark of that file.
+    std::printf("model content mark\n");
+    {
+        const std::filesystem::path folder = std::filesystem::temp_directory_path() / "panda-smoke-model";
+        std::error_code error;
+        std::filesystem::remove_all(folder, error);
+        std::filesystem::create_directories(folder, error);
+        const std::string text = "{\n  \"asset\": {\"version\": \"2.0\"},\n  \"materials\": [{\"name\": \"leaf\"}]\n}\n";
+        std::string otherEndings;
+        for (const char symbol : text) {
+            if (symbol == '\n') { otherEndings += '\r'; }
+            otherEndings += symbol;
+        }
+        std::string otherContent = text;
+        otherContent.replace(otherContent.find("leaf"), 4, "bark");
+        const auto write = [&](const char *name, const std::string &bytes) {
+            std::ofstream(folder / name, std::ios::binary) << bytes;
+            return folder / name;
+        };
+        const std::string mark = Panda::AssetImporterBase::gltfContentHash(write("model.gltf", text));
+        report("a mark is sixteen hex digits", mark.size() == 16);
+        report(
+            "line endings do not change the mark",
+            mark == Panda::AssetImporterBase::gltfContentHash(write("endings.gltf", otherEndings))
+        );
+        report(
+            "another content has another mark",
+            mark != Panda::AssetImporterBase::gltfContentHash(write("content.gltf", otherContent))
+        );
+        report("a missing file has no mark", Panda::AssetImporterBase::gltfContentHash(folder / "none.gltf").empty());
+        Panda::AssetInfo::MeshSettings settings;
+        const bool read = Panda::AssetImporterBase::loadGltfMeshMeta(folder / "model.gltf", folder, settings);
+        report(
+            "the settings of a model carry the mark of its file",
+            read && settings.sourceHash == mark && settings.materials.size() == 1 && settings.materials[0].name == "leaf"
+        );
         std::filesystem::remove_all(folder, error);
     }
 
@@ -1264,8 +1307,8 @@ int main(int argc, const char **argv) {
             layer.id = 1;
             layer.prefab = Panda::AssetRef<Panda::Asset>(TREE);
             flora.trees.push_back(layer);
-            Panda::TerrainTrees trees;
-            Panda::TreeInstance tree;
+            Panda::FloraPoints trees;
+            Panda::FloraPoint tree;
             tree.x = 10.f;
             tree.z = 12.f;
             tree.yaw = 0.7f;
@@ -1275,9 +1318,9 @@ int main(int argc, const char **argv) {
             auto *forest = new Panda::World();
             Panda::Entity ground = forest->instantiateEntity();
             ground.getTransform().setPosition({100.f, 5.f, 100.f});
-            auto &groundTerrain = ground.addComponent<Panda::Terrain2DComponent>();
+            auto &groundTerrain = ground.addComponent<Panda::TerrainComponent>();
             groundTerrain.terrain = Panda::GameContext::getAssetHandler()
-                                        ->createRuntimeAsset<Panda::Terrain2DAsset>(Panda::TerrainData2D::makeFlat(32, 32, 1.f), flora, trees)
+                                        ->createRuntimeAsset<Panda::TerrainAsset>(Panda::TerrainData::makeFlat(32, 32, 1.f), flora, trees)
                                         .asBaseAsset();
             groundTerrain.physicsEnabled = true;
             forest->startRunning();
@@ -1321,6 +1364,28 @@ int main(int argc, const char **argv) {
     float far = sampleGround(pixels, viewProj, -5.5f);
     check("ground under cube shadow is dark", shadowed < lit * 0.6f && lit > 40.f, shadowed, lit, far);
     check("ground past the shadow is lit", far > lit * 0.85f, shadowed, lit, far);
+
+    // The light of a sky that names no map follows the sun (Panda::AtmosphereSky): when the sun
+    // turns, the sky is drawn again and its light is baked again — a light baked once would keep
+    // the day, and a picture taken at one hour would not tell. A sun under the horizon leaves
+    // the flat ambient alone: the shade loses the blue of the sky, and no place is lit more than
+    // another.
+    std::printf("the sky of the air follows the sun\n");
+    {
+        const float shadeByDay = sampleGround(pixels, viewProj, -2.5f, 2);
+        Panda::Entity sun = world->findByTag("Sun");
+        const glm::quat day = sun.getTransform().getRotation();
+        const glm::vec3 toSetSun = glm::normalize(glm::vec3(1.f, -0.2f, 0.f));
+        sun.getTransform().setRotation(glm::quatLookAt(-toSetSun, glm::vec3(0.f, 1.f, 0.f)));
+        renderAndRead();
+        const float shadeByNight = sampleGround(pixels, viewProj, -2.5f, 2);
+        const float openByNight = sampleGround(pixels, viewProj, 4.f, 2);
+        std::printf("    blue of the shade by day %.1f, by night %.1f; of the open ground by night %.1f\n", shadeByDay,
+                    shadeByNight, openByNight);
+        report("the shade goes dark with the sky", shadeByNight < shadeByDay * 0.6f);
+        report("a sun that has set lights nothing", std::abs(openByNight - shadeByNight) < 2.f);
+        sun.getTransform().setRotation(day);
+    }
 
     std::printf("shadows disabled\n");
     Panda::Entity sunEntity = world->findByTag("Sun");
@@ -1414,7 +1479,7 @@ int main(int argc, const char **argv) {
     if (groundEntity.isValid()) { world->destroy(groundEntity); }
     {
         // 96×96 m, a 1 m cell, gentle hills ±0.4 m; the center is at the world origin.
-        Panda::TerrainData2D data = Panda::TerrainData2D::makeFlat(96, 96, 1.f);
+        Panda::TerrainData data = Panda::TerrainData::makeFlat(96, 96, 1.f);
         for (uint32_t z = 0; z <= 96; z++) {
             for (uint32_t x = 0; x <= 96; x++) {
                 const float height =
@@ -1422,12 +1487,12 @@ int main(int argc, const char **argv) {
                 data.setHeightAt(x, z, height);
             }
         }
-        Panda::AssetRef<Panda::Terrain2DAsset> terrain =
-            Panda::GameContext::getAssetHandler()->createRuntimeAsset<Panda::Terrain2DAsset>(data);
+        Panda::AssetRef<Panda::TerrainAsset> terrain =
+            Panda::GameContext::getAssetHandler()->createRuntimeAsset<Panda::TerrainAsset>(data);
         Panda::Entity terrainEntity = world->instantiateEntity();
         terrainEntity.setName("Terrain");
         terrainEntity.getTransform().setPosition({-48.f, 0.f, -48.f});
-        auto &terrainComponent = terrainEntity.addComponent<Panda::Terrain2DComponent>();
+        auto &terrainComponent = terrainEntity.addComponent<Panda::TerrainComponent>();
         terrainComponent.terrain = terrain.asBaseAsset();
         terrainComponent.physicsEnabled = false;
     }

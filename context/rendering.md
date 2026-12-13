@@ -69,8 +69,9 @@ goes first.
 
 The order of a frame of a view:
 
-1. The light is fitted to the camera (`LightingSystem::update`). A map of the environment that
-   has no light atlas yet is baked here, in a pass of its own.
+1. The light is fitted to the camera (`LightingSystem::update`). The sky of the air is drawn
+   here when its sun has moved (up to three small passes), and a map of the environment whose
+   light atlas is missing or behind is baked, in a pass of its own.
 2. The shadow cascades of the sun, the shadow tiles of the lamps.
 3. The scene: color (RGBA16F, linear light, not clamped) and emissive (RGBA16F), depth. What
    the editor draws over the world (the grid, the helper icons) goes into the same pass; its
@@ -112,6 +113,19 @@ be expressed. Public API: `Miren/include/Miren/Miren.hpp`.
 - Name → slot resolution happens on the render thread during replay:
   `RendererI::addInput(program, input)` (`Miren/src/Miren/RendererI.hpp`); the backends take the
   program from `draw->m_shader`. Uniform blocks are std140 blobs.
+- A draw pays for an input once, not per draw. An input carries a key — its name and type folded
+  into a number when it is made (`PassInput::key`). `addInput` answers whether the program
+  declares the input; what it does not declare is remembered per program in `RendererI` and not
+  offered to it again (forgotten when the program is made again, `programChanged`). Metal
+  resolves a name to its slots once per program (`MetalShader::inputSlots`, by the key) and
+  keeps what the encoder holds in its slots (`RendererMetal::EncoderSlots`, by the memory of the
+  input, emptied with every encoder): a slot that holds the input already is not set again, so
+  the inputs of a view reach the encoder once per run of draws, not once per draw. OpenGL and
+  D3D11 only skip what a program does not declare: a declared input is still looked up by name
+  and set for every draw (open, below).
+- `Miren: draws` of the profiler is what the draws of a frame cost the render thread, without the
+  wait for the display. A draw there is about 1.6 µs on an Apple M-series core (and about as much
+  again on the app thread that submits it): a thousand draws are 3–4 ms of a frame.
 - View inputs: `addViewInputUniformBuffer(view, name, value, size)` and
   `addViewInputTexture(view, name, handle)` give an input to every draw of a view for the current
   frame (`Frame::m_viewInputs`, reset with the frame). A backend applies them to each draw of the
@@ -127,19 +141,21 @@ be expressed. Public API: `Miren/include/Miren/Miren.hpp`.
     view reads them (Renderer2D and the modules bind nothing); a
     feature that is off arrives as the data of an empty scene. There are no per-shader flags and
     no per-feature checks: a backend takes an input the program declares and drops the rest
-    without a message (Metal `findBuffer`, GL `GL_INVALID_INDEX`, D3D11 `findSlots`). The shadow
+    without a message (Metal `inputSlots`, GL `GL_INVALID_INDEX`, D3D11 `findSlots`). The shadow
     depth passes get the blocks alone (`bindBlocks(view)` in `Renderer3D::begin`): the atlas is
     their render target.
   - A block is bound by the name its struct carries: `bindBlock(ubo)` (`ShaderBlocks.hpp`).
   - A program is resolved only where a variant is chosen: `ShaderAsset::getInstancedMirenHandle()`
     and `Renderer3D::bindShadowDepthProgram()`, which returns the program for `submit`.
   - `FullscreenQuad::submit(viewId, program)`.
-  - Instanced draws go through one point, `Renderer3D::drawInstancedPrimitive()`.
+  - Instanced draws go through one point, `Renderer3D::drawInstancedPrimitive()`. A
+    `submitInstanced` with a shader of its own is a pass of its own over what a material
+    describes — the shader declares the field block of the material's shader, as a shadow
+    variant does; the scene pass only (the falling leaves over a crown material).
 - Deliberately not done:
   - PSO cache warm-up: only if the first draw call of a program starts to stutter.
   - An explicit facade (PSO, bind groups, command buffers). The point to revisit it is
     multithreaded command recording or a CPU-bound dispatch.
-  - A per-program name → slot cache: not until the profiler shows `strcmp`.
 
 ## Miren: 3D textures
 
@@ -300,6 +316,17 @@ D3D11: HLSL → [expand] → HLSL' is the cooked shader; D3DCompile at runtime (
   the export live by mtime
   (`.Panda/Shaders/intermediate/<source>` is the expanded file; the `.spv` and the cooked shader
   derive from it).
+- The expander is where the text of every shader of every backend passes, so the one rule of
+  the source that no compiler holds is checked there: **a shader drops a fragment at one
+  point**. A second `discard` (or `clip`) in the text of a shader and its includes is an error
+  that names both places; macros are not evaluated, so the statements are counted whatever `#if`
+  they stand under. The reason was measured on an Apple GPU (Metal): after a discard at the top
+  level of a function, a discard nested in a later branch drops the color of the fragment and
+  leaves its depth written — what is behind the dropped fragment is lost with it (a crown card
+  dissolved by view fade showed the sky through the whole tree). Two discards at the top level,
+  or the nested ones before the top-level one, drew correctly; one condition with every reason
+  in it does not depend on which of these a driver gets right, and it lets a tile-based GPU
+  settle the visibility of a cutout fragment before its shading.
 - Root: `Panda/resources/default-shaders/include` (`#include "panda/…"`). The bake copies it into
   the generated root, from where it reaches the Resources of the editor and of the smoke test and
   the SDK (`default-shaders/include`). The editor and the export take the root from
@@ -317,7 +344,8 @@ D3D11: HLSL → [expand] → HLSL' is the cooked shader; D3DCompile at runtime (
     block carries the guard (`#error` when the project has the feature off) and the declarations
     of the feature's system textures;
   - the public includes of the features: `frame.hlsli`, `view.hlsli`, `lights.hlsli`,
-    `wind.hlsli` (the block and its documentation), `environment.hlsli` (the block,
+    `wind.hlsli` (the block, `windNoise` and `windGustEnergy` — the gusts of the scene wind at
+    a place), `environment.hlsli` (the block,
     `environmentDiffuse` and `environmentSpecular`), `shadows.hlsli` (the block, `sampleCascade`
     — the soft shadow or the tent, or a single tap under `PANDA_SHADOW_SINGLE_TAP` — and
     `sampleShadow`), `occlusion.hlsli` (the block, `volumeOcclusion` and `volumeSunStrength`),
@@ -328,12 +356,23 @@ D3D11: HLSL → [expand] → HLSL' is the cooked shader; D3DCompile at runtime (
     `occlusionSurfaceOffset`, `ambientOcclusion`, `sunShadow`, `shadowStrength`,
     `sunTransmittance` and `sunVisibility` degrade to "open" without their feature, so one
     source compiles in every project;
-  - `draw.hlsli` (`PANDA_DRAW`, the matrices of a draw), `post.hlsli` (`PANDA_POST`);
+  - `draw.hlsli` (`PANDA_DRAW`: the matrices of a draw and the box of the mesh it draws —
+    `meshBoxCenter`, `meshBoxHalf` in the space of the mesh, `meshBoxHalf.w` 1 when the mesh has a
+    box; zero for a draw that is no mesh), `post.hlsli` (`PANDA_POST`);
   - `fields/`: the `MATERIAL_FIELDS` of the templates several shaders are bound with —
     `lit.hlsli` (the lit set: the body of a block), `veg_crown.hlsli` and `veg_grass.hlsli` (a
     whole block each); see "Material fields: the shader declares them" below;
-  - `season.hlsli`: the seasons of foliage — `seasonTreeYear` and `leafSeason`
-    (`context/vegetation.md`, "Seasons");
+  - `season.hlsli`: the seasons of foliage — `seasonTreeYear`, `seasonLeafYear`, `leafSeason`
+    and `seasonShedding`, how fast a crown sheds at a time of the year (`context/vegetation.md`,
+    "Seasons" and "Leaf fall");
+  - `flora.hlsli`: `instanceTint`, the tone of a plant by the place it stands at;
+  - `coverage.hlsli`: what a cutout surface decides about a fragment by — `textureMip` (the mip
+    of a texture at the pixel), `maskAlpha` (the alpha of a mask as its cutoff has to see it at
+    that mip: every masked pass, color and shadow, of foliage and of billboards) and
+    `viewFadeDissolves` (a card seen edge-on dissolves: crowns and grass);
+  - `foliage.hlsli`: a crown as a volume of leaves — what of the sun reaches a leaf through its
+    own crown and where the way of that light leaves the crown, for the mesh of a crown and for
+    its billboard (`context/vegetation.md`, "The crown as a volume");
   - `brdf.hlsli`: the surface model — GGX with the height-correlated Smith visibility,
     `shadeLight(…, diffuseAlbedo, …)` for a light (PBR passes `albedo / PI`; foliage and
     billboards pass the raw albedo, which is the energy convention of the world: the lit,
@@ -521,9 +560,9 @@ the crown template has, and the foliage that has seasons lives by it
 ## Open items
 
 - A draw is still expensive on the way to the GPU: Renderer3D looks the render traits of a
-  material up by field name for every draw (`alphaMode`, `doubleSided`), and a backend resolves
-  the view inputs by name for every draw. With the mesh list the passes no longer pay for the
-  registry; these two are what is left of the cost of a shadow pass.
+  material up by field name for every draw (`alphaMode`, `doubleSided`). With the mesh list the
+  passes no longer pay for the registry; this is what is left of the cost of a shadow pass on
+  the app thread.
 - Antialiasing is FXAA alone: geometry thinner than a pixel still shimmers. MSAA needs
   multisampled targets in the three Miren backends; a temporal resolve would also hide the grain
   of the soft shadows and of the ambient occlusion.
@@ -531,9 +570,10 @@ the crown template has, and the foliage that has seasons lives by it
   distance for everything that reads it.
 - Glass does not bend or tint what is behind it (that needs the opaque scene as a texture and
   a second blend), and two blended surfaces that cross are sorted by their middles only.
-- View inputs are written once per view, but a backend still resolves and sets them for every
-  draw of the view; skipping the repeat for consecutive draws of one program is open
-  (`context/shader-features.md`).
+- OpenGL and D3D11 still look a declared input up by name and set it for every draw of a view
+  (Metal does neither, "Miren: uniform model"): the same two steps — slots by the key of an
+  input, and not setting what the device holds already — are to be made there and measured on
+  their systems.
 - Shader toolchain: the Windows path (the soft lookup of slangc, `-Slangc`, the D3D11 bake
   through `MirenShaderTool expand`) has not been verified on Windows.
 - 3D textures: the smoke test has verified them on Metal only (the default build). The next
@@ -563,8 +603,8 @@ Before anything else (each changes what every scene looks like or costs):
    of the depth passes (`context/roadmap.md`, item 10). The largest hole, and not a rendering
    one alone.
 
-Done from this list: the fog (`FogRenderer`: a height fog lit by the world; the physical model
-of the air of `context/atmosphere.md` is still ahead). Not planned until a scene asks for it:
+Done from this list: the fog (`FogRenderer`: a height fog lit by the world and shaded by the
+Occlusion Volume). Not planned until a scene asks for it:
 anisotropic filtering (a sampler state in the three backends and a number in the texture
 settings; a floor seen at a low angle blurs a few meters away without it).
 

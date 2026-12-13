@@ -3,6 +3,7 @@
 #include "Project/Settings/EditorSettings.hpp" // Panda::DockLayoutState (saving the layout)
 #include "UI/Widgets/SplitView.hpp"
 
+#include <PandaEditorKit/Dock.hpp> // Editor::Dock: the zones, and the dock a kind of window opens in
 #include <PandaUI/PandaUI.hpp>
 
 #include <cstdint>
@@ -21,11 +22,10 @@ namespace Editor {
 class VisibilityStripView;
 class IconButton;
 
-// Docking zones. Center (the viewport) is always present; Left/Right/Bottom are toggleable tabbed docks.
-enum class Dock { Left, Right, Bottom, Center };
-
 // A dockable panel: a stable id (groundwork for serialization), the tab title, the icon for the strip,
-// the content view and the current dock.
+// the content view and the current dock (Dock: the center is always present, the left, the right
+// and the bottom ones are toggleable tabbed docks). The dock a panel is listed with is the one it
+// opens in — the dock of its kind of window (Dock.hpp) — until the user moves it.
 struct DockPanel {
     std::string id;
     std::string title;
@@ -111,11 +111,12 @@ public:
     void setPanelTitle(const std::string &id, std::string title); // the tab title (the file of its document)
 
     // --- The tabs of documents (transient). ---
-    // The policy (which document, deduplication) lives in the caller; docking is here. Open: there
-    // is no panel with this id — it is added at the end of the dock and selected (WITHOUT moving the
-    // focus: a file opened from the Content Browser leaves the keyboard there); there is one — it is
-    // simply activated, and in its CURRENT dock (the user may have dragged the tab — that is
-    // respected).
+    // The policy (which document, in which dock, deduplication) lives in the caller; docking is
+    // here. Open: there is no panel with this id — it is added at the end of the dock and selected
+    // (WITHOUT moving the focus: a file opened from the Content Browser leaves the keyboard there);
+    // there is one — it is simply activated, and in its CURRENT dock (the user may have dragged the
+    // tab — that is respected). Either way the tab comes into sight: a hidden dock shows, and a
+    // zone maximized over the dock of the tab goes back to its place.
     void openTransientPanel(DockPanel panel, Dock dock);
     bool activateTransientPanel(const std::string &id); // shows/selects an existing one (false — no such panel)
     void closeTransientPanel(const std::string &id); // removes the tab entirely (the caller's replace policy)

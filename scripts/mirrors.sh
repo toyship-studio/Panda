@@ -26,7 +26,7 @@ set -eu
 
 # The libraries that have a mirror, a library after the ones it fetches. A library joins the list
 # when its repository exists.
-MIRROR_LIBRARIES="Foundation PandaAsync Rain Fern Miren PandaUI"
+MIRROR_LIBRARIES="PandaAsync Rain Fern Miren PandaUI"
 MIRROR_ORGANIZATION="toyship-studio"
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"

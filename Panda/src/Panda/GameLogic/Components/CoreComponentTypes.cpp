@@ -290,6 +290,7 @@ namespace {
         dto.material = sky.material.getId();
         dto.environmentMap = sky.environmentMap.getId();
         dto.environmentIntensity = sky.environmentIntensity;
+        dto.atmosphere = sky.atmosphere;
         dto.ambientColor = sky.ambientColor;
         dto.ambientIntensity = sky.ambientIntensity;
         dto.fog = sky.fog;
@@ -303,6 +304,7 @@ namespace {
         sky.material = AssetRef<Asset>(dto.material);
         sky.environmentMap = AssetRef<Asset>(dto.environmentMap);
         sky.environmentIntensity = dto.environmentIntensity;
+        sky.atmosphere = dto.atmosphere;
         sky.ambientColor = dto.ambientColor;
         sky.ambientIntensity = dto.ambientIntensity;
         sky.fog = dto.fog;

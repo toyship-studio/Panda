@@ -1,6 +1,6 @@
 # Terrain
 
-Heightmap (2D) and voxel (3D) terrains with flora. Terrain is an engine module in
+A heightmap terrain with flora. Terrain is an engine module in
 `Modules/Terrain` (static libraries `PandaTerrain` and `PandaTerrainEditor`); the engine core
 does not know it. See `context/plugins.md` for the module mechanism.
 
@@ -9,15 +9,15 @@ does not know it. See `context/plugins.md` for the module mechanism.
 ```
 Modules/Terrain              engine module: data, meshers, LOD grid, brushes, flora, raycast /
                              sampleSurface, contributions to the engine registries (TerrainExtensions)
-    Terrain2DAsset (.terrain, heightmap) / Terrain3DAsset (.terrain, voxels + marching cubes);
-                             the kind is read from the file header
+    TerrainAsset             the .terrain file: TerrainData (heights, the shares of the ground
+                             layers, the flora mask), the vegetation settings and the points of
+                             the plants that stand at points (trees, grass placed by points)
     TerrainLodGrid           passive LOD pyramid (details below)
-    FloraSettings, TerrainTrees, TerrainTreeScatter, TerrainFlora, TerrainGrainTexture
-                             vegetation of 2D terrain (see "Vegetation")
+    FloraSettings, FloraPoints, TerrainTreeScatter, TerrainFlora, TerrainFarView
+                             vegetation of the terrain (see "Vegetation")
     TerrainPhysics           bridge to box3d through the Physics module (module.json dependency;
                              World::findContext<Physics3D>, the system runs after "physics"):
-                             2D -> b3_heightShape, 3D -> per-chunk b3_meshShape (caves and
-                             overhangs match the visible surface); terrain is always static; the
+                             a b3_heightShape; terrain is always static; the
                              component has a physicsEnabled flag; the system owns its bodies
                              (the WorldSystem lifecycle hooks): it releases them at stop and when
                              the terrain entity leaves a running simulation (destroyed, or deleted
@@ -31,19 +31,21 @@ Modules/Terrain/shaders      terrain and grass shaders (baked with the default s
 Modules/Terrain/sdk          Bamboo/TerrainAPI.hpp and its implementation against the host table
 Modules/Terrain/editor       editor part (PandaEditorKit): the component section is wiring only
                              (asset, material, physics); the landscape is edited in the asset
-                             editor tab (TerrainEditorForm): a paint-flow brush (TerrainTool, a
-                             viewport tool, strength × dt), a halo by sampleSurface, one stroke =
-                             one undo command in the DOCUMENT stack
+                             editor tab (TerrainEditorForm, pages one enters, in the right dock):
+                             a paint-flow brush (TerrainTool, a viewport tool, strength × dt along
+                             the way of the cursor), a halo by sampleSurface, one stroke = one
+                             undo command in the DOCUMENT stack
 Panda/Renderer/FloraImposter billboard baker; it lives in the core because authoring tools outside
                              the module set use it too (`context/vegetation.md`)
 ```
 
 Key decisions:
 
-- Two separate components for 2D and 3D (the duplicated wiring is deliberate). The asset kinds are
-  `Terrain::TYPE_2D{9}` and `Terrain::TYPE_3D{10}` in the `assetKinds` registry.
+- One kind of terrain, the heightmap: one component (`terrainComponent`) and one asset kind
+  (`terrain`, `Terrain::ASSET_TYPE{9}` in the `assetKinds` registry). A world of cells with
+  caves and overhangs is a game's own data and mesh, not a terrain.
 - A finite flat terrain without noise generation or streaming (resize = crop / pad).
-- The material is a default one (`Terrain::Resources::material2D/3D`) and can be replaced.
+- The material is a default one (`Terrain::Resources::material`) and can be replaced.
 - Only `TerrainPhysics` knows box3d (through the Physics module); the editor does not.
 - The core does not know terrain: submission, occluders and static bodies are the terrain
   `WorldSystem` (`TerrainSystem`); the asset's `render()` draws the whole terrain frame itself.
@@ -59,19 +61,27 @@ Key decisions:
 `AssetHandler::createRuntimeAsset` (ids from 0xF0000000; the owner holds the reference; content
 updates happen under the same asset: `TextureAsset::create / update / updateRegion`). A material
 field is marked `MaterialField::runtime` (not serialized, hidden in the inspector) and fed through
-`setRuntimeField`. The splatmap, farGrain, impostor atlases and the occlusion and shadow atlases
-live this way.
+`setRuntimeField`. The splatmap, the far view maps of the grass, impostor atlases and the
+occlusion and shadow atlases live this way. A texture made with mips gets them again after an
+update of a part of it with `TextureAsset::generateMips`.
 
 ## How it works
 
-- **2D materials use a splatmap** (as in UE and Unity): the weights of 4 layers in an RGBA texture,
-  baked from `data.layers` with a 3×3 blur; the shader samples per pixel at any LOD. The Paint
-  brush writes only the texture; geometry is not remeshed. A 2D vertex is the thin
-  `TerrainVertex {pos, normal, splatUV}` (32 bytes); the tile UV comes from the local position.
-  Shaders: `terrain.*` (2D splat), `terrain3d.*` (weights in vertices), `ids_terrain.vert` and
+- **The ground is four layers by shares** (weights, as in UE and Unity). `TerrainData::layers`
+  holds `LAYER_COUNT` bytes per node of the layer grid, 255 in sum, and the splatmap is those
+  bytes as they are: an RGBA8 texture with mips, no bake and no copy; an edit uploads its
+  rectangle. The shader samples it per pixel at any LOD and makes the edge between two layers
+  sharp by their relief (a height blend: where layers meet, the one whose texel stands higher
+  takes the pixel within a narrow band; where the texture has no relief left — far away — the
+  plain shares return). The fractions are what places an edge between two nodes: a soft brush
+  leaves a smooth outline and the shader a crisp line along it; one layer id per node would show
+  the grid as steps. The Paint brush moves shares — the painted layer takes
+  `strength × dt × falloff` of what the others hold — and does not remesh the geometry. The
+  vertex is the thin `TerrainVertex {pos, normal, splatUV}` (32 bytes); the tile UV comes from
+  the local position. Shaders: `terrain.*` (the splat), `ids_terrain.vert` and
   `shadow_depth_terrain.vert` for the thin vertex.
-- **LOD is a tile pyramid** around the camera: a core of full chunk columns (a 3D chunk is not cut
-  vertically; physics chunks separately), then 5 tiers of tiles spanning {2, 4, 8, 16, 32} columns
+- **LOD is a tile pyramid** around the camera: a core of full chunk columns, then 5 tiers of
+  tiles spanning {2, 4, 8, 16, 32} columns
   (grid step = span, which gives a constant angular error; the last tier runs to the map edge or
   to drawDistance). Settings: what a frame may cost, the project's —
   `GameContext::getProjectSettings().get<TerrainLodSettings>()`, the `"terrain"` section of
@@ -86,19 +96,18 @@ live this way.
   hangs only downward, so the hole above the edge of the near mesh can be closed only by the skirt
   of the FAR mesh. A skirt face looks inside its own mesh, so with `MIREN_STATE_CULL_FACE` a
   single-sided skirt of the far mesh is culled; that produced hairline gaps of 1–2 px at seams.
-  Marching-cubes chunks of 3D terrain still have no skirts (the surface crosses the border
-  arbitrarily), so that joint is not closed.
 - **Building.** The first build is a background wave (PandaAsync; a snapshot mesher owns a copy of
   the data; results are accepted by version). Brush edits remesh synchronously and locally. Meshes
   belong to the asset (`unique_ptr<RuntimeMesh>`, outside the registry); empty ones create no
   buffers.
-- **Relief brushes** share one contract, `computeEdits(mode, direction, dt, ...) → edits` (a pure
-  function called every frame of a stroke). 2D: Raise / Flatten / Smooth (plus Paint on the
-  splatmap). 3D: Sphere / Raise / Flatten with a volume accumulator (the pace smooths out voxel
-  discreteness). Vegetation brushes (the grass mask, tree points) are described under
-  "Vegetation".
+- **Brushes** are paint-flow functions of `TerrainBrush` over the data, applied for a share of
+  time at a place: `applyTick` (the relief: Raise / Flatten / Smooth), `applyPaint` (the shares
+  of the ground layers), `applyFloraPaint` (a channel of the flora mask); each returns the range
+  of vertices it touched. Who draws a stroke applies them along the way of the cursor, not only
+  where a frame found it. The points of the vegetation are edited through the asset
+  ("Vegetation").
 
-## 2D data layout
+## Data layout
 
 As in Unity and Unreal, only heights need the full resolution; everything else lives on its own
 coarser grids.
@@ -108,108 +117,170 @@ coarser grids.
   conversion is exact and brush edits do not accumulate error. Physics needs `float*`: box3d reads
   the array ONLY when the heightfield is created, so heights are expanded into a temporary buffer
   instead of keeping a second copy of the relief.
-- **Layers and the flora mask live on their own grids**, `layerShift` / `floraShift` (a log2
-  reduction relative to the vertex grid, defaults 1/4 and 1/8; written to the asset, no UI yet).
-  This is the analog of Control / Detail Resolution in Unity, and it, not bit depth, gives the
-  main saving.
-- **The splatmap is on the layer grid**, not the vertex grid (weights are blurred 3×3 and sampled
-  bilinearly anyway). The vertex UV is computed by `TerrainData2D::splatUV`, the SINGLE point for
-  both meshers: if they diverge, layers shift at LOD joints.
-- The accessors (`heightAt`, `layerAt`, `floraMaskAt`) take VERTEX coordinates and map them to the
-  right node themselves, so the brush, the script API, undo commands and meshers do not know the
-  layout.
+- **The layer shares and the flora mask live on their own grids**, `layerShift` / `floraShift`
+  (a log2 reduction relative to the vertex grid, defaults 1/4 and 1/8; written to the asset, no
+  UI yet). This is the analog of Control / Detail Resolution in Unity, and it, not bit depth,
+  gives the main saving. A map is read bilinearly, so the step of its grid is the least width of
+  what can be painted in it: a path narrower than the step wants a smaller `layerShift`.
+- **The splatmap is the layer grid.** The vertex UV is computed by `TerrainData::splatUV`, the
+  SINGLE point for both meshers: if they diverge, layers shift at LOD joints.
+- The accessors (`heightAt`, `layerSharesAt`, `floraMaskAt`) take VERTEX coordinates and map
+  them to the right node themselves, so the script API, undo commands and meshers do not know
+  the layout. What grows by the soil reads the shares between the nodes
+  (`FloraPlacementMath::soilShareAt`), as the shader does.
 
-Memory for 4 km: 8.9 MB RAM plus 1.05 MB VRAM (2048 at 2 m), or 34 MB plus 4.2 MB with a 1 m grid.
-A new terrain is created with `cellSize 2`.
+Memory for 4 km: 9.7 MB RAM plus 1.4 MB VRAM of the splatmap (2048 at 2 m), or 39 MB plus 5.6 MB
+with a 1 m grid; the far view of the grass adds up to 16.8 MB VRAM while a grass layer is on
+("Vegetation"). A new terrain is created with `cellSize 2`.
 
 ## Grid size limit
 
-`TerrainData2D::MAX_CELLS` (4096) and `TerrainData3D::MAX_CELLS` (1024) are the ONE source for
+`TerrainData::MAX_CELLS` (4096) is the ONE source for
 `resize`, writing and validation on read. They must not diverge: when the write path did not know
 the limit, a resize to 4096 with a read limit of 2048 silently saved an asset that later failed to
 load, and after a restart the terrain and flora disappeared entirely. Resize now clamps with an
-error in the editor log. The price of 4096²: about 151 MB RAM (heights + layers + flora mask = 9
-bytes per vertex) and about 67 MB VRAM for the splatmap. Make a larger map by increasing
-`cellSize`, not the number of cells.
+error in the editor log. The price of 4096²: about 39 MB RAM (heights on the vertex grid, the
+shares and the mask on theirs) and about 6 MB VRAM for the splatmap. Make a larger map by
+increasing `cellSize`, not the number of cells.
 
-## Vegetation (`FloraSettings`, `TerrainTrees`, `TerrainFlora`)
+## Vegetation (`FloraSettings`, `FloraPoints`, `TerrainFlora`, `TerrainFarView`)
 
-Two lists of a DIFFERENT nature (`Terrain/FloraSettings.hpp`, part of `.terrain`):
+Two lists of a DIFFERENT nature (`Terrain/FloraSettings.hpp`, part of `.terrain`; `FloraList`
+names a list):
 
 | | Grass and bushes: `GrassLayer` | Trees: `TreeLayer` |
 |---|---|---|
-| Positions | the layer FILL: deterministic scattering (`scatterGrass`: jittered grid plus hash, probability = placement weight); never stored | POINTS `TreeInstance {x, z, yaw, scale, layer}` in `TerrainTrees` (stored in `.terrain`); the height is not stored, the root is placed on the relief when a block is built |
-| Placement | `placement`: Procedural (soil, height, noise patches) / Painted (a channel of the terrain RGBA mask) / Combined (rules plus brush, neutral 128); slope always applies | the Trees brush (planting with a minimum step, erasing) and one-off planting by rules, `TerrainTreeScatter::scatter(TreeScatterRules)`; the rules are not stored in the asset |
-| Kind | `kind`: Tuft (built-in blades, colored by the terrain palette) / Mesh (mat4 instances: exported grass tufts, flowers, bushes; `spacing` ≥ 0.2 m, `castShadows`) | a mesh plus an override material, `imposter`, `canopyDensity` (Occlusion Volume), `scaleMin/Max` (the spread of NEW points) |
-| Distance | disappears at the grass distance; the far view of a field is the palette mosaic (independent of layers) | a billboard with a baked atlas up to the ceiling of the impostor zone |
-| Rendering | instancing by blocks | instancing by blocks |
+| Positions | the layer FILL: deterministic scattering (`scatterGrass`: jittered grid plus hash, probability = placement weight), never stored — or, with `placement` Points, the points of the layer in the grass list of the asset | POINTS `FloraPoint {x, z, yaw, scale, layer}` in the tree list (`FloraPoints`, stored in `.terrain`); the height is not stored, the root is placed on the relief when a block is built |
+| Placement | `placement`: Procedural (soil, height, noise patches: `noiseCoverage` is the share of the ground the patches take — `noisePatchThreshold`) / Painted (a channel of the terrain RGBA mask) / Combined (rules plus brush, neutral 128) / Points (the Grass brush plants and erases the plants themselves); slope applies to the fills | the Trees brush (planting with a minimum step, erasing) and one-off planting by rules, `TerrainTreeScatter::scatter(TreeScatterRules)`; the rules are not stored in the asset |
+| Kind | `kind`: Tuft (built-in blades of the colors of the layer's `grain`) / Mesh (mat4 instances: exported grass tufts, flowers, bushes; `spacing` ≥ 0.2 m, `castShadows`) | a prefab, or a mesh plus an override material; `imposter`, `canopyDensity` (Occlusion Volume), `scaleMin/Max` (the spread of NEW points) |
+| Distance | drawn up to the grass distance; beyond it the layer goes on as its far look on the ground (below) | a billboard with a baked atlas up to the ceiling of the impostor zone |
+| Rendering | a static stream of instances per block: a block is one draw of the layer | the trees of a layer in sight of a pass as one stream made for the frame: a draw per mesh of a kind of tree |
 
-- `TreeLayer::id` is stable (the editor issues max + 1): points refer to it and the layer order is
-  free. Deleting a layer removes its points in one undo command (`EditTerrainFloraCommand` with
-  `removedTrees`).
-- `TerrainTrees`: cells of `CELL_SIZE` 16 m = one flora block (`TerrainFlora::BLOCK_SIZE`), so a
+- `GrassLayer::id` and `TreeLayer::id` are stable (the editor issues max + 1, never 0): the
+  points refer to them, the scattering pattern of a grass layer goes by its id (`grassSeed`), and
+  the order of the layers is free. Deleting a layer removes its points in the same undo command
+  (`EditTerrainFloraCommand` carries them).
+- `FloraPoints`: cells of `CELL_SIZE` 16 m = one flora block (`TerrainFlora::BLOCK_SIZE`), so a
   block is built by reading one cell; `anyWithin` implements the minimum step of the brush and of
-  planting; `flatten()` gives a stable order for writing. Asset edits: `plantTree` / `eraseTrees`
-  (a brush tick rebuilds only the covered blocks) → `commitTreeEdits` once per stroke (the crown
-  version for the Occlusion Volume); `applyTreeEdit(removed, added)` for commands and mass
-  planting; `resize` cuts the trees beyond the new border.
+  planting; `flatten()` gives a stable order for writing. The asset keeps the two stores behind
+  one API by `FloraList`: `plantPoint` / `erasePoints` (a brush tick rebuilds only the covered
+  blocks) → `commitPointEdits` once per stroke (what is derived from the points as a whole: the
+  crown version for the Occlusion Volume); `applyPointEdit(removed, added)` for commands and mass
+  planting; `resize` cuts the points beyond the new border. A layer keeps its points whatever
+  its placement is.
 - The placement weight formulas have a SINGLE source,
-  `Modules/Terrain/engine/src/Panda/Terrain/FloraPlacementMath.hpp` (hash, value noise, `soilWeightAt` =
-  the share of the soil layer in 3×3 nodes of the layer grid, the same formula that bakes the
-  splatmap, `noisePatchWeightAt`). Grass scattering and tree planting both call them.
-- **The far view of grass is defined EXPLICITLY and ONLY** by the terrain palette
-  `FloraSettings::grain` (`GrassGrain`: root / tip / extra / soil, `extraShare`, `coverage`,
-  `brightness` as a multiplier of albedo in linear space). The same palette colors the Tuft
-  blades. `TerrainGrainTexture::ensure(grain)` bakes ONE opaque mosaic (512², texel = a 0.1 m
-  grain, white noise): `coverage` is the share of grain texels, the rest are soil; `extraShare` is
-  the share of grains of the extra color, the rest are a uniform point of the root→tip gradient.
-  In the distance layer 1 of the splatmap is the mosaic as is, without noise or darkening; layers
-  2..4 use the material colors; layer 1 has no color of its own in the 2D material. Neither grass
-  layers nor the material affect the mosaic. The runtime slot is `farGrainTexture`; while the
-  first bake is in flight the fade stays beyond the horizon.
+  `Modules/Terrain/engine/src/Panda/Terrain/FloraPlacementMath.hpp` (hash, value noise,
+  `soilShareAt` = the share of a soil layer between the nodes of the layer grid, read as the
+  shader reads the splatmap; `soilEdge` = the line the plants stop at, the one the shader draws
+  the edge of the layer by; `noisePatchWeightAt`; `grassWeightAt`). Grass scattering, the bake
+  of the far view and tree planting all call them: if they drift apart, the near/far transition
+  comes apart.
+- **The far look of grass is a property of each grass layer**: `GrassLayer::grain` (`GrassGrain`:
+  `root` / `tip` / `extra` colors, `extraShare`, `coverage` — the share of the ground the layer
+  takes where it grows in full, `brightness` — an albedo multiplier in linear light). The blades
+  of a Tuft layer are of the same colors. Beyond the grass distance the ground takes the colors
+  of the layers that grow there; the ground between the plants is the ground texture itself —
+  a layer has no soil color. `TerrainFarView` bakes three RGBA8 maps with mips on a grid twice
+  as fine as the layer grid (at most `MAX_SIZE` texels along an axis), from the same weights the
+  scattering reads, so the far look ends where the plants do:
+  - `above` — A: the share of the ground the grass takes; RGB: its mean color seen from above;
+  - `side` — RGB: the same grass seen along the ground;
+  - `extra` — A: the share taken by the blades of the extra colors; RGB: their color.
+
+  The colors are the ones a field of blades has by the formula of the blade shader (`grass.frag`):
+  a look from above goes deep between the blades to their dark stems, a look along the ground
+  meets their tops — the field has two colors, and `terrain.frag` picks between them by the
+  angle of the look to the surface. Where several layers grow, the taller stands over the
+  shorter: a layer takes of the ground what the taller ones left. The colors are multiplied by
+  the shares, so the maps filter into the color mass of the distance by themselves; where a grain
+  (`GRAIN_METERS`) is larger than a pixel — a look from above, not far — the shader makes grains
+  of `above` and `extra`. The large color patches of the field (`GrassPatches`, read by the
+  blades in terrain local space) are baked into the colors of the Tuft layers. A change of the
+  layers bakes the whole maps on a worker from a copy of the data; a brush edit bakes the texels
+  it touched, a few times a second, and nothing of the pictures is kept on the CPU. With no
+  enabled grass layer there are no maps, and while the first bake is in flight the fade stays
+  beyond the horizon. The constants that match the far look to the blades
+  (`HEIGHT_FROM_ABOVE`, `HEIGHT_FROM_SIDE` of the bake, `SIDE_VIEW` of the shader) were fitted by
+  measuring pictures of the same field with the grass drawn and with its far look, from 1.7 to
+  70 m above the ground: change the blade shader — fit them again.
 - Distances are project settings of the terrain contribution: what a frame may cost, the same
   for every terrain of the game — `GameContext::getProjectSettings().get<FloraDistances>()` (the
   `settings` registry, the `"flora"` section of `.Panda/project.json`: `grass`,
   `grassDissolve`, `tree`, `imposter`; Project Settings → FLORA). `grass` 80 m is for grass and bushes
   (Tuft thins from 45%: tufts leave one by one, each shrinks into its root over 15% of the zone
-  before its threshold; this is also the end of the cross-fade into grains), `grassDissolve` 0 is
-  the end of the per-tuft dissolve of grass meshes (0 = grass), `tree` 80 m is for tree meshes
-  (the layer billboard beyond), `imposter` 4000 m is the ceiling of the impostor zone.
-- Blocks of 16 m up to the grass and tree distances; the impostor distance uses 256 m superblocks
-  up to `imposterRange()` = min(map diagonal, `FloraDistances::imposter`); billboards dissolve at
-  0.8..1.0 of the radius. Shadows are cast by trees, their billboards and Mesh grass layers with
-  `castShadows`.
+  before its threshold; this is also the end of the cross-fade into the far look), `grassDissolve`
+  0 is the end of the per-tuft dissolve of grass meshes (0 = grass), `tree` 80 m is for tree
+  meshes (the layer billboard beyond), `imposter` 4000 m is the ceiling of the impostor zone.
+- **What a draw is cut by follows how thick the plants stand.** A draw costs the same whatever it
+  holds, so a stream of instances should hold many. Grass is thousands of plants per 16 m block:
+  a block keeps a static stream per layer and is one draw of it — the block is the chunk, and
+  baking its plants into one mesh would only multiply the memory of the same single draw. Trees
+  are a few per block and of many kinds — a stream per block and kind would be a draw per tree —
+  so a block keeps where its trees stand, and a pass (the scene, each shadow cascade) gathers
+  the trees of a layer in its reach and frustum into ONE stream in the transient buffer of the
+  frame: a draw per mesh of a kind of tree, whatever the number of blocks; the culling stays by
+  blocks, each taken with what its plants reach past it (their width). The leaves the trees drop
+  (`FloraLeafFall`, `context/vegetation.md`, "Leaf fall") are one more stream of the scene pass
+  per kind that sheds at the year of the frame: the trees within its reach, a block taken with
+  the drift of the wind as well. Billboards are quads — thousands of them cost the GPU nothing — so their cells are
+  large: 1024 m superblocks (`SUPER_BLOCK_SIZE`) up to `imposterRange()` = min(map diagonal,
+  `FloraDistances::imposter`), as large as a rebuild after an edit of their trees allows;
+  billboards dissolve at 0.8..1.0 of the radius. Shadows are cast by trees, their billboards and
+  Mesh grass layers with `castShadows`. A forest of fourteen kinds, 28 thousand trees on 4 km²,
+  seen from inside: 448 draws a frame against 3235 with a stream per block and kind and 256 m
+  superblocks.
 - Versions: `m_version` (bumped by `invalidate` and by a change of the layer keys `GrassKey` /
   `TreeKey`) rebuilds blocks; a brush edit calls `invalidateRegion` (dirty blocks, no version
   bump). A change of the list composition drops blocks at once.
-- `.terrain` (2D): kind data → a JSON blob `TerrainFloraDto {grain, grass[], trees[]}` →
-  `uint32 count` + `TreeInstance[count]` (a 20-byte POD). One format version for both kinds
-  (`TERRAIN_VERSION`); ONLY the current one is read: a layout change is a bump, older files do not
-  open, and there are no migrations or version branches.
+- `.terrain`: magic and version; the relief and its maps (heights, the layer shares — 4 bytes
+  per node, the flora mask) → a JSON blob `TerrainFloraDto {grass[], trees[]}` → the two lists
+  of points, the trees then the grass, each `uint32 count` + `FloraPoint[count]` (a 20-byte
+  POD). ONLY the current version (`TERRAIN_VERSION`) is read: a layout change is a bump, older
+  files do not open, and there are no migrations or version branches.
 
 ## Terrain editor
 
-The asset tab form is `TerrainAssetEditor` (the Kit `assetKinds` registry, one instance per tab),
-implemented in `Modules/Terrain/editor/src/Panda/TerrainEditor/TerrainEditorForm`. One section is
-one task: TERRAIN (size, `Resize…`, `Import Heightmap…`) · TOOL · GRASS & BUSHES (list) · GRASS
-LAYER (settings of the selected layer) · TREES (list, point counter) · TREE LAYER (`Scatter…`,
-`Clear Trees`) · GRASS PALETTE.
+The form of the asset tab is `TerrainAssetEditor` (the Kit `assetKinds` registry, one instance per
+tab), in `Modules/Terrain/editor/src/Panda/TerrainEditor/TerrainEditorForm`. The tab of a terrain
+opens in the right dock (`AssetKindUi::dock`): the form stands next to the Scene its brushes work
+in.
 
+- **The form is pages one enters** (`TerrainPage`; the place is `TerrainEditorState` of the tab,
+  not saved — a tab opens at the first page): Terrain → Relief · Ground · Grass & Bushes → a layer
+  · Trees → a layer. The first page is four rows (`FormPageRow`) that say what the terrain holds.
+  A list page is a row per layer — its name, how it is placed and how many plants it has, the
+  switch that draws it — and `Add Layer…`. The page of a layer holds everything of that layer:
+  its name and model, its placement, its brush, its far look (grass), `Delete Layer`. The path
+  over a page (`makeFormPath`) leads back. A layer that is gone (an undo, a reload) leaves the
+  form at its list (`settlePage`).
+- **A brush lives on the page of what it edits** — Relief (the heights), Ground (the shares of the
+  ground layers), a grass layer that is painted or planted, a tree layer — as the section BRUSH.
+  Its first row, "Use in Scene", takes the brush up and puts it down; the rows under it (mode,
+  radius, strength) are there either way. There is one brush for the editor: `TerrainTool`,
+  `TerrainToolKind` (None / Sculpt / Paint / Grass / Trees) — `TerrainBrushSettings` is the
+  canonical state, the form edits it and calls `settingsChanged`; `radius` is shared, the rest is
+  per tool, the layer a Grass or a Trees brush edits is named by its id.
+- **A brush that is up is a viewport session of the host** (`beginViewportEditing` with the
+  document and a title that says what the left button does: "Sculpting — land.terrain",
+  "Planting Oak 1 — land.terrain"): Undo and Save in the viewport go to the document; Stop of the
+  banner and closing the tab put the brush down (`TerrainTool::release`). The form puts down a
+  brush that does not fit the page it shows (`bindBrush`, at every build): leaving the page, a
+  deleted layer, a placement that needs no brush. Hiding the dock or bringing another tab forward
+  leaves the brush up — the banner in the Scene says so.
+- One stroke is one undo command of the document: the delta of removed and planted points for a
+  brush that plants (`EditTerrainPointsCommand`; the form counts the plants again when the stroke
+  ends), the region of the heights, of the layer shares or of the flora mask for the others.
 - Document edits go through `TerrainDocumentOps` (commands into `editorHost().assetUndoStack`;
   resize, import and mask re-encoding clear the stack).
 - One-off operations with parameters are modal dialogs in `TerrainDialogs` (Add Layer with
   template cards, Resize, Import Heightmap, Scatter Trees); the form has only their buttons.
-- Theme-tinted outline icons of templates and list rows come from `makeIcon` by the names `flora-tuft`,
-  `flora-grass-mesh`, `flora-bush`, `flora-tree`, `flora-rock`
+- Theme-tinted outline icons of the rows and the template cards come from `makeIcon` by the names
+  `terrain-ground`, `flora-tuft`, `flora-grass-mesh`, `flora-bush`, `flora-tree`, `flora-rock`
   (`Modules/Terrain/editor/resources/terrain-icons/<name>.png`; the folder is registered in
-  `iconFolders`). The five flora masks are 128x128 PNGs for 30px rows and 64px cards at 2x.
-- The brush is ONE active tool, `TerrainToolKind` (None / Sculpt / Paint / Grass / Trees,
-  `TerrainBrushSettings`; the canonical state is in `TerrainTool`, the form edits it and calls
-  `settingsChanged`), with a shared `radius` and per-tool parameters otherwise. The target of the
-  Grass and Trees brushes is the layer selected in the tab list (`bindBrush`). An active brush is
-  a viewport session of the host (`beginViewportEditing` with the document: Undo from the viewport
-  and closing the tab go through it). A Trees stroke is one `EditTerrainTreesCommand` (the delta
-  of removed and planted points).
+  `iconFolders`). The masks are 128x128 PNGs for 30px rows and 64px cards at 2x.
+- The section of the Terrain component in the inspector of a world says what the WORLD says of
+  the terrain — the asset, the material, the physics. The land is the file: a double click on the
+  field opens it, as it does for every asset field.
 
 ## Policy: runtime mutations of assets
 
@@ -246,13 +317,12 @@ that must not mutate simply does not call `update()`.
 - **Push** (`pushArea`, from tier 5 down): the zone sets the wanted tier; descent to children
   happens only if EVERY child covers its sub-area (`canCover`, recursively). An area is drawn
   either by the element or by its children, never both. Frustum and DrawDistance are tested at
-  every level (subtrees are culled); the vertical AABB extent of 2D is the actual min / max of the
+  every level (subtrees are culled); the vertical AABB extent is the actual min / max of the
   heights.
 - **Release**: outside the core or outside [carve..keep]. A child is not released while the active
   parent is not built (`parentHolds`), otherwise the fallback has nothing to cover the area with.
   The sweep walks an index of built slots (`m_builtSlots[tier]`, swap-erase), not the map, so its
-  cost depends on the resident neighborhood, not on the terrain area. An empty built chunk (air in
-  3D) is released like a meshed one.
+  cost depends on the resident neighborhood, not on the terrain area.
 - **Level joints**: skirts on both sides. A chunk-to-chunk joint is watertight without skirts: the
   position is computed from the GLOBAL vertex index (`vertexX * cellSize`), so shared vertices of
   neighbors match bit for bit. Computing from a local chunk origin would open hairline gaps with a
@@ -290,6 +360,5 @@ that must not mutate simply does not call `update()`.
 - Readiness criterion for the items above: a camera flight across a 4 × 4 km map at about 100 m/s
   keeps the main thread stably under 1 ms for terrain, GPU triangles are bounded by a constant
   (not by the map area), and there are no holes.
-- Batch grass instances into chunks.
 - A regional stamp for the Occlusion Volume so that a tree edit rebakes only the touched chunks
   (see `context/lighting.md`).

@@ -15,6 +15,9 @@ namespace {
 
     constexpr float WELL_HEIGHT = 28.f;  // = the height of text fields
     constexpr float PREVIEW_SIZE = 20.f; // square slot of the thumbnail/type icon in the field
+    // The preview, a few letters of the name and the two buttons: narrower than this the field
+    // names nothing. A row of a form too narrow for it puts the field under its label (PropertyRow).
+    constexpr float MIN_WIDTH = 168.f;
 
     // The icon of the kind as the Content Browser shows it (EditorExtensions::assetKinds).
     const char *iconForKind(const std::string &kind) {
@@ -80,6 +83,7 @@ AssetWell::AssetWell(
     , m_onSelect(std::move(onSelect)) {
     setBackgroundColor(Color(0x00000000));
     layout().setFlexGrow(1.f);
+    layout().setMinWidth(Length::points(MIN_WIDTH));
     layout().setFlexDirection(FlexDirection::Row);
     layout().setAlignItems(Align::Center);
     layout().setGap(3.f);
@@ -171,7 +175,10 @@ void AssetWell::refresh() {
     // An id with no asset behind it (the file is gone) is a reference to nothing, not an empty one.
     m_label->setText(!name.empty() ? name : m_assetId ? "Missing (" + m_kind + ")" : "None (" + m_kind + ")");
     m_label->setTextRole(name.empty() ? TextRole::Muted : TextRole::Primary);
-    m_main->setTooltip(m_assetId && editorHost().isBuiltinAsset(Panda::AssetId(m_assetId)) ? "Built into the engine" : "");
+    // A click shows where the asset lies; the way into it is not written on the field, so the
+    // field says it: the document of the asset — its tab — opens by a double click.
+    const bool builtin = m_assetId && editorHost().isBuiltinAsset(Panda::AssetId(m_assetId));
+    m_main->setTooltip(builtin ? "Built into the engine" : !name.empty() ? "Double-click to open" : "");
 
     // Preview: the host's thumbnail (FBO → flip on GL); none — the type icon. The first request puts
     // the id into the render queue, the finished thumbnail is picked up by draw (see below).

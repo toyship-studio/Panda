@@ -3,6 +3,7 @@
 #include "Panda/GameLogic/GameContext.hpp"
 #include "Panda/GameLogic/World.hpp"
 
+#include <Foundation/Hash/Sha256.hpp>
 #include <Foundation/PlatformDetection.hpp>
 #include <Miren/Miren.hpp>
 #include <Fern/Fern.hpp>
@@ -10,6 +11,7 @@
 #include <stb_image.h>
 #include <glm/gtc/packing.hpp>
 #include <cctype>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <cgltf.h>
@@ -61,6 +63,32 @@ namespace {
         inputStream->readData(data.data, fileSize);
         Fern::disposeResourceReader(inputStream);
         return {data, static_cast<uint32_t>(fileSize)};
+    }
+
+    // A file of a project as its bytes. false — it cannot be read.
+    bool readWholeFile(const path_t &path, std::string &bytes) {
+        std::ifstream file(path, std::ios::binary | std::ios::ate);
+        if (!file) { return false; }
+        const std::streamoff size = file.tellg();
+        if (size < 0) { return false; }
+        bytes.resize(static_cast<size_t>(size));
+        file.seekg(0);
+        file.read(bytes.data(), size);
+        return static_cast<std::streamoff>(file.gcount()) == size;
+    }
+
+    // AssetImporterBase::gltfContentHash of the bytes of a file.
+    std::string contentHash(const std::string &bytes) {
+        Foundation::Sha256 hash;
+        const char *run = bytes.data();
+        const char *const end = run + bytes.size();
+        while (run < end) {
+            const char *carriageReturn = static_cast<const char *>(std::memchr(run, '\r', static_cast<size_t>(end - run)));
+            const char *const stop = carriageReturn != nullptr ? carriageReturn : end;
+            hash.update(run, static_cast<size_t>(stop - run));
+            run = carriageReturn != nullptr ? carriageReturn + 1 : end;
+        }
+        return hash.finish().toHex().substr(0, 16);
     }
 
 } // namespace
@@ -543,16 +571,23 @@ UUID AssetImporterBase::addGltfSceneToWorld(const path_t &path, AssetRef<Importe
     return rootEntity.getId();
 }
 
-AssetInfo::MeshSettings AssetImporterBase::loadGltfMeshMeta(const path_t &gltfPath, const path_t &projectPath) {
-    AssetInfo::MeshSettings meta;
+std::string AssetImporterBase::gltfContentHash(const path_t &gltfPath) {
+    std::string bytes;
+    return readWholeFile(gltfPath, bytes) ? contentHash(bytes) : std::string();
+}
 
+bool AssetImporterBase::loadGltfMeshMeta(const path_t &gltfPath, const path_t &projectPath, AssetInfo::MeshSettings &result) {
+    // The file is read once: the mark is of the very bytes the settings are read from.
+    std::string bytes;
     cgltf_options options = {};
     cgltf_data *data = nullptr;
-    cgltf_result cgltfResult = cgltf_parse_file(&options, gltfPath.string().c_str(), &data);
-    if (cgltfResult != cgltf_result_success) {
+    if (!readWholeFile(gltfPath, bytes) ||
+        cgltf_parse(&options, bytes.data(), bytes.size(), &data) != cgltf_result_success) {
         LOG_ERROR_EDITOR("The glTF file %s could not be read: its materials and nodes are unknown.", gltfPath.string().c_str());
-        return meta;
+        return false;
     }
+    AssetInfo::MeshSettings meta;
+    meta.sourceHash = contentHash(bytes);
 
     for (size_t materialIndex = 0; materialIndex < data->materials_count; ++materialIndex) {
         cgltf_material *material = data->materials + materialIndex;
@@ -599,7 +634,8 @@ AssetInfo::MeshSettings AssetImporterBase::loadGltfMeshMeta(const path_t &gltfPa
     }
 
     cgltf_free(data);
-    return meta;
+    result = std::move(meta);
+    return true;
 }
 
 std::vector<ImportedMeshData> AssetImporterBase::loadGltfMesh(const path_t &path) {

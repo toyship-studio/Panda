@@ -6,7 +6,10 @@
 #include "Miren/Encoder/PassInput.hpp"
 #include "Miren/VertexBufferLayoutData.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
+#include <vector>
 
 namespace Miren {
 
@@ -62,8 +65,17 @@ public:
     virtual void deleteVertexLayout(VertexLayoutHandle handle) = 0;
     virtual void readTexture(TextureHandle handle, void *data) = 0;
     // The input's slots are resolved by the layout of the draw call's program (draw->m_shader).
-    virtual void addInput(ProgramHandle program, const PassInput &input) = 0;
+    // false — the program does not declare the input, now and for as long as it lives: the
+    // input is not offered to it again (addInputs). An input that could not be bound this time
+    // (a texture that is not ready) answers true.
+    virtual bool addInput(ProgramHandle program, const PassInput &input) = 0;
     virtual void submit(Frame *frame) = 0;
+
+    // The program of the handle is another one from now on (made, made again, deleted): what was
+    // learnt about the inputs it declares is forgotten.
+    void programChanged(ProgramHandle program) {
+        m_undeclaredInputs[program.id].clear();
+    }
 
 protected:
     // The inputs of a draw: the ones of its view first, its own on top.
@@ -73,12 +85,19 @@ protected:
     }
 
 private:
+    // The engine offers the scene blocks and the system textures to every draw, and a program
+    // takes what it declares: what it does not take is remembered, a dozen keys a program at
+    // most — a depth pass declares next to nothing of what its view carries.
     void addInputs(RenderPassInputs &inputs, ProgramHandle program) {
+        std::vector<uint64_t> &undeclared = m_undeclaredInputs[program.id];
         inputs.rewind();
         while (PassInput *input = inputs.readInput()) {
-            addInput(program, *input);
+            if (std::find(undeclared.begin(), undeclared.end(), input->key) != undeclared.end()) { continue; }
+            if (!addInput(program, *input)) { undeclared.push_back(input->key); }
         }
     }
+
+    std::array<std::vector<uint64_t>, MAX_SHADERS> m_undeclaredInputs; // by the id of a program
 };
 
 } // namespace Miren

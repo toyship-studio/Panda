@@ -3,13 +3,14 @@
 
 #include "FloraPlacementMath.hpp"
 #include "Panda/Renderer/FloraImposter.hpp"
-#include "Panda/Terrain/TerrainGrainTexture.hpp"
+#include "Panda/Terrain/TerrainFarView.hpp"
 
 #include "Panda/Application/Application.hpp"
 #include "Panda/Assets/Base/AssetHandler.hpp"
 #include "Panda/Assets/StaticResources.hpp"
 #include "Panda/Renderer/MeshData.hpp"
 #include "Panda/Renderer/SceneWind.hpp"
+#include <Foundation/Logger.hpp>
 #include <Foundation/Profile.hpp>
 #include "Panda/Renderer/Renderer3D.hpp"
 #include "Panda/Renderer/RuntimeMesh.hpp"
@@ -51,8 +52,7 @@ namespace {
         return range;
     }
 
-    // Tuft shapes: number of blades per variant (the variant is chosen by a hash when scattering).
-    constexpr int TUFT_BLADES[TerrainFlora::MAX_VARIANTS] = {9, 7, 5};
+    constexpr int TUFT_BLADES = 7; // blades of a tuft
     // Tuft density at density = 1 (tufts/m²): a dense carpet, scattering step ~18 cm.
     constexpr float TUFT_MAX_DENSITY = 32.f;
 
@@ -64,10 +64,6 @@ namespace {
         }
         const float density = glm::clamp(layer.density, 0.f, 1.f) * TUFT_MAX_DENSITY;
         return density < 0.01f ? 0.f : 1.f / std::sqrt(density);
-    }
-
-    uint32_t grassSeed(size_t layerIndex) {
-        return static_cast<uint32_t>(layerIndex) * 7919u; // layers are independent: own scattering pattern
     }
 
     // End of grass mesh dissolve: Grass Dissolve of the world graphics, 0 = auto (Grass Distance).
@@ -94,47 +90,16 @@ namespace {
         glm::vec4 params;
     };
 
-    // Weight of the layer's placement rules at a grid VERTEX — without the relief height (it is
-    // known only after the surface is sampled at the plant point).
-    float grassRuleWeight(
-        const GrassLayer &layer, uint32_t layerSeed, const TerrainData2D &data, uint32_t vx, uint32_t vz,
-        float px, float pz
-    ) {
-        if (layer.placement == GrassPlacement::Painted) {
-            // The brush is the artist's direct intent: the weight comes only from the mask channel
-            // (soil/height/noise patches do not interfere).
-            return static_cast<float>(data.floraMaskAt(vx, vz, layer.maskChannel)) / 255.f;
-        }
-        return soilWeightAt(layer.soilLayer, data, vx, vz) *
-               noisePatchWeightAt(layer.noiseCoverage, px, pz, layerSeed);
-    }
-
-    bool grassHeightAllowed(const GrassLayer &layer, float height) {
-        return layer.placement == GrassPlacement::Painted ||
-               (height >= layer.minHeight && height <= layer.maxHeight);
-    }
-
-    // FULL placement weight (except the slope): it is used to bake the far coverage map and to
-    // scatter the Combined layers — the distance matches the scattering.
-    float grassWeightAt(
-        const GrassLayer &layer, uint32_t layerSeed, const TerrainData2D &data, uint32_t vx,
-        uint32_t vz, float px, float pz, float height
-    ) {
-        float weight = grassRuleWeight(layer, layerSeed, data, vx, vz, px, pz);
-        if (!grassHeightAllowed(layer, height)) { weight = 0.f; }
-        if (layer.placement == GrassPlacement::Combined) {
-            // The brush edits the procedural base with priority: an offset from the neutral 128
-            // (above — add, below — erase). The height filter enters the base as a zero (not as a
-            // rejection): a full stroke plants outside the range as well.
-            const float shift =
-                (static_cast<float>(data.floraMaskAt(vx, vz, layer.maskChannel)) - 128.f) / 127.f;
-            weight = glm::clamp(weight + shift, 0.f, 1.f);
-        }
-        return weight;
-    }
+    // The rectangle of a block, m (terrain local space).
+    struct BlockRect {
+        float x0 = 0.f;
+        float z0 = 0.f;
+        float x1 = 0.f;
+        float z1 = 0.f;
+    };
 
     // SCATTERING DECISION for the cell (ix, iz) of the layer's global jittered grid. true — there
-    // is a plant; position/height/scale are in the output.
+    // is a plant in the block; position/height/scale are in the output.
     struct GrassPlant {
         float px = 0.f;
         float pz = 0.f;
@@ -142,7 +107,7 @@ namespace {
         float scale = 1.f;
     };
     bool scatterGrass(
-        const GrassLayer &layer, const TerrainData2D &data, float cell, uint32_t layerSeed,
+        const GrassLayer &layer, const TerrainData &data, const BlockRect &rect, float cell, uint32_t layerSeed,
         float minNormalY, int ix, int iz, GrassPlant &out
     ) {
         if (ix < 0 || iz < 0) { return false; }
@@ -150,7 +115,10 @@ namespace {
         const uint32_t uz = static_cast<uint32_t>(iz);
         out.px = (static_cast<float>(ix) + hash01(ux, uz, 11u + layerSeed)) * cell;
         out.pz = (static_cast<float>(iz) + hash01(ux, uz, 12u + layerSeed)) * cell;
-        // Weight at the nearest vertex = probability of a plant.
+        // A plant belongs to the block its position falls into.
+        if (out.px < rect.x0 || out.px >= rect.x1 || out.pz < rect.z0 || out.pz >= rect.z1) { return false; }
+        // The probability of a plant is the weight of the layer: the soil at the point itself
+        // (the grass ends where the texture of its soil does), the mask at the nearest vertex.
         const uint32_t vx = glm::min(static_cast<uint32_t>(out.px / data.cellSize + 0.5f), data.cellsX);
         const uint32_t vz = glm::min(static_cast<uint32_t>(out.pz / data.cellSize + 0.5f), data.cellsZ);
         glm::vec3 normal;
@@ -158,9 +126,9 @@ namespace {
         float weight;
         if (combined) { // the weight depends on the height — the surface is needed before rejection
             if (!data.sampleSurface(out.px, out.pz, out.height, normal)) { return false; }
-            weight = grassWeightAt(layer, layerSeed, data, vx, vz, out.px, out.pz, out.height);
+            weight = grassWeightAt(layer, data, vx, vz, out.px, out.pz, out.height);
         } else {
-            weight = grassRuleWeight(layer, layerSeed, data, vx, vz, out.px, out.pz);
+            weight = grassRuleWeight(layer, data, vx, vz, out.px, out.pz);
         }
         if (hash01(ux, uz, 13u + layerSeed) >= weight) { return false; }
         // The surface is sampled only for the accepted ones: on sparse layers rejection is cheap.
@@ -171,8 +139,6 @@ namespace {
         return true;
     }
 
-    // Matrix of a mat4 instance: position · yaw · scale · pivot (the bottom of the mesh AABB — the
-    // plant "stands" on the ground regardless of the exported pivot).
     // A tree layer is its prefab when it names one; otherwise its mesh.
     bool isPrefabLayer(const TreeLayer &layer) {
         return layer.prefab.getId() != 0;
@@ -183,11 +149,11 @@ namespace {
                                     : InstancedModel::stampOfMesh(layer.mesh, layer.meshMaterial);
     }
 
-    glm::mat4 plantMatrix(float x, float y, float z, float yaw, float scale, float meshMinY) {
+    // Matrix of a mat4 instance: position · yaw · scale — the origin of the model on the ground.
+    glm::mat4 plantMatrix(float x, float y, float z, float yaw, float scale) {
         glm::mat4 model = glm::translate(glm::mat4(1.f), glm::vec3(x, y, z));
         model = glm::rotate(model, yaw, glm::vec3(0.f, 1.f, 0.f));
-        model = glm::scale(model, glm::vec3(scale));
-        return glm::translate(model, glm::vec3(0.f, -meshMinY, 0.f));
+        return glm::scale(model, glm::vec3(scale));
     }
 
     // A circular arc of length length with the tip tilt angle bendAngle: the position of the point
@@ -216,18 +182,16 @@ namespace {
         return mesh;
     }
 
-    // A tuft of unit height: tapering ribbons spread out from the center. The variants have a
-    // different number of blades and their own shape seed; the tuft scale is in the instance.
-    // Brownian controls the disorder: the blade heights and the strength of the bend as ONE smooth
-    // arc (constant curvature, outward from the tuft center). The number of segments grows with the
-    // bend — the arc needs points; the vertices get more expensive only for the near tufts (far-LOD
-    // is always 1 triangle).
-    MeshData buildTuftMeshData(Miren::VertexLayoutHandle layoutHandle, int variant, float brownian) {
+    // A tuft of unit height: tapering ribbons spread out from the center; the tuft scale is in
+    // the instance. Brownian controls the disorder: the blade heights and the strength of the
+    // bend as ONE smooth arc (constant curvature, outward from the tuft center). The number of
+    // segments grows with the bend — the arc needs points.
+    MeshData buildTuftMeshData(Miren::VertexLayoutHandle layoutHandle, float brownian) {
         std::vector<FloraVertex> vertices;
         std::vector<uint32_t> indices;
-        const int bladeCount = TUFT_BLADES[variant];
+        const int bladeCount = TUFT_BLADES;
         const int segments = brownian >= 1.6f ? 4 : brownian >= 0.8f ? 3 : 2;
-        const uint32_t formSeed = static_cast<uint32_t>(variant) * 17u;
+        const uint32_t formSeed = 17u;
         vertices.reserve(bladeCount * (2 * segments + 1));
         indices.reserve(bladeCount * (2 * segments - 1) * 3);
 
@@ -288,7 +252,7 @@ namespace {
 } // namespace
 
 bool TerrainFlora::GrassKey::operator==(const GrassKey &other) const {
-    return kind == other.kind && placement == other.placement && maskChannel == other.maskChannel &&
+    return id == other.id && kind == other.kind && placement == other.placement && maskChannel == other.maskChannel &&
            modelStamp == other.modelStamp && density == other.density && spacing == other.spacing &&
            soilLayer == other.soilLayer && minHeight == other.minHeight &&
            maxHeight == other.maxHeight && maxSlopeDeg == other.maxSlopeDeg &&
@@ -315,12 +279,13 @@ void TerrainFlora::syncKeys(const FloraSettings &settings) {
     std::vector<GrassKey> grass(settings.grass.size());
     for (size_t i = 0; i < settings.grass.size(); i++) {
         const GrassLayer &layer = settings.grass[i];
-        // Model key = the stamp of the LOADED source (0 — still loading): the pivot is baked into
-        // the matrices, the completed load changes the key and the blocks are rebuilt by themselves.
+        // Model key = the stamp of the LOADED source (0 — still loading): a block holds the
+        // streams of the model it was built for, the completed load changes the key and the
+        // blocks are rebuilt by themselves.
         const uint64_t modelStamp =
             layer.kind == GrassKind::Mesh ? InstancedModel::stampOfMesh(layer.mesh, layer.meshMaterial) : 0;
         grass[i] = GrassKey{
-            static_cast<uint32_t>(layer.kind), static_cast<uint32_t>(layer.placement),
+            layer.id, static_cast<uint32_t>(layer.kind), static_cast<uint32_t>(layer.placement),
             layer.maskChannel, modelStamp, layer.density, layer.spacing, layer.soilLayer,
             layer.minHeight, layer.maxHeight, layer.maxSlopeDeg, layer.noiseCoverage,
             layer.scaleMin, layer.scaleMax, layer.enabled
@@ -335,15 +300,15 @@ void TerrainFlora::syncKeys(const FloraSettings &settings) {
 
     // Stale blocks are drawn until the rebuild (against blinking), but this is valid only
     // while block.grass[i] corresponds to settings.grass[i] (and the same for the trees). A change
-    // of the COMPOSITION — a removal/insertion in the middle or a change of the kind at the same
-    // index — breaks the correspondence: Tuft instances (2×vec4) would go into the mat4 instancing
-    // of a foreign layer — garbage geometry and a read past the end of the buffer. Such blocks are
-    // dropped immediately; the smooth replacement remains for parameter edits and for
+    // of the COMPOSITION — a removal/insertion in the middle, a reorder, a change of the kind at
+    // the same index — breaks the correspondence: Tuft instances (2×vec4) would go into the mat4
+    // instancing of a foreign layer — garbage geometry and a read past the end of the buffer. Such
+    // blocks are dropped immediately; the smooth replacement remains for parameter edits and for
     // adding/removing the tail of the list.
     bool structural = false;
     const size_t commonGrass = std::min(grass.size(), m_builtGrass.size());
     for (size_t i = 0; i < commonGrass; i++) {
-        if (grass[i].kind != m_builtGrass[i].kind) { structural = true; }
+        if (grass[i].kind != m_builtGrass[i].kind || grass[i].id != m_builtGrass[i].id) { structural = true; }
     }
     const size_t commonTrees = std::min(trees.size(), m_builtTrees.size());
     for (size_t i = 0; i < commonTrees; i++) {
@@ -356,24 +321,43 @@ void TerrainFlora::syncKeys(const FloraSettings &settings) {
     m_occluderCache.clear();
 }
 
-FloraFarView TerrainFlora::farView(const FloraSettings &settings) {
-    syncKeys(settings);
+FloraFarView TerrainFlora::farView(
+    const FloraSettings &settings, const TerrainData &data, const FloraPoints &grassPoints
+) {
     FloraFarView view;
-    if (!m_grainTexture) { m_grainTexture = std::make_unique<TerrainGrainTexture>(); }
-    view.grainTexture = m_grainTexture->ensure(settings.grain);
-    // While the first mosaic bake is in flight — no far view (the fade is beyond the horizon).
-    if (view.grainTexture.get() == nullptr) { return view; }
-    // The terrain crossfade into the far view ends where the grass disappears.
+    if (!m_farView) { m_farView = std::make_unique<TerrainFarView>(); }
+    // How tall the plants of a layer stand: a tuft is as tall as its scale, a mesh — as its
+    // model (unknown until it is loaded: the layer is the lowest till then).
+    m_grassHeights.resize(settings.grass.size());
+    for (size_t i = 0; i < settings.grass.size(); i++) {
+        const GrassLayer &layer = settings.grass[i];
+        float height = 0.5f * (layer.scaleMin + layer.scaleMax);
+        if (layer.kind == GrassKind::Mesh) {
+            const bool loaded = i < m_grassRenders.size() && !m_grassRenders[i].model.model.empty();
+            height = loaded ? height * m_grassRenders[i].model.height : 0.f;
+        }
+        m_grassHeights[i] = height;
+    }
+    const TerrainFarView::Maps maps = m_farView->ensure(settings, data, grassPoints, m_grassHeights);
+    // The far look comes with the grass: a terrain where nothing grows (or whose first bake is
+    // in flight) is its textures at any distance — the fade stays beyond the horizon.
+    if (maps.above.get() == nullptr) { return view; }
+    view.above = maps.above;
+    view.side = maps.side;
+    view.extra = maps.extra;
+    view.uv = maps.uv;
+    // The ground crossfades into its far look over the zone where the grass thins out, and is
+    // there in full where the grass disappears.
     const float distance = std::max(m_distances.grass, 1.f);
-    view.fadeStart = distance * 0.45f; // a long zone: the grass thins out, the mosaic shows through
+    view.fadeStart = distance * 0.45f;
     view.fadeEnd = distance;
     return view;
 }
 
 void TerrainFlora::collectOccluders(
     const FloraSettings &settings,
-    const TerrainData2D &data,
-    const TerrainTrees &trees,
+    const TerrainData &data,
+    const FloraPoints &trees,
     const glm::vec3 &localMin,
     const glm::vec3 &localMax,
     const glm::mat4 &transform,
@@ -399,17 +383,17 @@ void TerrainFlora::collectOccluders(
             layersHash = (layersHash ^ part) * 1099511628211ull;
         }
     }
-    const int superX0 = std::max(0, static_cast<int>(std::floor(x0 / SUPER_BLOCK_SIZE)));
-    const int superZ0 = std::max(0, static_cast<int>(std::floor(z0 / SUPER_BLOCK_SIZE)));
-    const int superX1 = static_cast<int>(std::floor((x1 - 0.001f) / SUPER_BLOCK_SIZE));
-    const int superZ1 = static_cast<int>(std::floor((z1 - 0.001f) / SUPER_BLOCK_SIZE));
-    for (int superZ = superZ0; superZ <= superZ1; superZ++) {
-        for (int superX = superX0; superX <= superX1; superX++) {
-            const uint64_t key = (static_cast<uint64_t>(superZ) << 32) | static_cast<uint32_t>(superX);
+    const int cellX0 = std::max(0, static_cast<int>(std::floor(x0 / OCCLUDER_CELL_SIZE)));
+    const int cellZ0 = std::max(0, static_cast<int>(std::floor(z0 / OCCLUDER_CELL_SIZE)));
+    const int cellX1 = static_cast<int>(std::floor((x1 - 0.001f) / OCCLUDER_CELL_SIZE));
+    const int cellZ1 = static_cast<int>(std::floor((z1 - 0.001f) / OCCLUDER_CELL_SIZE));
+    for (int cellZ = cellZ0; cellZ <= cellZ1; cellZ++) {
+        for (int cellX = cellX0; cellX <= cellX1; cellX++) {
+            const uint64_t key = (static_cast<uint64_t>(cellZ) << 32) | static_cast<uint32_t>(cellX);
             OccluderCacheEntry &entry = m_occluderCache[key];
             if (entry.version != m_version || entry.layersHash != layersHash) {
                 entry.instances.clear();
-                collectOccludersSuperBlock(settings, data, trees, superX, superZ, entry.instances);
+                collectOccludersCell(settings, data, trees, cellX, cellZ, entry.instances);
                 entry.version = m_version;
                 entry.layersHash = layersHash;
             }
@@ -428,20 +412,20 @@ void TerrainFlora::collectOccluders(
     }
 }
 
-// Tree crowns over the area of a superblock (terrain local space): the crown is the upper 2/3 of
-// the mesh height (center 0.675 H, semi-axis 0.325 H).
-void TerrainFlora::collectOccludersSuperBlock(
+// Tree crowns over a cell of the crown cache (terrain local space): the crown is the box of the
+// foliage of the model (FloraCrown) — the shape the crown shader and the billboard light it by.
+void TerrainFlora::collectOccludersCell(
     const FloraSettings &settings,
-    const TerrainData2D &data,
-    const TerrainTrees &trees,
-    int superX,
-    int superZ,
+    const TerrainData &data,
+    const FloraPoints &trees,
+    int cellX,
+    int cellZ,
     std::vector<Occluder> &out
 ) const {
-    PANDA_PROFILE_SCOPE_N("TerrainFlora: collectOccludersSuperBlock");
-    const float x0 = static_cast<float>(superX) * SUPER_BLOCK_SIZE;
-    const float z0 = static_cast<float>(superZ) * SUPER_BLOCK_SIZE;
-    trees.forEachIn(x0, z0, x0 + SUPER_BLOCK_SIZE, z0 + SUPER_BLOCK_SIZE, [&](const TreeInstance &tree) {
+    PANDA_PROFILE_SCOPE_N("TerrainFlora: collectOccludersCell");
+    const float x0 = static_cast<float>(cellX) * OCCLUDER_CELL_SIZE;
+    const float z0 = static_cast<float>(cellZ) * OCCLUDER_CELL_SIZE;
+    trees.forEachIn(x0, z0, x0 + OCCLUDER_CELL_SIZE, z0 + OCCLUDER_CELL_SIZE, [&](const FloraPoint &tree) {
         for (size_t i = 0; i < settings.trees.size() && i < m_treeModels.size(); i++) {
             const TreeLayer &layer = settings.trees[i];
             if (layer.id != tree.layer) { continue; }
@@ -449,11 +433,19 @@ void TerrainFlora::collectOccludersSuperBlock(
             float surfaceHeight;
             glm::vec3 normal;
             if (!data.sampleSurface(tree.x, tree.z, surfaceHeight, normal)) { return; }
-            const float height = m_treeModels[i].height * tree.scale;
+            const FloraCrown &crown = m_treeModels[i].crown;
+            if (crown.radius <= 0.f || crown.halfHeight <= 0.f) { return; }
+            // The tree is turned about its trunk: the middle of its crown turns with it.
+            const float cosYaw = std::cos(tree.yaw);
+            const float sinYaw = std::sin(tree.yaw);
+            const glm::vec3 offset(
+                crown.center.x * cosYaw + crown.center.z * sinYaw, crown.center.y,
+                -crown.center.x * sinYaw + crown.center.z * cosYaw
+            );
             Occluder instance;
-            instance.center = glm::vec3(tree.x, surfaceHeight + 0.675f * height, tree.z);
-            instance.radiusXZ = m_treeModels[i].halfWidth * tree.scale;
-            instance.radiusY = 0.325f * height;
+            instance.center = glm::vec3(tree.x, surfaceHeight, tree.z) + offset * tree.scale;
+            instance.radiusXZ = crown.radius * tree.scale;
+            instance.radiusY = crown.halfHeight * tree.scale;
             instance.density = glm::clamp(layer.canopyDensity, 0.f, 1.f);
             out.push_back(instance);
             return;
@@ -469,11 +461,13 @@ float TerrainFlora::imposterRange() const {
 void TerrainFlora::invalidate() {
     m_version++;
     m_occluderCache.clear();
+    if (m_farView) { m_farView->invalidate(); }
 }
 
 void TerrainFlora::invalidateRegion(
     uint32_t minX, uint32_t minZ, uint32_t maxX, uint32_t maxZ, float cellSize
 ) {
+    if (m_farView) { m_farView->invalidateRegion(minX, minZ, maxX, maxZ); }
     if (m_blocks.empty()) { return; }
     // A 1 m margin: the scattering reads neighboring vertices (nearest texel + bilinear sample).
     const float minMeterX = static_cast<float>(minX) * cellSize - 1.f;
@@ -523,60 +517,55 @@ void TerrainFlora::ensureLayout() {
 
 void TerrainFlora::ensureLayerResources(const FloraSettings &settings) {
     // The model of a layer, made again when its source is another one (or the same prefab,
-    // loaded again): its places, its pivot and its sizes are baked into the instance matrices
-    // and the crowns; the key of the layer changes with the same stamp → block rebuild.
-    const auto update = [](LayerModel &layer, uint64_t stamp, bool prefab, const auto &make) {
+    // loaded again): its places and its sizes are baked into the instance matrices and the
+    // crowns; the key of the layer changes with the same stamp → block rebuild.
+    const auto update = [](LayerModel &layer, uint64_t stamp, const auto &make) {
         if (layer.model.stamp() == stamp) { return; }
         layer = LayerModel{};
         if (stamp == 0) { return; }
         layer.model = make();
         glm::vec3 boundsMin, boundsMax;
         if (!layer.model.bounds(boundsMin, boundsMax)) { return; }
-        if (prefab) {
-            // The root of a prefab stands on the ground; its width is counted from the root.
-            layer.height = std::max(boundsMax.y, 0.1f);
-            layer.halfWidth = std::max(
-                std::max(std::abs(boundsMin.x), std::abs(boundsMax.x)), std::max(std::abs(boundsMin.z), std::abs(boundsMax.z))
-            );
-            layer.halfWidth = std::max(layer.halfWidth, 0.1f);
-            return;
-        }
-        layer.pivotY = boundsMin.y;
-        layer.height = std::max(boundsMax.y - boundsMin.y, 0.1f);
-        layer.halfWidth = std::max(std::max(boundsMax.x - boundsMin.x, boundsMax.z - boundsMin.z) * 0.5f, 0.1f);
+        // The origin stands on the ground; the width is counted from the vertical through it.
+        layer.height = std::max(boundsMax.y, 0.1f);
+        layer.depth = std::max(-boundsMin.y, 0.f);
+        layer.halfWidth = std::max(
+            std::max(std::abs(boundsMin.x), std::abs(boundsMax.x)), std::max(std::abs(boundsMin.z), std::abs(boundsMax.z))
+        );
+        layer.halfWidth = std::max(layer.halfWidth, 0.1f);
+        layer.crown = FloraCrown::of(layer.model);
+        layer.leafFall = FloraLeafFall(layer.crown);
     };
     m_grassRenders.resize(settings.grass.size());
     for (size_t i = 0; i < settings.grass.size(); i++) {
         const GrassLayer &layer = settings.grass[i];
         GrassRender &render = m_grassRenders[i];
         if (layer.kind == GrassKind::Mesh) {
-            update(render.model, InstancedModel::stampOfMesh(layer.mesh, layer.meshMaterial), false, [&layer] {
+            update(render.model, InstancedModel::stampOfMesh(layer.mesh, layer.meshMaterial), [&layer] {
                 return InstancedModel::ofMesh(layer.mesh, layer.meshMaterial);
             });
             continue;
         }
-        // A brownian change is only a regeneration of the tiny tuft meshes (the block instances
+        // A brownian change is only a regeneration of the tiny tuft mesh (the block instances
         // are not touched: the scattering does not depend on the plant shape).
         const float brownian = glm::clamp(layer.brownian, 0.f, 3.f);
         if (brownian == render.builtBrownian) { continue; }
         render.builtBrownian = brownian;
-        for (int variant = 0; variant < MAX_VARIANTS; variant++) {
-            MeshData mesh = buildTuftMeshData(m_vertexLayout, variant, brownian);
-            if (!render.tufts[variant]) { render.tufts[variant] = std::make_unique<RuntimeMesh>(); }
-            render.tufts[variant]->update(mesh);
-        }
+        MeshData mesh = buildTuftMeshData(m_vertexLayout, brownian);
+        if (!render.tuft) { render.tuft = std::make_unique<RuntimeMesh>(); }
+        render.tuft->update(mesh);
     }
     m_treeModels.resize(settings.trees.size());
     for (size_t i = 0; i < settings.trees.size(); i++) {
         const TreeLayer &layer = settings.trees[i];
         const bool prefab = isPrefabLayer(layer);
-        update(m_treeModels[i], treeModelStamp(layer), prefab, [&layer, prefab] {
+        update(m_treeModels[i], treeModelStamp(layer), [&layer, prefab] {
             return prefab ? InstancedModel::ofPrefab(layer.prefab) : InstancedModel::ofMesh(layer.mesh, layer.meshMaterial);
         });
     }
 }
 
-void TerrainFlora::ensureGrid(const TerrainData2D &data) {
+void TerrainFlora::ensureGrid(const TerrainData &data) {
     const uint32_t blocksX =
         static_cast<uint32_t>(std::ceil(static_cast<float>(data.cellsX) * data.cellSize / BLOCK_SIZE));
     const uint32_t blocksZ =
@@ -604,13 +593,8 @@ void TerrainFlora::releaseInstances(MeshInstances &instances) {
 
 void TerrainFlora::releaseBlock(Block &block) {
     for (GrassBlock &grass : block.grass) {
-        for (int variant = 0; variant < MAX_VARIANTS; variant++) {
-            if (grass.tufts[variant].isValid()) { Miren::deleteVertexBuffer(grass.tufts[variant]); }
-        }
+        if (grass.tufts.isValid()) { Miren::deleteVertexBuffer(grass.tufts); }
         releaseInstances(grass.mesh);
-    }
-    for (PlacedInstances &trees : block.trees) {
-        for (MeshInstances &placed : trees) { releaseInstances(placed); }
     }
     block.grass.clear();
     block.trees.clear();
@@ -637,19 +621,19 @@ namespace {
     // accept(layerIndex) — which layers to gather.
     template<typename Accept>
     void gatherTreeMatrices(
-        const FloraSettings &settings, const TerrainData2D &data, const TerrainTrees &trees,
-        const std::vector<float> &meshMinY, float x0, float z0, float x1, float z1, Accept &&accept,
+        const FloraSettings &settings, const TerrainData &data, const FloraPoints &trees,
+        float x0, float z0, float x1, float z1, Accept &&accept,
         std::vector<std::vector<glm::mat4>> &outMatrices, float &minY, float &maxY, bool &any
     ) {
         outMatrices.assign(settings.trees.size(), {});
-        trees.forEachIn(x0, z0, x1, z1, [&](const TreeInstance &tree) {
+        trees.forEachIn(x0, z0, x1, z1, [&](const FloraPoint &tree) {
             for (size_t i = 0; i < settings.trees.size(); i++) {
                 if (settings.trees[i].id != tree.layer) { continue; }
                 if (!accept(i)) { return; }
                 float height;
                 glm::vec3 normal;
                 if (!data.sampleSurface(tree.x, tree.z, height, normal)) { return; }
-                outMatrices[i].push_back(plantMatrix(tree.x, height, tree.z, tree.yaw, tree.scale, meshMinY[i]));
+                outMatrices[i].push_back(plantMatrix(tree.x, height, tree.z, tree.yaw, tree.scale));
                 minY = any ? std::min(minY, height) : height;
                 maxY = any ? std::max(maxY, height) : height;
                 any = true;
@@ -674,8 +658,8 @@ void TerrainFlora::rebuildSuperBlock(
     uint32_t superX,
     uint32_t superZ,
     const FloraSettings &settings,
-    const TerrainData2D &data,
-    const TerrainTrees &trees
+    const TerrainData &data,
+    const FloraPoints &trees
 ) {
     releaseSuperBlock(block);
     block.builtVersion = m_version;
@@ -683,14 +667,12 @@ void TerrainFlora::rebuildSuperBlock(
 
     const float x0 = static_cast<float>(superX) * SUPER_BLOCK_SIZE;
     const float z0 = static_cast<float>(superZ) * SUPER_BLOCK_SIZE;
-    std::vector<float> meshMinY(settings.trees.size(), 0.f);
-    for (size_t i = 0; i < m_treeModels.size() && i < meshMinY.size(); i++) { meshMinY[i] = m_treeModels[i].pivotY; }
     std::vector<std::vector<glm::mat4>> matrices;
     float minY = 0.f;
     float maxY = 0.f;
     bool any = false;
     gatherTreeMatrices(
-        settings, data, trees, meshMinY, x0, z0, x0 + SUPER_BLOCK_SIZE, z0 + SUPER_BLOCK_SIZE,
+        settings, data, trees, x0, z0, x0 + SUPER_BLOCK_SIZE, z0 + SUPER_BLOCK_SIZE,
         [&](size_t i) { return settings.trees[i].enabled && settings.trees[i].imposter; }, matrices,
         minY, maxY, any
     );
@@ -708,15 +690,15 @@ void TerrainFlora::rebuildBlock(
     uint32_t blockX,
     uint32_t blockZ,
     const FloraSettings &settings,
-    const TerrainData2D &data,
-    const TerrainTrees &trees
+    const TerrainData &data,
+    const FloraPoints &trees,
+    const FloraPoints &grassPoints
 ) {
     PANDA_PROFILE_SCOPE_N("TerrainFlora: rebuildBlock");
     releaseBlock(block);
     block.builtVersion = m_version;
     block.dirty = false;
     block.grass.resize(settings.grass.size());
-    block.trees.resize(settings.trees.size());
 
     const float x0 = static_cast<float>(blockX) * BLOCK_SIZE;
     const float z0 = static_cast<float>(blockZ) * BLOCK_SIZE;
@@ -727,84 +709,83 @@ void TerrainFlora::rebuildBlock(
     float maxY = 0.f;
     bool any = false;
 
-    // Trees: the points of the TerrainTrees cell that coincides with the block.
-    {
-        std::vector<float> meshMinY(settings.trees.size(), 0.f);
-        for (size_t i = 0; i < m_treeModels.size() && i < meshMinY.size(); i++) { meshMinY[i] = m_treeModels[i].pivotY; }
-        std::vector<std::vector<glm::mat4>> matrices;
-        gatherTreeMatrices(
-            settings, data, trees, meshMinY, x0, z0, x1, z1,
-            [&](size_t i) { return settings.trees[i].enabled && !m_treeModels[i].model.empty(); },
-            matrices, minY, maxY, any
-        );
-        const glm::mat4 identity(1.f);
-        std::vector<glm::mat4> placed;
-        for (size_t i = 0; i < matrices.size(); i++) {
-            if (matrices[i].empty()) { continue; }
-            // A stream per place of the model: where a tree stands × where the mesh stands in
-            // the tree. An imported mesh has one place — the tree itself.
-            const std::vector<glm::mat4> &places = m_treeModels[i].model.places();
-            block.trees[i].resize(places.size());
-            for (size_t place = 0; place < places.size(); place++) {
-                block.trees[i][place].count = static_cast<uint32_t>(matrices[i].size());
-                if (places[place] == identity) {
-                    block.trees[i][place].buffer = createMatrixBuffer(matrices[i]);
-                    continue;
-                }
-                placed.resize(matrices[i].size());
-                for (size_t tree = 0; tree < placed.size(); tree++) { placed[tree] = matrices[i][tree] * places[place]; }
-                block.trees[i][place].buffer = createMatrixBuffer(placed);
-            }
-        }
-    }
+    // Trees: the points of the FloraPoints cell that coincides with the block — where they
+    // stand; a pass makes its stream of them (submitTrees).
+    gatherTreeMatrices(
+        settings, data, trees, x0, z0, x1, z1,
+        [&](size_t i) { return settings.trees[i].enabled && !m_treeModels[i].model.empty(); }, block.trees, minY,
+        maxY, any
+    );
 
-    // Grass: scattering of the layer over the global jittered grid (the block joints are
-    // seamless): the cells whose range intersects the block; a plant belongs to the block its
-    // position falls into.
+    // Grass. A layer that fills an area is scattered over its global jittered grid (the block
+    // joints are seamless): the cells whose range intersects the block. A layer placed by points
+    // has its points of the block.
+    const BlockRect rect{x0, z0, x1, z1};
+    std::vector<FloraInstance> tufts;
+    std::vector<glm::mat4> matrices;
     for (size_t layerIndex = 0; layerIndex < settings.grass.size(); layerIndex++) {
         const GrassLayer &layer = settings.grass[layerIndex];
         if (!layer.enabled) { continue; }
-        const float cell = grassCell(layer);
-        if (cell <= 0.f) { continue; }
         const bool meshKind = layer.kind == GrassKind::Mesh;
         const LayerModel &layerModel = m_grassRenders[layerIndex].model;
         if (meshKind && layerModel.model.empty()) { continue; } // the mesh is not assigned/is loading
         GrassBlock &grassBlock = block.grass[layerIndex];
-        const uint32_t layerSeed = grassSeed(layerIndex);
-        const float minNormalY = slopeMinNormalY(layer.maxSlopeDeg);
-
-        const int ix0 = static_cast<int>(std::floor(x0 / cell)) - 1;
-        const int iz0 = static_cast<int>(std::floor(z0 / cell)) - 1;
-        const int ix1 = static_cast<int>(std::floor(x1 / cell)) + 1;
-        const int iz1 = static_cast<int>(std::floor(z1 / cell)) + 1;
-
-        std::vector<FloraInstance> tufts[MAX_VARIANTS];
-        std::vector<glm::mat4> matrices;
-        for (int iz = iz0; iz <= iz1; iz++) {
-            for (int ix = ix0; ix <= ix1; ix++) {
-                GrassPlant plant;
-                if (!scatterGrass(layer, data, cell, layerSeed, minNormalY, ix, iz, plant)) { continue; }
-                if (plant.px < x0 || plant.px >= x1 || plant.pz < z0 || plant.pz >= z1) { continue; }
-                const uint32_t ux = static_cast<uint32_t>(ix);
-                const uint32_t uz = static_cast<uint32_t>(iz);
-                minY = any ? std::min(minY, plant.height) : plant.height;
-                maxY = any ? std::max(maxY, plant.height) : plant.height;
-                any = true;
-                const float yaw = hash01(ux, uz, 31u + layerSeed) * glm::two_pi<float>();
-                if (meshKind) {
-                    matrices.push_back(plantMatrix(plant.px, plant.height, plant.pz, yaw, plant.scale, layerModel.pivotY));
-                    continue;
+        const uint32_t layerSeed = grassSeed(layer);
+        tufts.clear();
+        matrices.clear();
+        // A plant of the layer on the ground; seedX, seedZ — what its randoms are made of.
+        const auto addPlant = [&](
+                                  float px, float pz, float height, float scale, float yaw, uint32_t seedX,
+                                  uint32_t seedZ
+                              ) {
+            minY = any ? std::min(minY, height) : height;
+            maxY = any ? std::max(maxY, height) : height;
+            any = true;
+            if (meshKind) {
+                matrices.push_back(plantMatrix(px, height, pz, yaw, scale));
+                return;
+            }
+            FloraInstance instance;
+            instance.posScale = {px, height, pz, scale};
+            instance.params = {
+                yaw, hash01(seedX, seedZ, 37u + layerSeed) * glm::two_pi<float>(),
+                hash01(seedX, seedZ, 41u + layerSeed), hash01(seedX, seedZ, 43u + layerSeed)
+            };
+            tufts.push_back(instance);
+        };
+        if (layer.placement == GrassPlacement::Points) {
+            grassPoints.forEachIn(x0, z0, x1, z1, [&](const FloraPoint &point) {
+                if (point.layer != layer.id) { return; }
+                float height;
+                glm::vec3 normal;
+                if (!data.sampleSurface(point.x, point.z, height, normal)) { return; }
+                uint32_t seedX = 0;
+                uint32_t seedZ = 0;
+                std::memcpy(&seedX, &point.x, sizeof(seedX));
+                std::memcpy(&seedZ, &point.z, sizeof(seedZ));
+                addPlant(point.x, point.z, height, point.scale, point.yaw, seedX, seedZ);
+            });
+        } else {
+            const float cell = grassCell(layer);
+            if (cell <= 0.f) { continue; }
+            const float minNormalY = slopeMinNormalY(layer.maxSlopeDeg);
+            const int ix0 = static_cast<int>(std::floor(x0 / cell)) - 1;
+            const int iz0 = static_cast<int>(std::floor(z0 / cell)) - 1;
+            const int ix1 = static_cast<int>(std::floor(x1 / cell)) + 1;
+            const int iz1 = static_cast<int>(std::floor(z1 / cell)) + 1;
+            for (int iz = iz0; iz <= iz1; iz++) {
+                for (int ix = ix0; ix <= ix1; ix++) {
+                    GrassPlant plant;
+                    if (!scatterGrass(layer, data, rect, cell, layerSeed, minNormalY, ix, iz, plant)) {
+                        continue;
+                    }
+                    const uint32_t ux = static_cast<uint32_t>(ix);
+                    const uint32_t uz = static_cast<uint32_t>(iz);
+                    addPlant(
+                        plant.px, plant.pz, plant.height, plant.scale,
+                        hash01(ux, uz, 31u + layerSeed) * glm::two_pi<float>(), ux, uz
+                    );
                 }
-                FloraInstance instance;
-                instance.posScale = {plant.px, plant.height, plant.pz, plant.scale};
-                instance.params = {
-                    yaw, hash01(ux, uz, 37u + layerSeed) * glm::two_pi<float>(),
-                    hash01(ux, uz, 41u + layerSeed), hash01(ux, uz, 43u + layerSeed)
-                };
-                const int variant = std::min(
-                    static_cast<int>(hash01(ux, uz, 53u + layerSeed) * MAX_VARIANTS), MAX_VARIANTS - 1
-                );
-                tufts[variant].push_back(instance);
             }
         }
 
@@ -817,78 +798,199 @@ void TerrainFlora::rebuildBlock(
             }
             continue;
         }
-        for (int variant = 0; variant < MAX_VARIANTS; variant++) {
-            std::vector<FloraInstance> &list = tufts[variant];
-            // Sorting by the fade threshold in descending order: the survivors at any distance are
-            // a prefix of the buffer. prefixCounts[k] = how many of the first instances have a
-            // threshold >= k/FADE_BUCKETS.
-            std::sort(list.begin(), list.end(), [](const FloraInstance &a, const FloraInstance &b) {
-                return a.params.w > b.params.w;
-            });
-            size_t cursor = 0;
-            for (int bucket = FADE_BUCKETS; bucket >= 0; bucket--) {
-                const float threshold = static_cast<float>(bucket) / FADE_BUCKETS;
-                while (cursor < list.size() && list[cursor].params.w >= threshold) { cursor++; }
-                grassBlock.prefixCounts[variant][bucket] =
-                    static_cast<uint16_t>(std::min<size_t>(cursor, UINT16_MAX));
-            }
-            if (list.empty()) { continue; }
-            const uint32_t size = static_cast<uint32_t>(list.size() * sizeof(FloraInstance));
-            grassBlock.tufts[variant] = Miren::createVertexBuffer(
-                Foundation::Memory::copying(list.data(), size), size, m_instanceLayout
-            );
+        // Sorting by the fade threshold in descending order: the survivors at any distance are
+        // a prefix of the buffer. prefixCounts[k] = how many of the first instances have a
+        // threshold >= k/FADE_BUCKETS.
+        std::sort(tufts.begin(), tufts.end(), [](const FloraInstance &a, const FloraInstance &b) {
+            return a.params.w > b.params.w;
+        });
+        size_t cursor = 0;
+        for (int bucket = FADE_BUCKETS; bucket >= 0; bucket--) {
+            const float threshold = static_cast<float>(bucket) / FADE_BUCKETS;
+            while (cursor < tufts.size() && tufts[cursor].params.w >= threshold) { cursor++; }
+            grassBlock.prefixCounts[bucket] = static_cast<uint16_t>(std::min<size_t>(cursor, UINT16_MAX));
         }
+        if (tufts.empty()) { continue; }
+        const uint32_t size = static_cast<uint32_t>(tufts.size() * sizeof(FloraInstance));
+        grassBlock.tufts =
+            Miren::createVertexBuffer(Foundation::Memory::copying(tufts.data(), size), size, m_instanceLayout);
     }
     block.minY = minY;
     block.maxY = maxY;
 }
 
-template<typename Pick>
-void TerrainFlora::submitMeshBlocks(
-    Renderer3D &renderer,
-    const InstancedModel &model,
+bool TerrainFlora::blockInSight(
+    const Block &block,
+    int blockX,
+    int blockZ,
+    const LayerModel &layerModel,
+    float scaleMax,
     float drawDistance,
-    float plantHeight,
+    const glm::vec3 &localCameraPosition,
+    const glm::vec4 *frustumPlanes,
+    float margin
+) const {
+    const glm::vec2 center(
+        (static_cast<float>(blockX) + 0.5f) * BLOCK_SIZE, (static_cast<float>(blockZ) + 0.5f) * BLOCK_SIZE
+    );
+    const float toCamera = glm::distance(center, glm::vec2(localCameraPosition.x, localCameraPosition.z));
+    if (toCamera - BLOCK_SIZE * 0.71f > drawDistance) { return false; }
+    // A plant at the edge of the block reaches into the next one: a crown seen past the edge of
+    // the view stands in a block that is not.
+    const float aside = layerModel.halfWidth * scaleMax + margin;
+    const glm::vec3 aabbMin(
+        static_cast<float>(blockX) * BLOCK_SIZE - aside, block.minY - layerModel.depth * scaleMax,
+        static_cast<float>(blockZ) * BLOCK_SIZE - aside
+    );
+    const glm::vec3 aabbMax(
+        aabbMin.x + BLOCK_SIZE + 2.f * aside, block.maxY + layerModel.height * scaleMax + 0.5f,
+        aabbMin.z + BLOCK_SIZE + 2.f * aside
+    );
+    return aabbInsideFrustum(frustumPlanes, aabbMin, aabbMax);
+}
+
+void TerrainFlora::submitGrassMeshBlocks(
+    Renderer3D &renderer,
+    size_t layerIndex,
+    float drawDistance,
+    float scaleMax,
     const glm::vec3 &localCameraPosition,
     const glm::vec4 *frustumPlanes,
     glm::mat4 &transform,
-    bool countStats,
-    Pick &&pick
+    bool countStats
 ) {
+    const LayerModel &layerModel = m_grassRenders[layerIndex].model;
+    const BlockRange rangeX = blockRange(localCameraPosition.x, drawDistance, BLOCK_SIZE, m_blocksX);
+    const BlockRange rangeZ = blockRange(localCameraPosition.z, drawDistance, BLOCK_SIZE, m_blocksZ);
+    for (int bz = rangeZ.min; bz <= rangeZ.max; bz++) {
+        for (int bx = rangeX.min; bx <= rangeX.max; bx++) {
+            Block &block = m_blocks[static_cast<size_t>(bz) * m_blocksX + bx];
+            if (block.builtVersion == 0 || layerIndex >= block.grass.size()) { continue; }
+            const MeshInstances &instances = block.grass[layerIndex].mesh;
+            if (instances.count == 0 || !instances.buffer.isValid()) { continue; }
+            if (!blockInSight(block, bx, bz, layerModel, scaleMax, drawDistance, localCameraPosition, frustumPlanes)) {
+                continue;
+            }
+            // An imported mesh is one place: its primitives share the stream.
+            layerModel.model.submit(renderer, transform, 0, instances.buffer, instances.count);
+            if (!countStats) { continue; }
+            s_frameStats.instances += instances.count;
+            if (block.visibleStamp != m_frameStamp) {
+                block.visibleStamp = m_frameStamp;
+                s_frameStats.visibleBlocks++;
+            }
+        }
+    }
+}
+
+void TerrainFlora::submitTrees(
+    Renderer3D &renderer,
+    const FloraSettings &settings,
+    const glm::vec3 &localCameraPosition,
+    const glm::vec4 *frustumPlanes,
+    glm::mat4 &transform,
+    bool countStats
+) {
+    const size_t layerCount = std::min(settings.trees.size(), m_treeModels.size());
+    m_treesInSight.resize(layerCount);
+    for (std::vector<glm::mat4> &stream : m_treesInSight) { stream.clear(); }
+    // The leaves the trees drop are of the scene pass, of the trees near the camera, and of the
+    // kinds that shed at this time of the year: the others gather nothing.
+    const bool scenePass = renderer.getMode() == RenderingMode::DEFAULT;
+    m_treesShedding.resize(layerCount);
+    for (std::vector<glm::mat4> &stream : m_treesShedding) { stream.clear(); }
+    std::vector<float> leafReach(layerCount, 0.f); // 0 — the layer sheds nothing now
+    for (size_t i = 0; scenePass && i < layerCount; i++) {
+        const FloraLeafFall &leafFall = m_treeModels[i].leafFall;
+        if (!settings.trees[i].enabled || !leafFall.falling()) { continue; }
+        leafReach[i] = std::min(m_distances.tree, leafFall.reach(settings.trees[i].scaleMax));
+    }
+
+    const float drawDistance = m_distances.tree;
     const BlockRange rangeX = blockRange(localCameraPosition.x, drawDistance, BLOCK_SIZE, m_blocksX);
     const BlockRange rangeZ = blockRange(localCameraPosition.z, drawDistance, BLOCK_SIZE, m_blocksZ);
     for (int bz = rangeZ.min; bz <= rangeZ.max; bz++) {
         for (int bx = rangeX.min; bx <= rangeX.max; bx++) {
             Block &block = m_blocks[static_cast<size_t>(bz) * m_blocksX + bx];
             if (block.builtVersion == 0) { continue; }
-            // Every place of the model has a stream of the same trees: the first one says
-            // whether the block holds any.
-            const MeshInstances *first = pick(block, 0);
-            if (first == nullptr || first->count == 0 || !first->buffer.isValid()) { continue; }
-            const glm::vec2 center(
-                (static_cast<float>(bx) + 0.5f) * BLOCK_SIZE, (static_cast<float>(bz) + 0.5f) * BLOCK_SIZE
-            );
-            const float toCamera = glm::distance(center, glm::vec2(localCameraPosition.x, localCameraPosition.z));
-            if (toCamera - BLOCK_SIZE * 0.71f > drawDistance) { continue; }
-
-            const glm::vec3 aabbMin(
-                static_cast<float>(bx) * BLOCK_SIZE, block.minY, static_cast<float>(bz) * BLOCK_SIZE
-            );
-            const glm::vec3 aabbMax(aabbMin.x + BLOCK_SIZE, block.maxY + plantHeight + 0.5f, aabbMin.z + BLOCK_SIZE);
-            if (!aabbInsideFrustum(frustumPlanes, aabbMin, aabbMax)) { continue; }
-
-            for (uint32_t place = 0; place < model.places().size(); place++) {
-                const MeshInstances *instances = pick(block, place);
-                if (instances == nullptr || instances->count == 0 || !instances->buffer.isValid()) { continue; }
-                model.submit(renderer, transform, place, instances->buffer, instances->count);
-            }
-            if (!countStats) { continue; }
-            s_frameStats.instances += first->count;
-            if (block.visibleStamp != m_frameStamp) {
-                block.visibleStamp = m_frameStamp;
-                s_frameStats.visibleBlocks++;
+            for (size_t i = 0; i < layerCount && i < block.trees.size(); i++) {
+                const std::vector<glm::mat4> &trees = block.trees[i];
+                if (trees.empty() || !settings.trees[i].enabled || m_treeModels[i].model.empty()) { continue; }
+                if (!blockInSight(
+                        block, bx, bz, m_treeModels[i], settings.trees[i].scaleMax, drawDistance, localCameraPosition,
+                        frustumPlanes
+                    )) {
+                    continue;
+                }
+                m_treesInSight[i].insert(m_treesInSight[i].end(), trees.begin(), trees.end());
+                if (leafReach[i] > 0.f &&
+                    blockInSight(
+                        block, bx, bz, m_treeModels[i], settings.trees[i].scaleMax, leafReach[i], localCameraPosition,
+                        frustumPlanes, FloraLeafFall::DRIFT
+                    )) {
+                    m_treesShedding[i].insert(m_treesShedding[i].end(), trees.begin(), trees.end());
+                }
+                if (!countStats) { continue; }
+                s_frameStats.instances += static_cast<uint32_t>(trees.size());
+                if (block.visibleStamp != m_frameStamp) {
+                    block.visibleStamp = m_frameStamp;
+                    s_frameStats.visibleBlocks++;
+                }
             }
         }
+    }
+
+    const glm::mat4 identity(1.f);
+    for (size_t i = 0; i < layerCount; i++) {
+        const std::vector<glm::mat4> &trees = m_treesInSight[i];
+        if (trees.empty()) { continue; }
+        const InstancedModel &model = m_treeModels[i].model;
+        // A stream per place of the model: where a tree stands × where the mesh stands in the
+        // tree. An imported mesh has one place — the tree itself.
+        for (uint32_t place = 0; place < model.places().size(); place++) {
+            // The stream lives in the transient buffer of the frame, which is of a fixed size:
+            // a tree distance that asks for more than it has left draws the trees that fit.
+            const size_t room = Miren::availTransientVertexBuffer() / sizeof(glm::mat4);
+            const size_t count = std::min(trees.size(), room);
+            if (count < trees.size() && !m_treesCutReported) {
+                m_treesCutReported = true;
+                LOG_WARN(
+                    "TERRAIN: %zu trees of a layer are in sight and %zu fit into the frame: lower Tree Distance, "
+                    "the billboards of the layer go on beyond it.",
+                    trees.size(), count
+                );
+            }
+            if (count == 0) { return; }
+            Miren::TransientVertexBuffer stream;
+            Miren::allocTransientVertexBuffer(&stream, static_cast<uint32_t>(count * sizeof(glm::mat4)));
+            const glm::mat4 &at = model.places()[place];
+            if (at == identity) {
+                std::memcpy(stream.data, trees.data(), count * sizeof(glm::mat4));
+            } else {
+                for (size_t tree = 0; tree < count; tree++) {
+                    const glm::mat4 placed = trees[tree] * at;
+                    std::memcpy(stream.data + tree * sizeof(glm::mat4), &placed, sizeof(glm::mat4));
+                }
+            }
+            model.submit(
+                renderer, transform, place, stream.handle, static_cast<uint32_t>(count),
+                static_cast<intptr_t>(stream.startVertex)
+            );
+        }
+    }
+
+    // The leaves the trees near the camera drop: a stream of where those trees stand, one draw
+    // per kind. What does not fit into the frame is not drawn.
+    for (size_t i = 0; i < layerCount; i++) {
+        const std::vector<glm::mat4> &trees = m_treesShedding[i];
+        const size_t count = std::min(trees.size(), static_cast<size_t>(Miren::availTransientVertexBuffer() / sizeof(glm::mat4)));
+        if (count == 0) { continue; }
+        Miren::TransientVertexBuffer stream;
+        Miren::allocTransientVertexBuffer(&stream, static_cast<uint32_t>(count * sizeof(glm::mat4)));
+        std::memcpy(stream.data, trees.data(), count * sizeof(glm::mat4));
+        m_treeModels[i].leafFall.submit(
+            renderer, transform, stream.handle, static_cast<uint32_t>(count), static_cast<intptr_t>(stream.startVertex)
+        );
     }
 }
 
@@ -914,31 +1016,22 @@ void TerrainFlora::submitBillboards(
     const FloraImposter::View imposterView = m_imposter->ensure(m_treeModels[treeIndex].model);
     if (!imposterView.ready) { return; }
     const float imposterDistance = imposterRange();
-    // Runtime slots of the billboard material — per layer, before the series of superblock submits.
-    // cameraLocal.w — the mesh zone threshold: closer than it the instances are collapsed by the
-    // vertex shader (the SCENE camera in the depth pass too — the threshold mirrors the main
-    // billboard).
+    // Runtime slots of the billboard material — per layer, before the series of superblock submits:
+    // the species, then where it is seen from. cameraLocal.w — the mesh zone threshold: closer
+    // than it the instances are collapsed by the vertex shader (the SCENE camera in the depth pass
+    // too — the threshold mirrors the main billboard). The last 20% of the radius — a dissolve in
+    // the billboard shader.
     AssetRef<MaterialAsset> billboard = StaticResources::floraBillboardMaterial;
-    billboard->setRuntimeField("imposterColorTexture", imposterView.colorAtlas.asBaseAsset());
-    billboard->setRuntimeField(
-        "sizeParams",
-        Vec4(imposterView.width, imposterView.height, imposterView.minY, static_cast<float>(FloraImposter::TILES))
-    );
+    imposterView.applyTo(*billboard.get());
     billboard->setRuntimeField(
         "cameraLocal",
         Vec4(localCameraPosition.x, localCameraPosition.y, localCameraPosition.z, m_distances.tree)
     );
-    if (!shadowPass) {
-        billboard->setRuntimeField("imposterNormalTexture", imposterView.normalAtlas.asBaseAsset());
-        // The last 20% of the radius — a dissolve in the billboard shader.
-        billboard->setRuntimeField("fadeParams", Vec4(imposterDistance * 0.8f, imposterDistance, 0.f, 0.f));
-        billboard->setRuntimeField(
-            "surfaceParams",
-            Vec4(imposterView.crownMetallic, imposterView.crownRoughness, imposterView.crownTranslucency, 0.f)
-        );
-    }
+    billboard->setRuntimeField("fadeParams", Vec4(imposterDistance * 0.8f, imposterDistance, 0.f, 0.f));
     const RuntimeMesh &billboardQuad = StaticResources::floraBillboardMesh->getMesh();
-    const float billboardHeight = imposterView.height * layer.scaleMax;
+    // The frame of the billboard about the origin of the tree, at the largest tree of the layer.
+    const float billboardBottom = imposterView.minY * layer.scaleMax;
+    const float billboardTop = (imposterView.minY + imposterView.height) * layer.scaleMax;
     // Depth pass: the coverage is the cascade frustum, itself no wider than Shadow Distance.
     const BlockRange rangeX =
         shadowPass ? BlockRange{0, static_cast<int>(m_superBlocksX) - 1}
@@ -962,10 +1055,11 @@ void TerrainFlora::submitBillboards(
                 if (toCamera - SUPER_BLOCK_SIZE * 0.71f > imposterDistance) { continue; }
             }
             const glm::vec3 aabbMin(
-                static_cast<float>(bx) * SUPER_BLOCK_SIZE, block.minY, static_cast<float>(bz) * SUPER_BLOCK_SIZE
+                static_cast<float>(bx) * SUPER_BLOCK_SIZE, block.minY + std::min(billboardBottom, 0.f),
+                static_cast<float>(bz) * SUPER_BLOCK_SIZE
             );
             const glm::vec3 aabbMax(
-                aabbMin.x + SUPER_BLOCK_SIZE, block.maxY + billboardHeight + 0.5f, aabbMin.z + SUPER_BLOCK_SIZE
+                aabbMin.x + SUPER_BLOCK_SIZE, block.maxY + billboardTop + 0.5f, aabbMin.z + SUPER_BLOCK_SIZE
             );
             if (!aabbInsideFrustum(frustumPlanes, aabbMin, aabbMax)) { continue; }
             renderer.submitInstanced(
@@ -986,33 +1080,19 @@ void TerrainFlora::renderShadowCasters(
 ) {
     if (renderer.getMode() != RenderingMode::SHADOW_DEPTH) { return; }
     PANDA_PROFILE_SCOPE_N("TerrainFlora::renderShadowCasters");
-    // The stream of a block for a place of the model of a tree layer.
-    const auto treeStream = [](size_t layer) {
-        return [layer](const Block &block, uint32_t place) -> const MeshInstances * {
-            return layer < block.trees.size() && place < block.trees[layer].size() ? &block.trees[layer][place] : nullptr;
-        };
-    };
+    submitTrees(renderer, settings, localCameraPosition, frustumPlanes, transform, false);
     for (size_t i = 0; i < settings.trees.size() && i < m_treeModels.size(); i++) {
         const TreeLayer &layer = settings.trees[i];
-        if (!layer.enabled || m_treeModels[i].model.empty()) { continue; }
-        submitMeshBlocks(
-            renderer, m_treeModels[i].model, m_distances.tree, m_treeModels[i].height * layer.scaleMax,
-            localCameraPosition, frustumPlanes, transform, false, treeStream(i)
-        );
-        if (layer.imposter) {
-            submitBillboards(renderer, layer, i, true, localCameraPosition, frustumPlanes, transform);
-        }
+        if (!layer.enabled || !layer.imposter || m_treeModels[i].model.empty()) { continue; }
+        submitBillboards(renderer, layer, i, true, localCameraPosition, frustumPlanes, transform);
     }
     for (size_t i = 0; i < settings.grass.size() && i < m_grassRenders.size(); i++) {
         const GrassLayer &layer = settings.grass[i];
         if (!layer.enabled || layer.kind != GrassKind::Mesh || !layer.castShadows) { continue; }
         if (m_grassRenders[i].model.model.empty()) { continue; }
-        submitMeshBlocks(
-            renderer, m_grassRenders[i].model.model, grassMeshFadeEnd(m_distances),
-            m_grassRenders[i].model.height * layer.scaleMax, localCameraPosition, frustumPlanes, transform, false,
-            [i](const Block &block, uint32_t place) -> const MeshInstances * {
-                return place == 0 && i < block.grass.size() ? &block.grass[i].mesh : nullptr;
-            }
+        submitGrassMeshBlocks(
+            renderer, i, grassMeshFadeEnd(m_distances), layer.scaleMax, localCameraPosition, frustumPlanes, transform,
+            false
         );
     }
 }
@@ -1020,8 +1100,9 @@ void TerrainFlora::renderShadowCasters(
 void TerrainFlora::render(
     Renderer3D &renderer,
     const FloraSettings &settings,
-    const TerrainData2D &data,
-    const TerrainTrees &trees,
+    const TerrainData &data,
+    const FloraPoints &trees,
+    const FloraPoints &grassPoints,
     const glm::vec3 &localCameraPosition,
     const glm::vec4 *frustumPlanes,
     glm::mat4 &transform
@@ -1076,7 +1157,9 @@ void TerrainFlora::render(
             if (toCamera - BLOCK_SIZE * 0.71f > maxDistance) { continue; }
             rebuildBudget--;
             s_frameStats.rebuilds++;
-            rebuildBlock(block, static_cast<uint32_t>(bx), static_cast<uint32_t>(bz), settings, data, trees);
+            rebuildBlock(
+                block, static_cast<uint32_t>(bx), static_cast<uint32_t>(bz), settings, data, trees, grassPoints
+            );
         }
     }
 
@@ -1108,19 +1191,11 @@ void TerrainFlora::render(
     }
 
     // Pass 2a: trees — meshes up to the tree distance, beyond it the billboards of the layer.
+    submitTrees(renderer, settings, localCameraPosition, frustumPlanes, transform, true);
     for (size_t i = 0; i < settings.trees.size(); i++) {
         const TreeLayer &layer = settings.trees[i];
-        if (!layer.enabled || m_treeModels[i].model.empty()) { continue; } // not assigned/loading
-        submitMeshBlocks(
-            renderer, m_treeModels[i].model, m_distances.tree, m_treeModels[i].height * layer.scaleMax,
-            localCameraPosition, frustumPlanes, transform, true,
-            [i](const Block &block, uint32_t place) -> const MeshInstances * {
-                return i < block.trees.size() && place < block.trees[i].size() ? &block.trees[i][place] : nullptr;
-            }
-        );
-        if (layer.imposter) {
-            submitBillboards(renderer, layer, i, false, localCameraPosition, frustumPlanes, transform);
-        }
+        if (!layer.enabled || !layer.imposter || m_treeModels[i].model.empty()) { continue; } // not assigned/loading
+        submitBillboards(renderer, layer, i, false, localCameraPosition, frustumPlanes, transform);
     }
 
     // Pass 2b: grass layer by layer — the material fields (colors/wind/fade) are set once
@@ -1151,19 +1226,20 @@ void TerrainFlora::render(
                 AssetRef<MaterialAsset> material = slot.as<MaterialAsset>();
                 if (material.get()) { material->setRuntimeField("grassFade", fade); }
             }
-            submitMeshBlocks(
-                renderer, grassRender.model.model, std::max(m_distances.grass, meshFadeEnd),
-                grassRender.model.height * layer.scaleMax, localCameraPosition, frustumPlanes, transform, true,
-                [layerIndex](const Block &block, uint32_t place) -> const MeshInstances * {
-                    return place == 0 && layerIndex < block.grass.size() ? &block.grass[layerIndex].mesh : nullptr;
-                }
+            submitGrassMeshBlocks(
+                renderer, layerIndex, std::max(m_distances.grass, meshFadeEnd), layer.scaleMax, localCameraPosition,
+                frustumPlanes, transform, true
             );
             continue;
         }
-        // Tuft: the blade color is the terrain grass palette (the same as for the far view grains).
-        tuftMaterial->setFieldValue("colorRoot", settings.grain.shaded(settings.grain.root));
-        tuftMaterial->setFieldValue("colorTip", settings.grain.shaded(settings.grain.tip));
-        tuftMaterial->setFieldValue("colorExtra", settings.grain.shaded(settings.grain.extra));
+        // Tuft: the blades are of the colors of the grain of the layer — the same the ground takes
+        // from the layer in the distance.
+        tuftMaterial->setFieldValue("colorRoot", layer.grain.shaded(layer.grain.root));
+        tuftMaterial->setFieldValue("colorTip", layer.grain.shaded(layer.grain.tip));
+        tuftMaterial->setFieldValue("colorExtra", layer.grain.shaded(layer.grain.extra));
+        tuftMaterial->setFieldValue(
+            "grainParams", Vec4(glm::clamp(layer.grain.extraShare, 0.f, 1.f), 0.f, 0.f, 0.f)
+        );
         tuftMaterial->setFieldValue(
             "windParams",
             Vec4(windPhase.x, windPhase.y, wind.strength * glm::clamp(layer.windInfluence, 0.f, 1.f),
@@ -1212,20 +1288,13 @@ void TerrainFlora::render(
                 const int bucket = glm::clamp(static_cast<int>(fadeMin * FADE_BUCKETS), 0, FADE_BUCKETS);
 
                 const GrassBlock &grassBlock = block.grass[layerIndex];
-                bool blockDrawn = false;
-                for (int variant = 0; variant < MAX_VARIANTS; variant++) {
-                    const uint32_t count = grassBlock.prefixCounts[variant][bucket];
-                    if (count == 0 || !grassBlock.tufts[variant].isValid() || !grassRender.tufts[variant]) {
-                        continue;
-                    }
-                    renderer.submitInstanced(
-                        transform, *grassRender.tufts[variant], tuftMaterial, grassBlock.tufts[variant],
-                        m_instanceLayout, count
-                    );
-                    s_frameStats.instances += count;
-                    blockDrawn = true;
-                }
-                if (blockDrawn && block.visibleStamp != m_frameStamp) {
+                const uint32_t count = grassBlock.prefixCounts[bucket];
+                if (count == 0 || !grassBlock.tufts.isValid() || !grassRender.tuft) { continue; }
+                renderer.submitInstanced(
+                    transform, *grassRender.tuft, tuftMaterial, grassBlock.tufts, m_instanceLayout, count
+                );
+                s_frameStats.instances += count;
+                if (block.visibleStamp != m_frameStamp) {
                     block.visibleStamp = m_frameStamp;
                     s_frameStats.visibleBlocks++;
                 }

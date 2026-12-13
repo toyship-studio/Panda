@@ -51,7 +51,12 @@ float3 sampleSource(float3 direction, float pdf) {
     const float texelSolidAngle = 4.0 * PI / (sourceSize.x * sourceSize.y);
     const float sampleSolidAngle = 1.0 / (float(SAMPLES) * max(pdf, 1.0e-4));
     const float mip = clamp(0.5 * log2(sampleSolidAngle / texelSolidAngle) + 1.0, 0.0, sourceSize.z);
-    return environmentMap.SampleLevel(environmentMapSampler, uvOf(direction), mip).rgb;
+    // Half a texel of the mip away from the poles: the map wraps, and a sample at the zenith
+    // would blend in the row of the nadir.
+    const float margin = min(0.5 * exp2(mip) / sourceSize.y, 0.5);
+    float2 uv = uvOf(direction);
+    uv.y = clamp(uv.y, margin, 1.0 - margin);
+    return environmentMap.SampleLevel(environmentMapSampler, uv, mip).rgb;
 }
 
 float4 main(PSInput input) : SV_Target0 {

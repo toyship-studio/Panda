@@ -20,15 +20,10 @@ void showAddGrassLayerDialog(PandaUI::Context *context, std::function<void(Panda
 // A new layer of the tree list: template + name. The layer id is assigned by the caller.
 void showAddTreeLayerDialog(PandaUI::Context *context, std::function<void(Panda::TreeLayer)> onAdd);
 
-// Size of the height grid of a 2D terrain (cells).
-void showResizeTerrain2DDialog(
+// Size of the height grid of a terrain (cells).
+void showResizeTerrainDialog(
     PandaUI::Context *context, uint32_t cellsX, uint32_t cellsZ, float cellSize,
     std::function<void(uint32_t cellsX, uint32_t cellsZ)> onApply
-);
-// Size of the voxel grid of a 3D terrain.
-void showResizeTerrain3DDialog(
-    PandaUI::Context *context, uint32_t cellsX, uint32_t cellsY, uint32_t cellsZ,
-    std::function<void(uint32_t cellsX, uint32_t cellsY, uint32_t cellsZ)> onApply
 );
 // Heightmap import: an image file + the height of a white pixel in meters.
 void showImportHeightmapDialog(

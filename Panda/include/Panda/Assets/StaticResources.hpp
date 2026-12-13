@@ -25,7 +25,7 @@ namespace StaticResources {
     // otherwise the first difference. Called by the smoke test and by the editor at its start.
     std::string checkTemplateFields(const path_t &includeRoot);
 
-    extern AssetRef<TextureAsset> defaultSkyTexture;
+    extern AssetRef<TextureAsset> studioSkyTexture; // a plain daylight gradient: the sky of a stage that shows an asset
     extern AssetRef<RuntimeMeshAsset> defaultSkyMesh;
     extern AssetRef<MaterialAsset> defaultSkyMaterial;
     extern AssetRef<TextureAsset> whiteTexture;
@@ -90,6 +90,9 @@ namespace StaticResources {
     // The depth variants of the two (shadowVariant): the shadow of a crown goes with its leaves.
     extern AssetRef<ShaderAsset> vegCrownShadowShader;
     extern AssetRef<ShaderAsset> instancedVegCrownShadowShader;
+    // The pass of the leaves a crown drops (FloraLeafFall): drawn with the fields of a crown
+    // material, as instances of the trees.
+    extern AssetRef<ShaderAsset> vegLeafFallShader;
     extern AssetRef<MaterialAsset> vegCrownMaterial;
     // Vegetation grass: billboard tufts (wind + view fade); the imported "grass"
     // material is switched to this shader manually, the template is vegGrassMaterial.

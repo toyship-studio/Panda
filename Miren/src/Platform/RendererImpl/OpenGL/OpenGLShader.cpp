@@ -203,18 +203,19 @@ void OpenGLShader::unbind() {
     GL_CALL(glUseProgram(0));
 }
 
-void OpenGLShader::setTexture(const char *name, uint32_t textureId, uint32_t target) {
+bool OpenGLShader::setTexture(const char *name, uint32_t textureId, uint32_t target) {
+    int location = getTextureLocation(name);
+    if (location == -1) { return false; }
     int binding = getTextureBinding(name);
     GL_CALL(glActiveTexture(GL_TEXTURE0 + binding));
     GL_CALL(glBindTexture(target, textureId));
-    int location = getTextureLocation(name);
-    if (location == -1) { return; }
     GL_CALL(glUniform1iv(location, 1, &binding));
+    return true;
 }
 
-void OpenGLShader::setUbo(const char *name, void *value, size_t size) {
+bool OpenGLShader::setUbo(const char *name, void *value, size_t size) {
     uint32_t index = getUboIndex(name);
-    if (index == GL_INVALID_INDEX) { return; }
+    if (index == GL_INVALID_INDEX) { return false; }
     uint32_t uboId;
     if (m_uboBuffers.find(name) == m_uboBuffers.end()) {
         GL_CALL(glGenBuffers(1, &uboId));
@@ -226,6 +227,7 @@ void OpenGLShader::setUbo(const char *name, void *value, size_t size) {
     GL_CALL(glBindBufferBase(GL_UNIFORM_BUFFER, binding, uboId));
     GL_CALL(glBindBuffer(GL_UNIFORM_BUFFER, uboId));
     GL_CALL(glBufferData(GL_UNIFORM_BUFFER, size, value, GL_DYNAMIC_DRAW));
+    return true;
 }
 
 } // namespace Miren

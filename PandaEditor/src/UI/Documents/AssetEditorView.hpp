@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace Editor {
@@ -39,6 +40,7 @@ private:
     // lives in it), dies when the asset or the tab changes.
     std::unique_ptr<AssetEditor> m_editor;
     Panda::AssetId m_editorAsset = 0;
+    std::string m_page; // the page of the form the editor made last (AssetEditor::page)
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // lifetime token for deferred tasks
 
     std::shared_ptr<PandaUI::ScrollView> m_body;

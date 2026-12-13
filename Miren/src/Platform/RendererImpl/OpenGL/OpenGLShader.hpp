@@ -16,10 +16,11 @@ public:
     void terminate();
     void bind();
     void unbind();
-    void setUbo(const char *name, void *value, size_t size);
+    // false (both) — the program does not declare the input.
+    bool setUbo(const char *name, void *value, size_t size);
     // target — GL_TEXTURE_2D / GL_TEXTURE_CUBE_MAP / GL_TEXTURE_3D of the texture
     // (OpenGLTexture::getTarget).
-    void setTexture(const char *name, uint32_t textureId, uint32_t target);
+    bool setTexture(const char *name, uint32_t textureId, uint32_t target);
     // baseLocation — the first attribute location of this stream (instance attributes go after
     // the vertex ones); divisor 0 = per-vertex, 1 = per-instance (glVertexAttribDivisor).
     void bindAttributes(

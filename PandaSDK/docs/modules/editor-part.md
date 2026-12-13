@@ -33,14 +33,14 @@ rebuilds the settings and statistics sections; nothing is ever unregistered.
 | Registry | Contribution |
 |---|---|
 | `componentInspectors` | `ComponentInspector {component, displayName, icon, characteristic, setPresence, build}`: the inspector section of a component type (by its registry key) and its Add Component entry |
-| `assetKinds` | `AssetKindUi {kind, icon, color, createEditor}`: the icon and the color of an asset kind in the Content Browser and on tabs, the form of its tab (`AssetEditor`) |
+| `assetKinds` | `AssetKindUi {kind, icon, color, createEditor, dock}`: the icon and the color of an asset kind in the Content Browser and on tabs, the form of its tab (`AssetEditor`) and the dock the tab opens in (the center unless said) |
 | `assetCreators` | `AssetCreator {title, create(directory) → path}`: an asset the editor can create: an entry of File → New and of the Content Browser menu. `title` is the noun ("Terrain"), the menu says "New"; the core registers and selects the new file |
 | `viewportTools` | `ViewportTool` (an owned object): runs before the world update in EDIT, may capture the left mouse button, draws helper lines |
 | `viewportOverlays` | `ViewportOverlay {name, appendHelperLines(world, lines, viewProj, frame)}`: helper lines over the world the World view shows, in EDIT and PLAY |
 | `settingsSections` | `SettingsSection {scope, title, build(section, store)}`: the form of a settings section ([Settings](settings.md)) |
-| `documentTypes` | `DocumentType {id, title, icon, create}`: a document the "+" of a dock and the Window menu open, one instance at a time |
+| `documentTypes` | `DocumentType {id, title, icon, create, dock}`: a document the "+" of a dock (in that dock) and the Window menu (in the dock of the type, the center unless said) open, one instance at a time |
 | `statistics` | `StatisticsSection {title, rows, collect(values)}`: a section of the Statistics panel, polled once a frame |
-| `materialPreviews` | `MaterialPreview {matches, vertexColor, vertexLayout, packVertices, bindInputs}`: the preview sphere of materials on the module's shaders |
+| `materialPreviews` | `MaterialPreview {matches, vertexLayout, packVertices, bindInputs}`: the preview sphere of materials on the module's shaders |
 | `iconFolders` | `editor/resources/<folder>` names: PNG icons (white alpha masks, tinted by the UI) added to the shared icon library; the token is the file name |
 
 ## An inspector section
@@ -119,7 +119,9 @@ with `setField`.
 The rows: `addNumberRow`, `addToggleRow`, `addColorRow`, `addComboRow`, `addVector3Row`
 (X/Y/Z, mixed per axis), `addEntityRow` (`EntityWell`: a drop from the Hierarchy, a click
 clears), `addAssetRow` (`AssetWell`: a drop, the picker, the thumbnail, a click selects the
-asset). Each returns its `PropertyRow`. `makeFormSection`, `makeFormButton`,
+asset; a double click opens it). Each returns its `PropertyRow`. A row whose field has a least
+width — a well — puts the field under its label in a form too narrow for both in a line.
+`makeFormSection`, `makeFormButton`,
 `makeFormButtonRow`, `makeFormHint` build the rest; `Typography.hpp` has the font tokens,
 `Icons.hpp` the core icon tokens. A section is rebuilt when the targets change or the data is
 changed outside the form (undo), so it holds no state.
@@ -132,18 +134,44 @@ commit). The editor part may include the engine part's headers — it is the sam
 ## An asset kind in the editor
 
 ```cpp
-std::unique_ptr<AssetEditor> createEditor2D(const AssetEditorContext &context) {
-    return std::make_unique<TerrainAssetEditor>(context, /*voxels*/ false);
+std::unique_ptr<AssetEditor> createEditor(const AssetEditorContext &context) {
+    return std::make_unique<TerrainAssetEditor>(context);
 }
 
-extensions.assetKinds.add({"terrain2d", Ic::Terrain, Color(0x86A65BFF), createEditor2D});
-extensions.assetCreators.push_back({"Terrain", createTerrain2D}); // writes a flat terrain, returns the path
+extensions.assetKinds.add({"terrain", Ic::Terrain, Color(0x86A65BFF), createEditor, Dock::Right});
+extensions.assetCreators.push_back({"Terrain", createTerrain}); // writes a flat terrain, returns the path
 ```
 
 An `AssetEditor` is one object per open tab; `build(container)` fills the tab form and is
 called again after an undo, a reload or `context.rebuild()`, so the object keeps what must
-survive a rebuild (the selected rows of a list). `AssetEditorContext` carries the asset id and
-`rebuild` (rebuild at the next tick — never tear the form down from its own control).
+survive a rebuild (the page of the form, the layer it shows). `AssetEditorContext` carries the
+asset id and `rebuild` (rebuild at the next tick — never tear the form down from its own control).
+
+**The dock.** Every kind of window of the editor names the dock it opens in
+(`Editor::Dock`, `PandaEditorKit/Dock.hpp`: `Left`, `Right`, `Bottom`, `Center`); the tab of an
+asset — by `AssetKindUi::dock`, the center unless the kind says otherwise. A kind whose form is
+used with the world in sight names `Dock::Right`: the form of a terrain stands next to the Scene
+its brushes work in. A tab that is open comes forward where it stands, and the layout keeps the
+place of every open tab.
+
+**A form in pages.** A form with much in it is not one long column: it is pages one enters
+(`PandaEditorKit/Widgets/FormWidgets.hpp`). `FormPageRow` is a row that leads to a page — an
+icon, a title, a caption that says what is there, a place for a control of its own before the
+arrow (the switch of a layer); `makeFormPath` is the way back over a page — the pages above it
+as links and its own title. The page is state of the `AssetEditor` object; `page()` names the
+page the last `build` made, so that the tab shows another page from its top and the same page
+where it was scrolled to:
+
+```cpp
+void TerrainAssetEditor::build(PandaUI::View &container) {
+    // … the path, then the rows or the sections of m_state.page
+    container.addSubview(std::make_shared<FormPageRow>(Ic::FloraTree, "Trees", "14 layers", [this] {
+        m_state.page = TerrainPage::Trees;
+        m_context.rebuild();
+    }));
+}
+std::string TerrainAssetEditor::page() const { return "trees"; } // by m_state
+```
 
 Edits of the asset are commands on the document's stack:
 
@@ -181,9 +209,12 @@ camera position, the pointer over the surface of the World view (`viewportHovere
 viewport points, `pointerDown` — the left button went down over the surface and is held) and
 the frame time. A tool reads no `Panda::Input`: that is the game's. A tool that edits an
 asset runs an editing session: `editorHost().beginViewportEditing(title, assetId, onStop)`
-shows the border and the banner with Stop, routes Undo from the viewport to that document
+shows the border and the banner with Stop (the title says what the left button does:
+"Sculpting — land.terrain"), routes Undo and Save from the viewport to that document
 and calls `onStop` when the user stops or closes the tab; the tool releases itself and calls
-`endViewportEditing`. A stroke is one command on the document's stack.
+`endViewportEditing`. A stroke is one command on the document's stack. The form takes the tool
+up and puts it down where it shows what the tool edits (the terrain: the row "Use in Scene" of
+the BRUSH section of a page).
 
 A `ViewportOverlay` draws without input: `appendHelperLines(world, lines, viewProj, frame)` is
 called once a frame while the World view renders (EDIT, and PLAY looked at through it),
@@ -197,14 +228,14 @@ viewport draws as many as its share of the draw list holds. An overlay reads its
 - `settingsSections` — the form of a section over the store of its scope ([Settings](settings.md)).
 - `documentTypes` — a `Document` (`PandaEditorKit/Document.hpp`: title, icon, view, dirty, save,
   revert, undo stack, refresh) the dock's "+" menu offers; one open instance per type,
-  restored with the layout.
+  restored with the layout. `DocumentType::dock` is where a command opens it; the "+" of a dock
+  opens it in that dock.
 - `statistics` — `{"FLORA", {"Blocks", "Plants", "Rebuilds"}, collect}`: `collect(values)` fills
   one number per row once a frame.
 - `materialPreviews` — how the preview sphere draws a material on the module's shaders:
-  `matches(material)` picks the rule (by the shader id or by a field convention), `vertexColor`
-  feeds shaders that read the vertex color as data, `vertexLayout` + `packVertices` repack the
-  sphere for a custom layout, `bindInputs` binds placeholder inputs (a splatmap) before the
-  draw.
+  `matches(material)` picks the rule (by the shader id or by a field convention),
+  `vertexLayout` + `packVertices` repack the sphere for a custom layout, `bindInputs` binds
+  placeholder inputs (a splatmap) before the draw.
 
 ## The host
 

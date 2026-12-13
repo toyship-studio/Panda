@@ -3,6 +3,8 @@
 // the CPU (alphaCutoff, baseColorFactor.a — the lit template's name convention) and passes them
 // via its own UBO: the material's MATERIAL_FIELDS layout is not needed here, the shader reads
 // only baseColorTexture.
+#include "panda/coverage.hlsli"
+
 cbuffer SHADOW_MASK {
     float4 shadowMask; // x — alphaCutoff, y — alpha multiplier (baseColorFactor.a)
 };
@@ -16,20 +18,14 @@ struct PSInput {
 };
 
 void main(PSInput input) {
-    float alpha = baseColorTexture.Sample(baseColorTextureSampler, input.fragTexCoord).a * shadowMask.y;
-    // Mip compensation (Castano, as in veg_crown.frag): a binary foliage mask has an average
-    // coverage below the cutoff — on the coarse texels of a cascade (large Shadow Distance) the
-    // sample falls into the deep mips, and without the boost ALL the foliage was discarded — the
-    // crown shadow vanished, leaving a bare trunk. The mip is computed from the UV derivatives
-    // manually.
+    const float alpha = baseColorTexture.Sample(baseColorTextureSampler, input.fragTexCoord).a * shadowMask.y;
+    // The mask at the mip of the pixel (panda/coverage.hlsli): on the coarse texels of a cascade
+    // (a large Shadow Distance) the sample falls into the deep mips, and without the
+    // compensation ALL the foliage was discarded — the shadow of a crown was a bare trunk.
     float2 texSize;
     baseColorTexture.GetDimensions(texSize.x, texSize.y);
-    const float2 uvTexels = input.fragTexCoord * texSize;
-    const float2 dx = ddx(uvTexels);
-    const float2 dy = ddy(uvTexels);
-    const float mip = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1.0));
-    alpha *= 1.0 + mip * 0.25;
-    if (alpha < shadowMask.x) {
+    const float mip = textureMip(ddx(input.fragTexCoord), ddy(input.fragTexCoord), texSize);
+    if (maskAlpha(alpha, mip) < shadowMask.x) {
         discard;
     }
 }

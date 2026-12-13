@@ -31,10 +31,10 @@ namespace StaticResources {
 
     // The default sky: the environment map of the world on a cube around the camera.
     static void createSky(AssetHandler *handler) {
-        // The built-in environment map — a placeholder for the system slot environmentMap until
-        // the sky of the world names its own (Sky → Environment Map): an equirect gradient
-        // zenith → horizon → ground, baked in code (there is no file in the resources). The id slot
-        // is the same one the former sky texture had — the createAsset order does not change.
+        // The sky of a studio — a stage that shows an asset, not a place (the previews of the
+        // editor): a plain daylight that has no sun to follow, an equirect gradient zenith →
+        // horizon → ground baked in code (there is no file in the resources). A world may name
+        // it as its environment map like any texture.
         {
             constexpr uint32_t SKY_WIDTH = 64;
             constexpr uint32_t SKY_HEIGHT = 32;
@@ -64,14 +64,14 @@ namespace StaticResources {
             skyTextureConfig.m_minFiltering = Miren::TextureFiltering::LINEAR;
             skyTextureConfig.m_magFiltering = Miren::TextureFiltering::LINEAR;
             skyTextureConfig.m_wrap = Miren::TextureWrapMode::REPEAT;
-            defaultSkyTexture = handler->createAsset<TextureAsset>(BuiltinAsset::SKY_TEXTURE, skyTextureConfig);
+            studioSkyTexture = handler->createAsset<TextureAsset>(BuiltinAsset::SKY_TEXTURE, skyTextureConfig);
         }
         AssetRef<ShaderAsset> defaultSkyShader = handler->createAsset<ShaderAsset>(
             BuiltinAsset::SKY_SHADER, "default-shaders/sky/sky_hdr.vert", "default-shaders/sky/sky_hdr.frag"
         );
-        // The default sky draws the world's ENVIRONMENT MAP (the environment feature: the system
-        // texture environmentMap and the exposure of PANDA_ENVIRONMENT); the material has no
-        // fields. There is no sun on purpose: the disc lives in the project's custom sky material.
+        // The default sky draws the environment map of the world (the environment feature: the
+        // system texture environmentMap and the exposure of PANDA_ENVIRONMENT) and, over the sky
+        // of the air, the disc of the sun; the material has no fields.
         defaultSkyMaterial = handler->createAsset<MaterialAsset>(BuiltinAsset::SKY_MATERIAL, MaterialData{}, defaultSkyShader);
         SkyVertex vertices[24] = {
             // Front
@@ -428,6 +428,11 @@ namespace StaticResources {
             // Cook-Torrance = that of the mesh crown. The depth shaders read the PREFIX of the
             // blob — the field goes strictly after doubleSided, before the textures.
             MaterialField("surfaceParams", MaterialFieldType::VEC4, Vec4(0.f, 1.f, 0.f, 0.f), true),
+            // The crown of the species as a volume (FloraCrown, panda/foliage.hlsli): xyz — the
+            // middle of the foliage box in the space of the model; then x — its horizontal
+            // radius, y — its vertical one (m), z — how much of the sun a meter of it takes.
+            MaterialField("crownCenter", MaterialFieldType::VEC4, Vec4(0.f, 0.f, 0.f, 0.f), true),
+            MaterialField("crownShape", MaterialFieldType::VEC4, Vec4(0.f, 0.f, 0.f, 0.f), true),
             MaterialField("imposterColorTexture", MaterialFieldType::TEXTURE, AssetRef<Asset>(), true),
             MaterialField("imposterNormalTexture", MaterialFieldType::TEXTURE, AssetRef<Asset>(), true),
         };
@@ -443,13 +448,13 @@ namespace StaticResources {
         // The carrier of the veg_crown field template (the pbr set + the crown parameters):
         // choosing the shader in the editor synchronizes the material fields with this set AND its
         // values. The crown defaults go on top of the lit set — the material is valid right after
-        // the switch: double-sided, a MASK cutout by the tile mask, a working gloss roughness
-        // (the lit default of 1.0 kills the foliage specular).
+        // the switch: double-sided, a MASK cutout by the tile mask, the roughness of a leaf blade
+        // (the lit default of 1.0 kills the foliage specular; a quarter turns leaves in the sun white).
         MaterialData vegCrownMaterialData;
         vegCrownMaterialData.inputs = defaultLitMaterial->getData().inputs;
         vegCrownMaterialData.getField("doubleSided").value = 1u;
         vegCrownMaterialData.getField("alphaMode").value = 1u;
-        vegCrownMaterialData.getField("roughnessFactor").value = 0.25f;
+        vegCrownMaterialData.getField("roughnessFactor").value = 0.5f;
         vegCrownMaterialData.inputs.push_back(
             MaterialField("viewFade", MaterialFieldType::FLOAT, 0.25f)
         );
@@ -498,6 +503,14 @@ namespace StaticResources {
         vegCrownMaterialData.inputs.push_back(
             MaterialField("seasonColorB", MaterialFieldType::COLOR, Vec4(0.72f, 0.20f, 0.08f, 1.f))
         );
+        // The crown as a volume of leaves (panda/foliage.hlsli): how much of the sun a meter of
+        // its depth takes. Half of the light per 1.4 m is a broadleaved tree in leaf — the tree
+        // the cards stand for, not the count of the cards.
+        vegCrownMaterialData.inputs.push_back(MaterialField("crownDensity", MaterialFieldType::FLOAT, 0.5f));
+        // Leaf fall (FloraLeafFall): how many leaves are in the air over a square meter of the
+        // ground under the crown when it sheds fastest, and how long a falling leaf is (m).
+        vegCrownMaterialData.inputs.push_back(MaterialField("seasonFallDensity", MaterialFieldType::FLOAT, 1.f));
+        vegCrownMaterialData.inputs.push_back(MaterialField("seasonLeafSize", MaterialFieldType::FLOAT, 0.08f));
         // The leaf map of the tile: which leaf every texel belongs to (r — its id; 0 — wood).
         // Without one the whole card is a leaf.
         vegCrownMaterialData.inputs.push_back(
@@ -568,6 +581,11 @@ namespace StaticResources {
         );
         vegCrownShader->setShadowVariant(vegCrownShadowShader.asBaseAsset());
         instancedVegCrownShader->setShadowVariant(instancedVegCrownShadowShader.asBaseAsset());
+        // The leaves a crown drops, on their way down: a pass of its own over the crown material
+        // (FloraLeafFall), the blades of one tree as instances of the trees.
+        vegLeafFallShader = handler->createAsset<ShaderAsset>(
+            BuiltinAsset::VEG_LEAF_FALL_SHADER, "default-shaders/veg_leaf_fall.vert", "default-shaders/veg_leaf_fall.frag"
+        );
         // Depth variant of the impostor billboard (the forest shadow beyond Flora Distance): the
         // quad turns towards the light in its own vertex shader — the builtin shadow_depth does not
         // fit.
@@ -586,6 +604,9 @@ namespace StaticResources {
         sceneShaders().add(vegCrownShader, "default-shaders/veg_crown.vert.hlsl", "default-shaders/veg_crown.frag.hlsl");
         sceneShaders().add(
             instancedVegCrownShader, "default-shaders/veg_crown_instanced.vert.hlsl", "default-shaders/veg_crown.frag.hlsl"
+        );
+        sceneShaders().add(
+            vegLeafFallShader, "default-shaders/veg_leaf_fall.vert.hlsl", "default-shaders/veg_leaf_fall.frag.hlsl"
         );
         sceneShaders().add(vegGrassShader, "default-shaders/veg_grass.vert.hlsl", "default-shaders/veg_grass.frag.hlsl");
         sceneShaders().add(
@@ -743,11 +764,12 @@ namespace StaticResources {
         instancedVegCrownShader = {};
         vegCrownShadowShader = {};
         instancedVegCrownShadowShader = {};
+        vegLeafFallShader = {};
         vegGrassShader = {};
         instancedVegGrassShader = {};
         vegGrassMaterial = {};
         vegCrownMaterial = {};
-        defaultSkyTexture.reset();
+        studioSkyTexture.reset();
         defaultSkyMesh.reset();
         defaultSkyMaterial.reset();
         whiteTexture.reset();
@@ -792,7 +814,7 @@ namespace StaticResources {
         Miren::deleteVertexLayout(floraBillboardVertexLayout);
     }
 
-    AssetRef<TextureAsset> defaultSkyTexture;
+    AssetRef<TextureAsset> studioSkyTexture;
     AssetRef<RuntimeMeshAsset> defaultSkyMesh;
     AssetRef<MaterialAsset> defaultSkyMaterial;
     AssetRef<TextureAsset> whiteTexture;
@@ -836,6 +858,7 @@ namespace StaticResources {
     AssetRef<ShaderAsset> instancedVegCrownShader;
     AssetRef<ShaderAsset> vegCrownShadowShader;
     AssetRef<ShaderAsset> instancedVegCrownShadowShader;
+    AssetRef<ShaderAsset> vegLeafFallShader;
     AssetRef<MaterialAsset> vegCrownMaterial;
     AssetRef<ShaderAsset> vegGrassShader;
     AssetRef<ShaderAsset> instancedVegGrassShader;

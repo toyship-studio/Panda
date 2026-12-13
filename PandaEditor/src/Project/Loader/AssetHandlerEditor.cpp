@@ -86,17 +86,49 @@ AssetHandlerEditor::AssetHandlerEditor()
 
 void AssetHandlerEditor::reload(AssetId id) {
     m_documents.clearUndoStack(id); // the history described the previous content of the document
-    if (m_import.refreshMeshSettings(id)) {
-        const AssetInfo::MeshSettings &meta = std::get<AssetInfo::MeshSettings>(m_registry.at(id).settings);
-        m_import.importTexturesFromGltfMeta(meta);
-        m_import.createMaterialsFromGltf(id);
-    }
+    followModelFile(id); // a model whose file says something new is imported first
     // A prefab is read again together with the prefabs that hold it, and its instances follow.
     if (const auto info = m_registry.find(id); info != m_registry.end() && info->second.type == AssetType::PREFAB) {
         prefabChanged(id);
         return;
     }
     loadInternal(id, true);
+}
+
+void AssetHandlerEditor::reimport(AssetId id) {
+    m_import.importModel(id);
+    reload(id);
+}
+
+bool AssetHandlerEditor::followModelFile(AssetId id) {
+    const auto info = m_registry.find(id);
+    if (info == m_registry.end() || info->second.type != AssetType::IMPORTED_MESH) { return false; }
+    // The time is taken before the content is read: a file written meanwhile is compared again.
+    m_modelFiles[id].sync(m_projectPath / assetPath(id));
+    return m_import.importModelIfChanged(id);
+}
+
+bool AssetHandlerEditor::importChangedModels() {
+    std::vector<AssetId> models;
+    for (const auto &[id, info] : m_registry) {
+        if (info.type == AssetType::IMPORTED_MESH) { models.push_back(id); }
+    }
+    // The first few by name, the rest by their number: a checkout changes hundreds of files.
+    constexpr size_t MOST_NAMED = 6;
+    std::string names;
+    size_t imported = 0;
+    for (AssetId id : models) {
+        // A loaded model is a document: the walk over the documents takes the change of its
+        // file (with its rules about unsaved edits), and reload(id) imports.
+        if (isLoaded(id)) { continue; }
+        // By the time first: a file as it was at the last comparison is not read again.
+        if (!m_modelFiles[id].isStale(m_projectPath / assetPath(id)) || !followModelFile(id)) { continue; }
+        if (++imported <= MOST_NAMED) { names += (names.empty() ? "" : ", ") + getAssetName(id); }
+    }
+    if (imported == 0) { return false; }
+    if (imported > MOST_NAMED) { names += " and " + std::to_string(imported - MOST_NAMED) + " more"; }
+    LOG_INFO_EDITOR("Imported again, their files have changed: %s", names.c_str());
+    return true;
 }
 
 void AssetHandlerEditor::prefabChanged(AssetId id, const Prefabs::Applied *forced) {
@@ -640,6 +672,11 @@ void AssetHandlerEditor::scanProject() {
         std::error_code removeError;
         std::filesystem::remove(orphans[i], removeError);
     }
+
+    // The import of a model follows the content of its file: one written again while nobody
+    // watched — the editor was closed — is imported here, when the registry is whole (the
+    // materials and the pictures of a model are assets of it).
+    importChangedModels();
 }
 
 void AssetHandlerEditor::adoptPmeta(const path_t &dataPath) {
@@ -672,15 +709,6 @@ void AssetHandlerEditor::adoptPmeta(const path_t &dataPath) {
         }
     } else if (info.type == AssetType::SHADER) {
         ensureShaderSourceFilesExist(info.id, relative);
-    } else if (const AssetKind *kind = GameContext::getExtensions().assetKinds.find(info.type);
-               kind != nullptr && kind->detect != nullptr) {
-        // A kind with a shared extension is derived from the file header, not from the sidecar:
-        // an external edit of the file must not diverge from the registry.
-        const AssetKind *actual = GameContext::getExtensions().assetKinds.kindOfFile(dataPath);
-        if (actual != nullptr && !(actual->type == m_registry[info.id].type)) {
-            m_registry[info.id].type = actual->type;
-            savePmeta(info.id);
-        }
     }
 }
 
@@ -739,6 +767,7 @@ void AssetHandlerEditor::closeProject() {
     cleanup();
     m_editorMeta.clear();
     m_ownSidecars.clear();
+    m_modelFiles.clear();
     m_registry.clear();
     m_registeredAssets.clear();
     m_missingFiles.clear();

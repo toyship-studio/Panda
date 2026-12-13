@@ -14,18 +14,16 @@ namespace Terrain {
     // StaticResources (they are persisted in the .mat files of projects).
     namespace Resources {
 
-        // Defaults of the Terrain2D/3D components (an empty material reference in the component).
-        extern AssetRef<ShaderAsset> shader2D;     // blend of 4 layers by splatmap
-        extern AssetRef<MaterialAsset> material2D;
-        extern AssetRef<ShaderAsset> shader3D;     // blend of 4 layers by vertex weights
-        extern AssetRef<MaterialAsset> material3D;
+        // The default of the terrain component (an empty material reference in the component).
+        extern AssetRef<ShaderAsset> shader;     // the ground of 4 layers by the splatmap + the far grass
+        extern AssetRef<MaterialAsset> material;
         extern AssetRef<ShaderAsset> idsShader;    // IDS pass of the thin terrain vertex
         extern AssetRef<MaterialAsset> idsMaterial;
         extern AssetRef<ShaderAsset> shadowDepthShader; // depth pass of the shadow cascades
-        extern Miren::VertexLayoutHandle vertexLayout;  // TerrainVertex (heightmap 2d)
-        // Terrain grass (Tuft tufts): a tiling fbm noise (R — wind gusts, G — patches,
-        // B — spare), the blade shader and the material that carries the fields (the palette
-        // comes from FloraSettings).
+        extern Miren::VertexLayoutHandle vertexLayout;  // TerrainVertex
+        // Terrain grass (Tuft tufts): a tiling fbm noise (R — wind gusts, G — the color patches
+        // of the field, B — spare), the blade shader and the material that carries the fields
+        // (the colors come from the grain of each layer).
         extern AssetRef<TextureAsset> noiseTexture;
         extern AssetRef<ShaderAsset> grassShader;
         extern AssetRef<MaterialAsset> grassMaterial;

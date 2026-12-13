@@ -199,7 +199,7 @@ void TerrainLodGrid::markChunkRangeDirty(
     }
 }
 
-// Common application of a ready mesh to a slot: an empty one (air/underground) gets no GPU buffers.
+// Common application of a ready mesh to a slot: an empty one gets no GPU buffers.
 void TerrainLodGrid::applyMeshToSlot(int tier, size_t index, MeshData &mesh) {
     MeshSlot &slot = tier == 0 ? m_chunks[index] : tiles(tier)[index];
     // The "not built → built" transition registers the slot in the release index.
@@ -526,7 +526,7 @@ void TerrainLodGrid::update(
     }
 #endif
     // Traversal of the built slots only (their number is set by the resident neighborhood of the
-    // camera), not of the whole map. An empty built chunk (air in 3D) is released on a par with a
+    // camera), not of the whole map. An empty built chunk is released on a par with a
     // meshed one — otherwise it would stay in the index forever.
     for (size_t i = 0; i < m_builtSlots[0].size();) {
         const uint32_t index = m_builtSlots[0][i];
@@ -700,7 +700,7 @@ void TerrainLodGrid::collect(
         }
         const MeshSlot &slot = slotsOf(tier)[static_cast<size_t>(tileZ) * tilesX(tier) + tileX];
         if (slot.builtVersion != 0) {
-            // A stale one (an edit) is drawn as is until the catch-up; an empty one (air) is a
+            // A stale one (an edit) is drawn as is until the catch-up; an empty one is a
             // legitimate void.
             if (slot.mesh) { outMeshes.push_back(slot.mesh.get()); }
             return;

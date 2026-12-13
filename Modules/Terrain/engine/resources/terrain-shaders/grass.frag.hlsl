@@ -5,6 +5,7 @@ cbuffer MATERIAL_FIELDS {
     float4 windParams;
     float4 timeFade;
     float4 fadeCamera;
+    float4 grainParams; // x — share of the blades of the extra color
     uint doubleSided;
 };
 
@@ -15,14 +16,13 @@ cbuffer MATERIAL_FIELDS {
 Texture2D noiseTexture;
 SamplerState noiseTextureSampler;
 
-static const float PATCH_SCALE = 90.0; // meters per period of the color patches
-
 struct PSInput {
     float4 position : SV_POSITION;
     float3 worldPos : TEXCOORD0;
     float3 worldNormal : TEXCOORD1;
     float3 hTint : TEXCOORD2; // x — vertex h, y — tuft tint, z — blade random
     float3 rootPos : TEXCOORD3; // tuft root in world space
+    float2 patchUV : TEXCOORD4; // of the color patches of the field, at the tuft root
 };
 
 // Scene MRT: the second output is the emissive buffer (grass does not emit light).
@@ -35,12 +35,14 @@ PSOutput main(PSInput input) {
     const float h = input.hTint.x;
     // Root → tip gradient + a slight per-tuft tone variation (±12%).
     float3 albedo = lerp(colorRoot.rgb, colorTip.rgb, h) * (0.88 + 0.24 * input.hTint.y);
-    // Random "dry" blades: ~18% of the blades are tinted with the third color (by a stable
-    // blade×tuft random); the gradient towards the root is kept — the stem stays dark.
-    const float extraMask = step(0.82, input.hTint.z);
+    // Blades of the extra color (dry ones, flowers): the share of them the grain of the layer
+    // names, by a stable blade×tuft random; the gradient towards the root is kept — the stem
+    // stays dark.
+    const float extraMask = step(1.0 - grainParams.x, input.hTint.z);
     albedo = lerp(albedo, colorExtra.rgb * (0.45 + 0.55 * h), extraMask * 0.85);
-    // Large patches of the field (moisture/soil): smooth brightness modulation over world XZ.
-    const float patch = noiseTexture.Sample(noiseTextureSampler, input.worldPos.xz / PATCH_SCALE).g;
+    // Large patches of the field (moisture/soil): a smooth brightness modulation over the
+    // terrain. The far grass of the ground has the same tone baked in (GrassPatches::toneAt).
+    const float patch = noiseTexture.Sample(noiseTextureSampler, input.patchUV).g;
     albedo *= 0.84 + 0.32 * patch;
 
     float3 surfaceNormal = normalize(input.worldNormal);

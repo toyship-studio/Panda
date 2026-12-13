@@ -188,7 +188,7 @@ void Renderer3D::submit(UUID id, glm::mat4 &model, const RuntimeMesh &mesh, Asse
     }
     {
         PANDA_PROFILE_SCOPE_N("Renderer3D: ubo+draw");
-        bindBlock(DrawUbo{m_viewProj, model});
+        bindBlock(DrawUbo::of(m_viewProj, model, mesh.m_boundsMin, mesh.m_boundsMax, mesh.m_hasBounds));
         Miren::setVertexBuffer(mesh.m_vertexBufferHandle);
         Miren::setIndexBuffer(mesh.m_indexBufferHandle, 0, mesh.m_indicesCount);
         Miren::submit(m_viewId, shaderHandle);
@@ -202,14 +202,16 @@ void Renderer3D::submit(UUID id, glm::mat4 &model, const RuntimeMesh &mesh, Asse
 // shader is shared, the MATERIAL_FIELDS layout matches by construction); without a variant the
 // shader is used as is — a custom one must be instance-compatible by itself.
 void Renderer3D::drawInstancedPrimitive(
-    glm::mat4 &model,
+    const DrawUbo &draw,
     AssetRef<MaterialAsset> material,
     Miren::VertexBufferHandle vertexBuffer,
     Miren::IndexBufferHandle indexBuffer,
     uint32_t indicesCount,
     Miren::VertexBufferHandle instanceBuffer,
     Miren::VertexLayoutHandle instanceLayout,
-    uint32_t instanceCount
+    uint32_t instanceCount,
+    intptr_t instanceOffset,
+    Miren::ProgramHandle program
 ) {
     Miren::ProgramHandle shaderHandle;
     if (m_mode == RenderingMode::SHADOW_DEPTH) {
@@ -219,7 +221,7 @@ void Renderer3D::drawInstancedPrimitive(
         {
             PANDA_PROFILE_SCOPE_N("Renderer3D: state");
             Miren::setState(buildDefaultRenderState(material) | (m_forceWireframe ? MIREN_STATE_WIREFRAME : 0));
-            shaderHandle = material->getShaderAsset()->getInstancedMirenHandle();
+            shaderHandle = program.isValid() ? program : material->getShaderAsset()->getInstancedMirenHandle();
         }
         {
             PANDA_PROFILE_SCOPE_N("Renderer3D: bindFields");
@@ -228,10 +230,10 @@ void Renderer3D::drawInstancedPrimitive(
     }
     {
         PANDA_PROFILE_SCOPE_N("Renderer3D: ubo+draw");
-        bindBlock(DrawUbo{m_viewProj, model});
+        bindBlock(draw);
         Miren::setVertexBuffer(vertexBuffer);
         Miren::setIndexBuffer(indexBuffer, 0, indicesCount);
-        Miren::setInstanceBuffer(instanceBuffer, instanceLayout, 0, instanceCount);
+        Miren::setInstanceBuffer(instanceBuffer, instanceLayout, instanceOffset, instanceCount);
         Miren::submit(m_viewId, shaderHandle);
     }
     countDrawCall();
@@ -261,7 +263,7 @@ void Renderer3D::submitInstanced(
     }
     AssetRef<MaterialAsset> material = _material ? _material : StaticResources::instancedLitMaterial;
     drawInstancedPrimitive(
-        model,
+        DrawUbo::of(m_viewProj, model, mesh.m_boundsMin, mesh.m_boundsMax, mesh.m_hasBounds),
         material,
         mesh.m_vertexBufferHandle,
         mesh.m_indexBufferHandle,
@@ -269,6 +271,35 @@ void Renderer3D::submitInstanced(
         instanceBuffer,
         instanceLayout,
         instanceCount
+    );
+}
+
+void Renderer3D::submitInstanced(
+    glm::mat4 &model,
+    const RuntimeMesh &mesh,
+    AssetRef<MaterialAsset> material,
+    AssetRef<ShaderAsset> shader,
+    Miren::VertexBufferHandle instanceBuffer,
+    Miren::VertexLayoutHandle instanceLayout,
+    uint32_t instanceCount,
+    intptr_t instanceOffset
+) {
+    PANDA_PROFILE_SCOPE_N("Renderer3D::submitInstanced pass");
+    if (m_mode != RenderingMode::DEFAULT) { return; }
+    if (!material || !shader) { return; }
+    if (!instanceBuffer.isValid() || !instanceLayout.isValid() || instanceCount == 0) { return; }
+    if (!mesh.m_vertexBufferHandle.isValid() || !mesh.m_indexBufferHandle.isValid()) { return; }
+    drawInstancedPrimitive(
+        DrawUbo::of(m_viewProj, model, mesh.m_boundsMin, mesh.m_boundsMax, mesh.m_hasBounds),
+        material,
+        mesh.m_vertexBufferHandle,
+        mesh.m_indexBufferHandle,
+        mesh.m_indicesCount,
+        instanceBuffer,
+        instanceLayout,
+        instanceCount,
+        instanceOffset,
+        shader->getMirenHandle()
     );
 }
 
@@ -300,7 +331,7 @@ void Renderer3D::submitInstanced(
             }
             if (!material.get()) { material = StaticResources::instancedLitMaterial; }
             drawInstancedPrimitive(
-                model,
+                DrawUbo::of(m_viewProj, model, primitive.boundsMin, primitive.boundsMax, primitive.hasBounds),
                 material,
                 primitive.vertexBufferHandle,
                 primitive.indexBufferHandle,
@@ -318,7 +349,8 @@ void Renderer3D::submitInstanced(
     const InstancedModel::Part &part,
     Miren::VertexBufferHandle instanceBuffer,
     Miren::VertexLayoutHandle instanceLayout,
-    uint32_t instanceCount
+    uint32_t instanceCount,
+    intptr_t instanceOffset
 ) {
     PANDA_PROFILE_SCOPE_N("Renderer3D::submitInstanced part");
     if (m_mode != RenderingMode::DEFAULT && m_mode != RenderingMode::SHADOW_DEPTH) { return; }
@@ -332,7 +364,8 @@ void Renderer3D::submitInstanced(
     }
     AssetRef<MaterialAsset> material = draw.material.get() != nullptr ? draw.material : StaticResources::instancedLitMaterial;
     drawInstancedPrimitive(
-        model, material, draw.vertexBuffer, draw.indexBuffer, draw.indicesCount, instanceBuffer, instanceLayout, instanceCount
+        DrawUbo::of(m_viewProj, model, draw.boundsMin, draw.boundsMax, draw.bounded), material, draw.vertexBuffer,
+        draw.indexBuffer, draw.indicesCount, instanceBuffer, instanceLayout, instanceCount, instanceOffset
     );
 }
 
@@ -419,7 +452,7 @@ void Renderer3D::submit(
         shaderHandle = material->getShaderAsset()->getMirenHandle();
         material->bindFields();
     }
-    bindBlock(DrawUbo{m_viewProj, model});
+    bindBlock(DrawUbo::of(m_viewProj, model, primitive.boundsMin, primitive.boundsMax, primitive.hasBounds));
     Miren::setVertexBuffer(primitive.vertexBufferHandle);
     Miren::setIndexBuffer(primitive.indexBufferHandle, 0, primitive.indicesCount);
     Miren::submit(m_viewId, shaderHandle);

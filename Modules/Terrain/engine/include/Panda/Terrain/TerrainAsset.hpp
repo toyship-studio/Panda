@@ -6,11 +6,11 @@
 #include "Panda/Assets/TextureAsset.hpp"
 #include "Panda/Renderer/RuntimeMesh.hpp"
 #include "Panda/Renderer/WorldLighting.hpp"
-#include "Panda/Terrain/TerrainData2D.hpp"
+#include "Panda/Terrain/TerrainData.hpp"
 #include "Panda/Terrain/FloraDistances.hpp"
 #include "Panda/Terrain/FloraSettings.hpp"
 #include "Panda/Terrain/TerrainLodGrid.hpp"
-#include "Panda/Terrain/TerrainTrees.hpp"
+#include "Panda/Terrain/FloraPoints.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -21,20 +21,22 @@ namespace Panda {
 class Renderer3D;
 class TerrainFlora;
 
-// Heightmap terrain (.terrain, kind = Heightmap2D): heights + a splatmap of 4 soil layers +
-// vegetation (the layer settings and the tree points are a part of the landscape, the document
-// model). LOD and residency of GPU meshes — TerrainLodGrid (the asset gives it the meshers of
-// the heightmap data). The meshes are the property of the asset and are not part of the
-// AssetHandler registry.
-class Terrain2DAsset : public Asset {
+// Heightmap terrain (.terrain): heights + a splatmap of 4 soil layers +
+// vegetation (the layer settings and the points of the plants that stand at points are a part
+// of the landscape, the document model). LOD and residency of GPU meshes — TerrainLodGrid (the
+// asset gives it the meshers of the heightmap data). The meshes are the property of the asset
+// and are not part of the AssetHandler registry.
+class TerrainAsset : public Asset {
 public:
-    explicit Terrain2DAsset(TerrainData2D data, FloraSettings flora = {}, TerrainTrees trees = {});
-    ~Terrain2DAsset() override;
+    explicit TerrainAsset(
+        TerrainData data, FloraSettings flora = {}, FloraPoints trees = {}, FloraPoints grassPoints = {}
+    );
+    ~TerrainAsset() override;
 
-    TerrainData2D &getData() {
+    TerrainData &getData() {
         return m_data;
     }
-    const TerrainData2D &getData() const {
+    const TerrainData &getData() const {
         return m_data;
     }
 
@@ -74,17 +76,23 @@ public:
 #endif
     }
 
-    // Trees are points in terrain local space. The brush edits in one series per stroke:
-    // plantTree/eraseTrees on every tick (a rebuild of only the covered flora blocks), at the end
-    // of the stroke — commitTreeEdits (the crowns of the occlusion volume are rebuilt once, not
-    // per tick). Undo commands and mass planting — applyTreeEdit (does the commit itself).
-    const TerrainTrees &getTrees() const {
-        return m_trees;
+    // The plants that stand at points — the trees, and the grass of the layers placed by points
+    // — are two lists of points in terrain local space, edited the same way. The brush edits in
+    // one series per stroke: plantPoint/erasePoints on every tick (a rebuild of only the covered
+    // flora blocks), at the end of the stroke — commitPointEdits (what is derived from the
+    // points as a whole — the crowns of the occlusion volume — is rebuilt once, not per tick).
+    // Undo commands and mass planting — applyPointEdit (does the commit itself).
+    const FloraPoints &getPoints(FloraList list) const {
+        return list == FloraList::Trees ? m_trees : m_grassPoints;
     }
-    void plantTree(const TreeInstance &tree);
-    size_t eraseTrees(float x, float z, float radius, uint32_t layer, std::vector<TreeInstance> &outRemoved);
-    void commitTreeEdits();
-    void applyTreeEdit(const std::vector<TreeInstance> &removed, const std::vector<TreeInstance> &added);
+    void plantPoint(FloraList list, const FloraPoint &point);
+    size_t erasePoints(
+        FloraList list, float x, float z, float radius, uint32_t layer, std::vector<FloraPoint> &outRemoved
+    );
+    void commitPointEdits(FloraList list);
+    void applyPointEdit(
+        FloraList list, const std::vector<FloraPoint> &removed, const std::vector<FloraPoint> &added
+    );
 
     // Tree crowns within the world AABB — the extent of the occlusion volume (World); before the
     // first render there is no flora — empty. transform — terrain → world.
@@ -99,8 +107,8 @@ public:
     // Range of affected grid VERTICES (a vertex on the boundary belongs to both chunks,
     // the height affects the normals of the neighbors — the expansion is done inside).
     void markVerticesDirty(uint32_t minX, uint32_t minZ, uint32_t maxX, uint32_t maxZ);
-    // An edit of the material layers ONLY (the Paint brush) — updates the splatmap, does not
-    // remesh the geometry.
+    // An edit of the material layers ONLY (the Paint brush) — updates the splatmap and what
+    // grows by the soil, does not remesh the geometry.
     void markLayersDirty(uint32_t minX, uint32_t minZ, uint32_t maxX, uint32_t maxZ);
     // An edit of the grass mask ONLY (the Grass brush) — a reseed of the covered blocks, neither
     // the geometry nor the splatmap is touched.
@@ -170,18 +178,18 @@ private:
         const TerrainLodGrid::Settings &lodSettings,
         std::vector<const RuntimeMesh *> &outMeshes
     ) const;
-    // Splatmap: RGBA weights of 4 layers, a texel per vertex. It is baked from data.layers (a 3×3
-    // blur — soft transitions) and updated on layer edits; the Paint brush does NOT remesh the
-    // geometry — only this texture. A system TextureAsset (a stable id for the whole lifetime of
-    // the terrain; resize recreates the GPU texture under the same id) — the material gets a
-    // regular AssetRef, the cascading cleanup releases it together with the terrain.
+    // Splatmap: the shares of the 4 layers as RGBA, a texel per node of the layer grid —
+    // data.layers as they are (the plants read the same shares: FloraPlacementMath::soilShareAt),
+    // updated on layer edits; the Paint brush does NOT remesh the geometry — only this texture. A system TextureAsset (a stable id for the whole lifetime of the terrain; resize
+    // recreates the GPU texture under the same id) — the material gets a regular AssetRef, the
+    // cascading cleanup releases it together with the terrain.
     void ensureSplatmap();
     // Vertical range for the frustum test: a full recomputation on load and resize,
     // on brush edits it is only conservatively expanded (shrinking would require
     // a rescan of the whole map — not worth it).
     void recomputeHeightBounds();
 
-    TerrainData2D m_data;
+    TerrainData m_data;
     float m_minHeight = 0.f;
     float m_maxHeight = 0.f;
     TerrainLodGrid m_lodGrid;
@@ -191,16 +199,20 @@ private:
     void (*m_physicsCacheDeleter)(void *) = nullptr;
     uint64_t m_physicsCacheVersion = 0;
     AssetRef<TextureAsset> m_splatmap;     // lazily, in the first ensureSplatmap
-    std::vector<uint8_t> m_splatmapPixels; // CPU copy of RGBA (uploaded as a whole on an edit)
+    uint32_t m_splatmapWidth = 0, m_splatmapHeight = 0;
     bool m_splatmapDirty = false;
     uint32_t m_splatDirtyMinX = 0, m_splatDirtyMinZ = 0, m_splatDirtyMaxX = 0, m_splatDirtyMaxZ = 0;
-    // The vertex range covering the tree points of an edit (for regional invalidation of the flora).
-    void invalidateFloraAround(const std::vector<TreeInstance> &trees);
+    // The vertex range covering the points of an edit (for regional invalidation of the flora).
+    void invalidateFloraAround(const std::vector<FloraPoint> &points);
+    FloraPoints &points(FloraList list) {
+        return list == FloraList::Trees ? m_trees : m_grassPoints;
+    }
 
     std::unique_ptr<TerrainFlora> m_flora; // lazily, on the first render
-    FloraSettings m_floraSettings;         // grass palette + grass and tree layers
-    TerrainTrees m_trees;                  // tree points
-    uint64_t m_treesVersion = 1;           // ++ on commitTreeEdits (crown version)
+    FloraSettings m_floraSettings;         // grass and tree layers
+    FloraPoints m_trees;                   // tree points
+    FloraPoints m_grassPoints;             // points of the grass layers placed by points
+    uint64_t m_treesVersion = 1;           // ++ on a commit of tree edits (crown version)
 #ifdef PND_EDITOR
     bool m_changed = false;
 #endif

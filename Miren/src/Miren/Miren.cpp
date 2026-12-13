@@ -167,6 +167,11 @@ void allocTransientVertexBuffer(TransientVertexBuffer *buffer, uint32_t size) {
     s_context->allocTransientVertexBuffer(buffer, size);
 }
 
+uint32_t availTransientVertexBuffer() {
+    PND_ASSERT(s_context != nullptr, "MIREN NOT INITIALIZED");
+    return s_context->availTransientVertexBuffer();
+}
+
 void allocTransientIndexBuffer(TransientIndexBuffer *buffer, uint32_t count) {
     PND_ASSERT(s_context != nullptr, "MIREN NOT INITIALIZED");
     s_context->allocTransientIndexBuffer(buffer, count);

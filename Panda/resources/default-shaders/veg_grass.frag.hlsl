@@ -3,9 +3,8 @@
 // height by construction). The gradient is in the material, not in the vertices: the tool and the
 // editor turn the SAME controls (a dark root gives the tuft volume without baking); the vertex
 // COLOR_0.rgb is not read by the shader — it stays baked into the glTF for external viewers.
-// View fade — dissolving of cards that are edge-on to the camera (the veg_crown pattern: the
-// actual triangle normal from the worldPos derivatives, the dither pinned to UV, a guaranteed
-// discard right at the edge).
+// View fade — the cards seen edge-on to the camera dissolve, as the cards of a crown do
+// (panda/coverage.hlsli).
 // The fields are the lit set with the fields of the grass after it (panda/fields/veg_grass.hlsli):
 // template merge and the passes that know only the lit set are compatible.
 
@@ -13,6 +12,7 @@
 
 #define PANDA_SHADOW_SINGLE_TAP // vegetation: a single compare tap (see panda/shadows.hlsli)
 #include "panda/lighting.hlsli"
+#include "panda/coverage.hlsli"
 
 Texture2D baseColorTexture;
 SamplerState baseColorTextureSampler;
@@ -36,34 +36,15 @@ struct PSOutput {
 
 PSOutput main(PSInput input) {
     const float4 tex = baseColorTexture.Sample(baseColorTextureSampler, input.fragTexCoord);
-    if (tex.a < alphaCutoff) {
-        discard;
-    }
-
     const float3 viewDirection = normalize(cameraPosition.xyz - input.worldPos);
-    // View fade of edge-on cards (the vertex normal is "up" and does not describe the card
-    // plane: the actual triangle normal comes from the worldPos derivatives).
-    [branch]
-    if (viewFade > 0.001) {
-        const float3 faceNormal = normalize(cross(ddx(input.worldPos), ddy(input.worldPos)));
-        const float facing = abs(dot(faceNormal, viewDirection));
-        if (facing < viewFade * 0.25) {
-            discard;
-        }
-        const float fade = smoothstep(viewFade * 0.25, viewFade, facing);
-        // Dither over the texture texels at the current mip: a cell ≈ a screen pixel, the pattern
-        // is pinned to the tuft (as in veg_crown).
-        float2 texSize;
-        baseColorTexture.GetDimensions(texSize.x, texSize.y);
-        const float2 dx = ddx(input.fragTexCoord) * texSize;
-        const float2 dy = ddy(input.fragTexCoord) * texSize;
-        const float mip = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1.0));
-        const float2 ditherCell = floor(input.fragTexCoord * max(texSize * exp2(-floor(mip)), 8.0));
-        const float ditherNoise =
-            frac(52.9829189 * frac(dot(ditherCell, float2(0.06711056, 0.00583715))));
-        if (fade < ditherNoise) {
-            discard;
-        }
+    // What of the fragment is there (panda/coverage.hlsli), decided once: the cutout of the
+    // texture, and a card seen edge-on dissolves.
+    if (tex.a < alphaCutoff ||
+        viewFadeDissolves(
+            viewFade, viewDirection, ddx(input.worldPos), ddy(input.worldPos), baseColorTexture,
+            input.fragTexCoord, ddx(input.fragTexCoord), ddy(input.fragTexCoord)
+        )) {
+        discard;
     }
 
     // The card normal does NOT take part in lighting: the billboards of a tuft are turned in all

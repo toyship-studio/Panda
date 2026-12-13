@@ -27,12 +27,7 @@ namespace TerrainAPI {
     bool getInfo(EntityHandle terrainEntity, Info &outInfo) {
         const Panda::Scripting::TerrainHostApi *api = table();
         if (api == nullptr) { return false; }
-        uint32_t kind = 0;
-        const uint32_t ok = api->getInfo(
-            terrainEntity.id, &kind, &outInfo.cellsX, &outInfo.cellsY, &outInfo.cellsZ, &outInfo.cellSize
-        );
-        outInfo.kind = static_cast<Kind>(kind);
-        return ok != 0;
+        return api->getInfo(terrainEntity.id, &outInfo.cellsX, &outInfo.cellsZ, &outInfo.cellSize) != 0;
     }
 
     bool sampleSurface(EntityHandle terrainEntity, float x, float z, float &outHeight, Vec3 &outNormal) {
@@ -62,36 +57,6 @@ namespace TerrainAPI {
         outPoint = Vec3(point[0], point[1], point[2]);
         outNormal = Vec3(normal[0], normal[1], normal[2]);
         return ok != 0;
-    }
-
-    bool setVoxels(EntityHandle terrainEntity, const VoxelEdit *edits, uint32_t count) {
-        const Panda::Scripting::TerrainHostApi *api = table();
-        if (api == nullptr) { return false; }
-        // Bamboo::VoxelEdit mirrors Scripting::TerrainVoxelEdit (int32 x,y,z + uint32 material).
-        return api->setVoxels(
-                   terrainEntity.id, reinterpret_cast<const Panda::Scripting::TerrainVoxelEdit *>(edits), count
-               ) != 0;
-    }
-
-    bool getVoxels(
-        EntityHandle terrainEntity,
-        int32_t minX,
-        int32_t minY,
-        int32_t minZ,
-        int32_t maxX,
-        int32_t maxY,
-        int32_t maxZ,
-        std::vector<uint8_t> &outMaterials
-    ) {
-        const Panda::Scripting::TerrainHostApi *api = table();
-        if (api == nullptr) { return false; }
-        if (maxX < minX || maxY < minY || maxZ < minZ) { return false; }
-        const uint64_t count = static_cast<uint64_t>(maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
-        outMaterials.resize(count);
-        return api->getVoxels(
-                   terrainEntity.id, minX, minY, minZ, maxX, maxY, maxZ, outMaterials.data(),
-                   static_cast<uint32_t>(outMaterials.size())
-               ) != 0;
     }
 
     bool setHeights(

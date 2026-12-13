@@ -32,7 +32,7 @@ EventQueue* getEventQueue();
     };
     keyUpMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyUp
                                                          handler:block];
-    if (!Fern::startsInBackground()) { [NSApp activateIgnoringOtherApps:YES]; }
+    if (!Fern::isUnattended()) { [NSApp activateIgnoringOtherApps:YES]; }
 }
 
 - (void)applicationWillTerminate:(NSNotification *)notification {

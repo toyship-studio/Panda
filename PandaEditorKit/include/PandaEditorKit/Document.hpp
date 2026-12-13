@@ -1,5 +1,7 @@
 #pragma once
 
+#include "PandaEditorKit/Dock.hpp"
+
 #include <PandaUI/PandaUI.hpp>
 
 #include <filesystem>
@@ -51,14 +53,15 @@ public:
     virtual void refresh() {}
 };
 
-// A document type the dock's "+" menu and the menu bar offer (the settings of the project and of
-// the editor; the documents of modules later): one open instance of a type at a time — opening it
-// again activates its tab.
+// A document type the dock's "+" menu and the menu bar offer (the Plugins tab; the documents of
+// modules): one open instance of a type at a time — opening it again activates its tab.
 struct DocumentType final {
-    std::string id;    // the tab id and the key of the saved layout ("projectSettings")
-    std::string title; // "Project Settings"
+    std::string id;    // the tab id and the key of the saved layout ("plugins")
+    std::string title; // "Plugins"
     std::string icon;  // an icon token; empty — the regular tab
     std::function<std::unique_ptr<Document>()> create;
+    // The dock a command opens the document in (Dock.hpp); the "+" of a dock opens it in that dock.
+    Dock dock = Dock::Center;
 };
 
 class DocumentTypeRegistry final {

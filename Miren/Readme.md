@@ -104,8 +104,8 @@ it, which is also what hand-written text of those languages has to look like to 
 
 Miren needs CMake 3.22 or newer and a C++20 compiler. The folder builds on its own:
 [Fern](https://github.com/toyship-studio/Fern) is fetched from its mirror when it is configured
-and brings [Foundation](https://github.com/toyship-studio/Foundation),
-[PandaAsync](https://github.com/toyship-studio/PandaAsync) and, on Linux, GLFW. Linux also needs
+and brings Foundation (a folder of it), [PandaAsync](https://github.com/toyship-studio/PandaAsync)
+and, on Linux, GLFW. Linux also needs
 the development packages of X11, OpenGL and libcurl (Debian and Ubuntu: `libx11-dev libxrandr-dev
 libxinerama-dev libxcursor-dev libxi-dev libxext-dev libgl1-mesa-dev libcurl4-openssl-dev`).
 

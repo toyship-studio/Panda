@@ -18,7 +18,7 @@ APIs and file formats change without backward compatibility.
 - **Rendering** with Metal, OpenGL / GLES and Direct3D 11 backends: PBR materials, an HDR
   pipeline with a post-processing chain, cascaded sun shadows, an occlusion volume for soft
   shading under vegetation, environment maps. Shaders are written in HLSL and cross-compiled.
-- **Terrain**: heightmap and voxel terrains with layered materials, LOD, brushes, grass and
+- **Terrain**: a heightmap terrain with layered materials, LOD, brushes, grass and
   trees with impostors.
 - **Physics** in 2D and 3D (Box2D, Box3D): colliders, joints, a character mover.
 - **Scripting in C++** through the Bamboo API. The editor builds scripts into a script bundle
@@ -39,8 +39,8 @@ both need version 14 or newer on Apple Silicon. iOS is an export target; Android
 
 | Folder | Content |
 |---|---|
-| `Foundation` | the bottom layer: logging, asserts, the allocator and the memory blob, the profiler, platform and graphics API detection |
 | `Fern` | platform layer: windows, OS events, input, graphics context, network, files |
+| `Fern/Foundation` | the bottom layer, a library of its own in the folder of Fern: logging, asserts, the allocator and the memory blob, the profiler, platform and graphics API detection |
 | `Miren`, `MirenTools` | rendering backend library and the shader tools |
 | `Rain` | field reflection and serialization (JSON, binary) |
 | `PandaAsync` | worker pool, priority queues, main-thread completions |
@@ -153,10 +153,10 @@ and applications made with Panda, plugins, modules, tools and assets for it, for
 distributed for free, paid services around it. The license is not an OSI-approved open source
 license; Panda is free and its source is public.
 
-The libraries that are useful on their own, `Foundation`, `PandaAsync`, `Fern`, `Miren`, `Rain` and
-`PandaUI`, are licensed under the MIT License instead: the `LICENSE.txt` in each of these folders. The
-game engine condition does not apply to them. Each of them builds from its folder alone
-(`cmake -S Rain -B build`) and has a `Readme.md` of its own.
+The libraries that are useful on their own, `PandaAsync`, `Fern`, `Miren`, `Rain` and `PandaUI`,
+are licensed under the MIT License instead: the `LICENSE.txt` in each of these folders (`Foundation`
+is a folder of Fern and comes with it). The game engine condition does not apply to them. Each of
+them builds from its folder alone (`cmake -S Rain -B build`) and has a `Readme.md` of its own.
 
 The license covers the code and the resources. It does not cover the Marks: the names Panda, Panda
 Engine, PandaEditor and Toyship, the panda logos, the app icons and the mascots identify the

@@ -234,10 +234,14 @@ layer — does not make entities: it takes of the template what it can place che
 - `InstancedModel::ofPrefab(prefab)` is the look of a prefab: every mesh its entities draw (the
   same list a world makes of its own for a frame, `RenderSystem::MeshList` over the template
   world), each with its **place** under the root — the position and the rotation of the root
-  left out (a copy stands where the system puts it), its scale kept. The system keeps one
+  left out (a copy stands where the system puts it), its scale kept. The system gives one
   stream of instance matrices per place — where a copy stands × the place — and
   `InstancedModel::submit` draws the meshes of a place with it (`Renderer3D::submitInstanced` of
-  a part: its own material → the slot of the imported mesh → the instanced lit one).
+  a part: its own material → the slot of the imported mesh → the instanced lit one). The stream
+  is a buffer the system keeps, or — `offset` — a part of the transient buffer of the frame
+  (`Miren::allocTransientVertexBuffer`, no more than `Miren::availTransientVertexBuffer`): what
+  stands sparsely and in many kinds is cheaper drawn as one stream of what is in sight than as a
+  kept stream per cell (the trees of a terrain, `context/terrain.md`).
   `ofMesh(mesh, material)` is the same thing for one imported mesh: one place, so one stream —
   the flora draws mesh layers and prefab layers by the same code, and `FloraImposter` bakes the
   billboards of either from the parts.

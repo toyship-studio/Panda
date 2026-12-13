@@ -10,9 +10,11 @@
 #include <Panda/GameLogic/GameContext.hpp>
 
 #include <Rain/Coders/JsonDecoder.hpp>
+#include <Rain/Coders/JsonEncoder.hpp>
 
 #include <algorithm>
 #include <fstream>
+#include <sstream>
 
 namespace Panda {
 
@@ -172,6 +174,18 @@ namespace {
         return mergedData;
     }
 
+    // The two are the same material: compared as the editor writes them.
+    bool sameFields(const MaterialData &one, const MaterialData &other) {
+        const auto text = [](const MaterialData &data) {
+            MaterialDataDto dto;
+            AssetsMapper::toDto(data, dto);
+            std::ostringstream stream;
+            Rain::JsonEncoder().encode(stream, dto);
+            return stream.str();
+        };
+        return text(one) == text(other);
+    }
+
 } // namespace
 
 AssetImportPipeline::AssetImportPipeline(AssetHandlerEditor &handler)
@@ -318,13 +332,12 @@ void AssetImportPipeline::registerMeshAsset(const path_t &path) {
     AssetInfo info;
     info.id = m_handler.freshAssetId();
     info.type = AssetType::IMPORTED_MESH;
-    AssetInfo::MeshSettings meta = AssetImporterBase::loadGltfMeshMeta(path, m_handler.m_projectPath);
-    info.settings = meta;
+    info.settings = AssetInfo::MeshSettings();
     m_handler.m_registry[info.id] = info;
     m_handler.registerPath(info.id, assetPath);
-    m_handler.savePmeta(info.id);
-    importTexturesFromGltfMeta(meta);
-    createMaterialsFromGltf(info.id);
+    // A file that cannot be read is an asset all the same: its sidecar keeps the id, and the
+    // import comes with a content that can be read (importModelIfChanged).
+    if (!importModel(info.id)) { m_handler.savePmeta(info.id); }
 }
 
 void AssetImportPipeline::registerWorldAsset(const path_t &path) {
@@ -349,6 +362,22 @@ void AssetImportPipeline::registerPlainAsset(const path_t &path, AssetType type)
     m_handler.savePmeta(info.id);
 }
 
+bool AssetImportPipeline::importModelIfChanged(AssetId id) {
+    const auto info = m_handler.m_registry.find(id);
+    if (info == m_handler.m_registry.end() || info->second.type != AssetType::IMPORTED_MESH) { return false; }
+    const std::string hash = AssetImporterBase::gltfContentHash(m_handler.m_projectPath / m_handler.assetPath(id));
+    // A file that is missing says nothing: loading the model tells of it.
+    if (hash.empty() || hash == std::get<AssetInfo::MeshSettings>(info->second.settings).sourceHash) { return false; }
+    return importModel(id);
+}
+
+bool AssetImportPipeline::importModel(AssetId id) {
+    if (!refreshMeshSettings(id)) { return false; }
+    importTexturesFromGltfMeta(std::get<AssetInfo::MeshSettings>(m_handler.m_registry.at(id).settings));
+    createMaterialsFromGltf(id);
+    return true;
+}
+
 bool AssetImportPipeline::refreshMeshSettings(AssetId assetId) {
     if (!m_handler.m_registry.contains(assetId)) { return false; }
     AssetInfo &info = m_handler.m_registry.at(assetId);
@@ -358,7 +387,10 @@ bool AssetImportPipeline::refreshMeshSettings(AssetId assetId) {
     path_t gltfPath = m_handler.m_projectPath / m_handler.assetPath(assetId);
     if (!std::filesystem::exists(gltfPath)) { return false; }
 
-    AssetInfo::MeshSettings refreshedMeta = AssetImporterBase::loadGltfMeshMeta(gltfPath, m_handler.m_projectPath);
+    // A file that cannot be read says nothing: the settings and their mark stay, and the next
+    // look at the file tries again.
+    AssetInfo::MeshSettings refreshedMeta;
+    if (!AssetImporterBase::loadGltfMeshMeta(gltfPath, m_handler.m_projectPath, refreshedMeta)) { return false; }
     // Slot bindings survive a reimport BY NAME: the slot remains — the material is kept,
     // it is gone — the material goes away with it, a new one — createMaterialsFromGltf fills it.
     for (AssetInfo::GltfMaterial &refreshed : refreshedMeta.materials) {
@@ -468,28 +500,10 @@ void AssetImportPipeline::importTexturesFromGltfMeta(const AssetInfo::MeshSettin
     }
 }
 
-size_t AssetImportPipeline::createMaterialsFromGltf(AssetId meshAssetId) {
-    if (!m_handler.m_registry.contains(meshAssetId)) {
-        PND_ASSERT(false, "UNKNOWN ASSET ID");
-        return 0;
-    }
-
-    const AssetInfo &meshInfo = m_handler.m_registry.at(meshAssetId);
-    if (meshInfo.type != AssetType::IMPORTED_MESH) { return 0; }
-
-    path_t gltfRelativePath = m_handler.assetPath(meshAssetId);
-    path_t gltfPath = m_handler.m_projectPath / gltfRelativePath;
-    if (!std::filesystem::exists(gltfPath)) {
-        LOG_ERROR_EDITOR("The model %s could not be imported: the file is missing.", gltfRelativePath.string().c_str());
-        m_handler.markMissingFiles(meshAssetId);
-        return 0;
-    }
-
-    refreshMeshSettings(meshAssetId);
+void AssetImportPipeline::createMaterialsFromGltf(AssetId meshAssetId) {
+    const path_t gltfRelativePath = m_handler.assetPath(meshAssetId);
     const AssetInfo::MeshSettings &meshMeta = std::get<AssetInfo::MeshSettings>(m_handler.m_registry.at(meshAssetId).settings);
-    if (meshMeta.materials.empty()) { return 0; }
 
-    size_t savedMaterialsCount = 0;
     bool meshMetaChanged = false;
     for (size_t materialIndex = 0; materialIndex < meshMeta.materials.size(); ++materialIndex) {
         const AssetInfo::GltfMaterial &materialMeta = meshMeta.materials[materialIndex];
@@ -515,11 +529,11 @@ size_t AssetImportPipeline::createMaterialsFromGltf(AssetId meshAssetId) {
         }
 
         AssetInfo materialInfo = m_handler.m_registry.at(materialAssetId);
-        MaterialData importedMaterialData = buildMaterialDataFromGltf(materialMeta, m_handler.m_registeredAssets);
-        MaterialData materialData = importedMaterialData;
         // A glTF material is metallic/roughness by definition: a new one is PBR. A material made
         // before keeps its shader and its values (a reimport adds only what it lacks).
         AssetId shader = BuiltinAsset::PBR_SHADER;
+        AssetId existingShader = 0;
+        MaterialData existingMaterialData;
         std::ifstream existingMaterialFile(m_handler.m_projectPath / materialPath);
         const bool madeBefore = existingMaterialFile.is_open();
         if (madeBefore) {
@@ -527,10 +541,8 @@ size_t AssetImportPipeline::createMaterialsFromGltf(AssetId meshAssetId) {
             Rain::JsonDecoder jsonDecoder;
             jsonDecoder.decode(existingMaterialFile, existingMaterialDataDto);
             existingMaterialFile.close();
-            MaterialData existingMaterialData;
             AssetsMapper::toData(existingMaterialData, existingMaterialDataDto);
-            materialData = mergeMaterialDataPreservingExisting(importedMaterialData, existingMaterialData);
-            shader = existingMaterialDataDto.shader;
+            shader = existingShader = existingMaterialDataDto.shader;
         }
         // What the file says for the engine itself (extras.panda) is the exception: the shader it
         // names and the fields it sets follow the file at every import — they are tuned in the
@@ -548,12 +560,29 @@ size_t AssetImportPipeline::createMaterialsFromGltf(AssetId meshAssetId) {
                 );
             }
         }
-        // The fields of a built-in shader are those of its template, in its order.
+        MaterialData materialData = buildMaterialDataFromGltf(materialMeta, m_handler.m_registeredAssets);
+        if (madeBefore) { materialData = mergeMaterialDataPreservingExisting(materialData, existingMaterialData); }
+        // The fields of a material are those of its shader: of a built-in one — its template, in
+        // its order; of a shader of the project — the ones the material has (the import knows no
+        // others, and adds none).
         if (const MaterialData *fieldsTemplate = AssetHandlerEditor::builtinShaderFieldTemplate(shader)) {
             materialData.conformTo(*fieldsTemplate);
+        } else if (madeBefore) {
+            materialData.conformTo(existingMaterialData);
         }
         applyEngineFields(materialData, materialMeta, m_handler.m_registeredAssets);
-        if (!m_handler.documents().saveMaterial(materialInfo, materialData, shader)) { continue; }
+        // An import writes only what it changes: a material that is all of this already — as the
+        // editor loads it, with the fields of its shader — stays as it is on disk and in memory
+        // (a file written is a file read again, cooked again and seen by version control).
+        bool changes = !madeBefore || shader != existingShader;
+        if (!changes) {
+            MaterialData loaded = existingMaterialData;
+            if (const MaterialData *fieldsTemplate = AssetHandlerEditor::builtinShaderFieldTemplate(existingShader)) {
+                loaded.conformTo(*fieldsTemplate);
+            }
+            changes = !sameFields(loaded, materialData);
+        }
+        if (changes && !m_handler.documents().saveMaterial(materialInfo, materialData, shader)) { continue; }
 
         // A slot is bound only if it is still empty: a reimport does not overwrite the user's replacement.
         AssetInfo::MeshSettings &liveMeshMeta = std::get<AssetInfo::MeshSettings>(m_handler.m_registry.at(meshAssetId).settings);
@@ -563,12 +592,10 @@ size_t AssetImportPipeline::createMaterialsFromGltf(AssetId meshAssetId) {
         }
 
         m_handler.removeMissingFiles(materialAssetId);
-        if (m_handler.isLoaded(materialAssetId)) { m_handler.reload(materialAssetId); }
-        savedMaterialsCount++;
+        if (changes && m_handler.isLoaded(materialAssetId)) { m_handler.reload(materialAssetId); }
     }
 
     if (meshMetaChanged) { m_handler.savePmeta(meshAssetId); }
-    return savedMaterialsCount;
 }
 
 } // namespace Panda

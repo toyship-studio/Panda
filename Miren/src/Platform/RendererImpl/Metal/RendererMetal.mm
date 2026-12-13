@@ -6,6 +6,8 @@
 #    import <Metal/Metal.h>
 #    import <QuartzCore/CAMetalLayer.h>
 
+#    include <Foundation/Profile.hpp>
+
 #    include <algorithm>
 #    include <cstring>
 #    include <vector>
@@ -284,61 +286,85 @@ void *RendererMetal::allocUniformArena(const void *data, size_t size, size_t &ou
     return arena;
 }
 
-void RendererMetal::addInput(ProgramHandle program, const PassInput &input) {
+namespace {
+    // Whether a slot is to be set: it is not when it holds the source already. A slot past the
+    // table is always set.
+    template<int N>
+    bool takes(const void *(&held)[N], int slot, const void *source) {
+        if (slot < 0) { return false; }
+        if (slot >= N) { return true; }
+        if (held[slot] == source) { return false; }
+        held[slot] = source;
+        return true;
+    }
+
+    // The slot was not set after all.
+    template<int N>
+    void drop(const void *(&held)[N], int slot) {
+        if (slot >= 0 && slot < N) { held[slot] = nullptr; }
+    }
+} // namespace
+
+bool RendererMetal::addInput(ProgramHandle program, const PassInput &input) {
     id<MTLRenderCommandEncoder> encoder = (id<MTLRenderCommandEncoder>)m_encoder;
-    if (encoder == nil) { return; }
+    if (encoder == nil) { return true; }
     MetalShader &shader = m_shaders[program.id];
-    if (!shader.isValid()) { return; }
+    if (!shader.isValid() || !shader.isReflected()) { return true; }
     switch (input.type) {
         case RenderPassInputType::UniformBuffer: {
-            const MetalShader::StageSlots *slots = shader.findBuffer(input.name.data());
-            if (!slots) { return; }
+            const MetalShader::InputSlots &slots = shader.inputSlots(input.key, input.name.data(), false);
+            if (!slots.declared) { return false; }
+            const bool vertex = takes(m_slots.vertexBuffers, slots.resource.vertex, input.data);
+            const bool fragment = takes(m_slots.fragmentBuffers, slots.resource.fragment, input.data);
+            if (!vertex && !fragment) { return true; }
             if (input.size <= SET_BYTES_LIMIT) {
-                if (slots->vertex >= 0) {
-                    [encoder setVertexBytes:input.data length:input.size atIndex:slots->vertex];
+                if (vertex) { [encoder setVertexBytes:input.data length:input.size atIndex:slots.resource.vertex]; }
+                if (fragment) {
+                    [encoder setFragmentBytes:input.data length:input.size atIndex:slots.resource.fragment];
                 }
-                if (slots->fragment >= 0) {
-                    [encoder setFragmentBytes:input.data length:input.size atIndex:slots->fragment];
-                }
-                return;
+                return true;
             }
             size_t offset = 0;
             id<MTLBuffer> arena = (id<MTLBuffer>)allocUniformArena(input.data, input.size, offset);
-            if (arena == nil) { return; }
-            if (slots->vertex >= 0) { [encoder setVertexBuffer:arena offset:offset atIndex:slots->vertex]; }
-            if (slots->fragment >= 0) { [encoder setFragmentBuffer:arena offset:offset atIndex:slots->fragment]; }
-            return;
+            if (arena == nil) {
+                drop(m_slots.vertexBuffers, slots.resource.vertex);
+                drop(m_slots.fragmentBuffers, slots.resource.fragment);
+                return true;
+            }
+            if (vertex) { [encoder setVertexBuffer:arena offset:offset atIndex:slots.resource.vertex]; }
+            if (fragment) { [encoder setFragmentBuffer:arena offset:offset atIndex:slots.resource.fragment]; }
+            return true;
         }
         case RenderPassInputType::ImageSampler2D:
         case RenderPassInputType::ImageSamplerCube: {
+            const MetalShader::InputSlots &slots = shader.inputSlots(input.key, input.name.data(), true);
+            if (!slots.declared) { return false; }
             const TextureHandle handle = *static_cast<const TextureHandle *>(input.data);
             MetalTexture &texture = m_textures[handle.id];
             id<MTLTexture> mtlTexture = (id<MTLTexture>)texture.getTexture();
-            if (mtlTexture == nil) { return; }
-            const MetalShader::StageSlots *textureSlots = shader.findTexture(input.name.data());
-            if (!textureSlots) { return; }
-            if (textureSlots->vertex >= 0) {
-                [encoder setVertexTexture:mtlTexture atIndex:textureSlots->vertex];
+            if (mtlTexture == nil) { return true; } // not made yet: the slot keeps what it has
+            if (takes(m_slots.vertexTextures, slots.resource.vertex, mtlTexture)) {
+                [encoder setVertexTexture:mtlTexture atIndex:slots.resource.vertex];
             }
-            if (textureSlots->fragment >= 0) {
-                [encoder setFragmentTexture:mtlTexture atIndex:textureSlots->fragment];
+            if (takes(m_slots.fragmentTextures, slots.resource.fragment, mtlTexture)) {
+                [encoder setFragmentTexture:mtlTexture atIndex:slots.resource.fragment];
             }
-            const MetalShader::StageSlots *samplerSlots = shader.findSamplerForTexture(input.name.data());
-            if (!samplerSlots) { return; }
+            if (!slots.hasSampler) { return true; }
             id<MTLSamplerState> sampler = (id<MTLSamplerState>)texture.getSampler();
-            if (sampler == nil) { return; }
-            if (samplerSlots->vertex >= 0) {
-                [encoder setVertexSamplerState:sampler atIndex:samplerSlots->vertex];
+            if (sampler == nil) { return true; }
+            if (takes(m_slots.vertexSamplers, slots.sampler.vertex, sampler)) {
+                [encoder setVertexSamplerState:sampler atIndex:slots.sampler.vertex];
             }
-            if (samplerSlots->fragment >= 0) {
-                [encoder setFragmentSamplerState:sampler atIndex:samplerSlots->fragment];
+            if (takes(m_slots.fragmentSamplers, slots.sampler.fragment, sampler)) {
+                [encoder setFragmentSamplerState:sampler atIndex:slots.sampler.fragment];
             }
-            return;
+            return true;
         }
         case RenderPassInputType::Count:
-            return;
+            return true;
     }
     LOG_ERROR("METAL: A view input of an unknown type is ignored");
+    return true;
 }
 
 void RendererMetal::endEncoder() {
@@ -399,7 +425,10 @@ void RendererMetal::viewChanged(View &view) {
             }
         }
     } else {
+        // The call waits until the layer has a free drawable: the pace of the display.
+        const uint64_t waitStart = Foundation::Profiler::nowNs();
         id<MTLTexture> backBuffer = (id<MTLTexture>)m_ctx->nativeBackBufferRTV();
+        m_drawableWaitNs += Foundation::Profiler::nowNs() - waitStart;
         if (backBuffer == nil) { return; } // a window without a drawable: the view is skipped
         depthTexture = (id<MTLTexture>)m_ctx->nativeDepthStencilView();
         m_targetWidth = static_cast<uint32_t>(backBuffer.width);
@@ -433,6 +462,7 @@ void RendererMetal::viewChanged(View &view) {
     id<MTLRenderCommandEncoder> encoder =
         [(id<MTLCommandBuffer>)m_commandBuffer renderCommandEncoderWithDescriptor:pass];
     m_encoder = (void *)encoder;
+    m_slots = {};
     if (encoder == nil) { return; }
     [encoder setFrontFacingWinding:MTLWindingCounterClockwise]; // GL winding convention
 
@@ -492,6 +522,10 @@ void RendererMetal::submit(Frame *frame) {
             }
             addUniqueContext(swapContexts, m_ctx);
         } else {
+            // "Miren: draws" of the profiler — what the draws of a frame cost this thread. The
+            // wait for a drawable is left out: it is as long as the display makes it.
+            const uint64_t drawsStart = Foundation::Profiler::nowNs();
+            m_drawableWaitNs = 0;
             ViewId viewId = -1;
             for (int i = 0; i < frame->m_drawCallsCount; i++) {
                 RenderPass &draw = frame->m_drawCalls[i];
@@ -504,6 +538,9 @@ void RendererMetal::submit(Frame *frame) {
                 submit(&draw, frame->m_viewInputs[draw.m_viewId]);
             }
             endEncoder();
+            Foundation::Profiler::recordScope(
+                "Miren: draws", drawsStart + m_drawableWaitNs, Foundation::Profiler::nowNs()
+            );
         }
 
         id<MTLCommandBuffer> commandBuffer = (id<MTLCommandBuffer>)m_commandBuffer;

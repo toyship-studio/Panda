@@ -118,16 +118,21 @@ struct OcclusionVolumeData final {
 };
 
 // Environment map of the world (context/lighting.md): an equirect texture (the top of
-// the image is the zenith, u = atan2(z, x)), the system input environmentMap. An empty map — the
-// built-in sky gradient is in the slot (StaticResources::defaultSkyTexture), no PBR reflections.
+// the image is the zenith, u = atan2(z, x)), the system input environmentMap — the map the sky
+// of the world names, or the sky of the air drawn for a sky that names none (AtmosphereSky).
+// An empty map — the world has no sky: a placeholder is in the slot, nothing is reflected.
 struct EnvironmentData final {
     AssetRef<TextureAsset> map;
     float intensity = 1.f; // exposure of the map: sky and reflections together
     // The light of the sky baked for the lit shaders (EnvironmentLighting): the atlas of the
-    // irradiance and the prefiltered radiance, the system input environmentLighting — of the map,
-    // or of the built-in gradient when the world has no map. Empty — no image based light, only
-    // the flat ambient (the feature is off, or nothing is baked yet).
+    // irradiance and the prefiltered radiance, the system input environmentLighting. Empty — no
+    // image based light, only the flat ambient (the feature is off, or nothing is baked yet).
     AssetRef<TextureAsset> lighting;
+    // The sun the sky draws: the sky of the air shows the sun of the world as a disc, a map shows
+    // its own. sunCosine — the cosine of half the disc; above 1 — no disc.
+    glm::vec3 sunDirection = glm::vec3(0.f, 1.f, 0.f); // toward the sun
+    float sunCosine = 2.f;
+    glm::vec3 sunRadiance = glm::vec3(0.f); // of the middle of the disc, before the exposure of the sky
 };
 
 // Screen-space ambient occlusion (SsaoRenderer): computed from the depth of the frame that was

@@ -17,10 +17,13 @@ the `Assets` folder.
 - `id` — a random uint32, the stable identity of the asset: worlds (`importedMesh`, script
   fields) and materials (`value` of texture fields) refer to it.
 - `type`: 1 TEXTURE, 2 CUBE_MAP, 3 SHADER, 4 MATERIAL, 5 RUNTIME_MESH, 6 IMPORTED_MESH, 7 WORLD,
-  8 POSTPROCESSING, 9 TERRAIN_2D, 10 TERRAIN_3D (9 and 10 belong to the Terrain module), 11 FONT.
+  8 POSTPROCESSING, 9 TERRAIN (the Terrain module), 11 FONT, 12 PREFAB; a kind a module adds
+  has an id of its own (an audio clip).
 - `meta` — depends on the type. Texture: `srgb` (role: color true / data false), filters
-  (`minFiltering`, `magFiltering`), `numMips`. Material: `shader`. Mesh: slot materials. A world
-  has no `meta`. Paths are not stored: an asset is located by where its file lies.
+  (`minFiltering`, `magFiltering`), `numMips`. Mesh: what the import read from the file — its
+  materials, each with the material asset of its slot (`materialAssetId`) — and `sourceHash`, the
+  mark of the content of the file that import was made from. A world has no `meta`. Paths are
+  not stored: an asset is located by where its file lies.
 
 **The editor maintains the registry** (it scans the `Assets` folder: new files are registered and
 ids are assigned). The right workflow for an agent: put the file into `Assets/` → the editor
@@ -39,7 +42,13 @@ that shows banding. `.hdr` — textures with linear data (environment maps), nev
 glTF material a file `<material-name>.mat` on the PBR shader is created next to the mesh
 (materials are shared by name within a folder — LOD variants of one object share one `.mat`). A
 material made before keeps its shader and its values at a reimport, except what the file says
-for the engine itself ("glTF import: the `panda` object" below).
+for the engine itself ("glTF import: the `panda` object" below). A model is imported again
+when its file says something new: the editor compares the content of the file with the mark in
+the sidecar wherever it meets the file — when the project opens, when the file changes on disk,
+on `reload` — so a model exported again while the editor was closed arrives like one exported
+under its eyes. A file that only got another date is left alone, and an import writes only the
+files it changes: a material that is the same already is not touched, and one you moved to a
+shader of your project keeps its fields.
 Added to a world, a glTF is an entity named after the file with an entity per node of its scene
 under it (world-format.md). `.world`, `.mat`, `.hlsl`,
 `.postfx`, `.terrain` are registered as is. `.ttf`, `.otf`, `.ttc` — fonts: registered as is (no
@@ -104,4 +113,5 @@ time is not the one the editor last read or wrote: an edit, a checkout — or an
 back with the date it had. A file that has changed AND has unsaved edits in the editor is left
 as the editor holds it: saving it asks which version stays. An agent makes the editor take the
 files with the `reload` tool, whether the editor is in front or not.
-A targeted Reimport from the context menu of the Content Browser works too.
+Reimport in the context menu of the Content Browser reads an asset again; of a model it makes
+the import again whatever its file says — the fields the file sets go back to its values.

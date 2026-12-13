@@ -20,9 +20,11 @@ struct FogSettings final : public Rain::Codable {
     float baseHeight = 0.f;    // the height the density is given at (m, the world Y)
     float startDistance = 0.f; // the air closer than this to the camera is clear (m)
     float maxOpacity = 1.f;    // the most the fog hides: below 1 the far things stay visible through it
-    // The color of the fog is the light of the world scattered by it: the sky of the world near
-    // the horizon in the direction of the view, plus the sun where the view goes towards it.
-    // tint multiplies the sky part; sunScatter scales the glow around the sun (0 — none).
+    // The color of the fog is the light of the world scattered by it: the sky of the world just
+    // over the horizon in the direction of the view, plus the sun where the view goes towards
+    // it — each as much as it comes to the air of the ray (the Occlusion Volume: the fog under a
+    // canopy is dark). tint multiplies the sky part; sunScatter scales the glow around the sun
+    // (0 — none).
     Color tint = Color(1.f, 1.f, 1.f, 1.f);
     float sunScatter = 0.25f;
     bool affectSky = true; // the sky is behind all the air of its direction: the horizon dissolves, the zenith stays

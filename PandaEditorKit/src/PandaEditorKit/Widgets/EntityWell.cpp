@@ -24,6 +24,7 @@ using namespace PandaUI;
 namespace {
 
     constexpr float WELL_HEIGHT = 28.f; // = the height of text fields
+    constexpr float MIN_WIDTH = 168.f;  // as the field of an asset: a narrower row puts it under its label
     constexpr float ICON_SIZE = 16.f;
 
     // The entities of a world in the order of the Hierarchy, depth first: a picker row per
@@ -103,6 +104,7 @@ EntityWell::EntityWell(Panda::World &world, Panda::UUID initial, std::function<v
     , m_onChange(std::move(onChange)) {
     setBackgroundColor(Color(0x00000000));
     layout().setFlexGrow(1.f);
+    layout().setMinWidth(Length::points(MIN_WIDTH));
     layout().setFlexDirection(FlexDirection::Row);
     layout().setAlignItems(Align::Center);
     layout().setGap(3.f);

@@ -37,6 +37,8 @@ struct PSInput {
     float fragGust : TEXCOORD7;
     nointerpolation uint fragCard : TEXCOORD8;
     nointerpolation float fragYear : TEXCOORD9;
+    float3 crownPoint : TEXCOORD3;
+    nointerpolation float2 crownRadii : TEXCOORD5;
 };
 
 // Tangent basis of the card from derivatives (cotangent frame, Schüler) — as in veg_crown.frag.
@@ -57,13 +59,11 @@ float4 main(PSInput input) : SV_Target0 {
     const float4 tile = baseColorTexture.Sample(baseColorTextureSampler, input.fragTexCoord);
     float2 tileTexSize;
     baseColorTexture.GetDimensions(tileTexSize.x, tileTexSize.y);
-    const float2 dx = uvDx * tileTexSize;
-    const float2 dy = uvDy * tileTexSize;
-    const float mip = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1.0));
+    const float mip = textureMip(uvDx, uvDy, tileTexSize);
     const float seasonCoverage = leafSeason(
         leafMapTexture, baseColorTexture, input.fragTexCoord, uvDx, uvDy, input.fragCard, input.fragYear
     ).coverage;
-    if (tile.a * (1.0 + mip * 0.25) * seasonCoverage < alphaCutoff) {
+    if (maskAlpha(tile.a, mip) * seasonCoverage < alphaCutoff) {
         discard;
     }
 

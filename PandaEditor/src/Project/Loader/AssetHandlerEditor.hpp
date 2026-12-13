@@ -14,8 +14,13 @@
 #include <Panda/Prefabs/Prefabs.hpp>
 #include <Panda/Renderer/MaterialData.hpp>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <map>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 namespace Panda {
 
@@ -34,7 +39,12 @@ public:
     static AssetHandlerEditor *current();
     void registerAsset(const path_t &path);
     bool canImport(const path_t &path);
+    // The asset in memory is read from its file again (the unsaved edits of its document are
+    // gone). A model whose file says something new is imported first.
     void reload(AssetId id);
+    // The Reimport command: the import of a model is made again whatever its file says (the
+    // fields the file sets for the engine go back to its values), then the asset is read again.
+    void reimport(AssetId id);
     // A prefab changed — its file was written by the editor or changed on disk, an Apply put a
     // difference into it — or is gone: it is read again, and so is every prefab that holds it,
     // and their instances in the open worlds (setInstanceWorlds) follow, each keeping what it
@@ -85,6 +95,15 @@ public:
     // rescanProject reads it.
     enum class DiskChange { None, Content, Tree };
     DiskChange classifyDiskChange(const path_t &path);
+    // The import of a model follows the content of its file (AssetImportPipeline::
+    // importModelIfChanged). The models that are not loaded are followed here: one whose file
+    // has another time than when it was last compared is compared by its content, and imported
+    // again when it says something new. A scan ends with it (a model written while the editor
+    // was closed), and so does every synchronization with the disk that does not scan (a model
+    // nobody uses, written under the eyes of the editor). A loaded model is a document: the
+    // walk over the documents takes the change of its file, and reload imports. true — a model
+    // was imported (its materials and pictures may be new assets).
+    bool importChangedModels();
     // The loaded assets of the project (the static resources of the engine have no file of the
     // project). Their file documents are made by FileDocuments; an asset nobody loaded is read
     // fresh on its next use and has nothing in memory to save or reload.
@@ -154,7 +173,7 @@ private:
     void registerPath(AssetId id, const path_t &relativePath); // both maps: id→path and path→id
     // Shader pair: frag is derived from vert by the *vert.hlsl -> *frag.hlsl convention.
     bool ensureShaderSourceFilesExist(AssetId id, const path_t &vertexRelPath, bool logErrors = true);
-    // --- .pmeta sidecars (context/asset-files.md) ---
+    // --- .pmeta sidecars (PandaSDK/docs/assets.md) ---
     void scanProject(); // builds the registry by walking the Assets folder: sidecars + newcomers + orphans
     // Adopts an asset by its sidecar: the meta paths are normalized to the actual location of the file
     // (the pair may have moved), an id conflict (a copy of the pair) gets a fresh id.
@@ -163,6 +182,9 @@ private:
     AssetId freshAssetId() const; // a random id that is free in the registry (0 is excluded)
     void markMissingFiles(AssetId id);
     void removeMissingFiles(AssetId id);
+    // Compares the file of a model with the mark of its import, and imports the model when the
+    // file says something new (true); remembers the time of the file it compared.
+    bool followModelFile(AssetId id);
 
     Asset *loadInternal(AssetId id, bool forcedReload = false) override;
 
@@ -176,6 +198,9 @@ private:
     std::unordered_map<AssetId, AssetEditorMeta> m_editorMeta;
     // The sidecars the editor wrote, by their real paths, with the time each got.
     std::unordered_map<path_t, std::filesystem::file_time_type> m_ownSidecars;
+    // The file of a model as it was when its content was last compared with the mark of the
+    // import (followModelFile).
+    std::unordered_map<AssetId, DiskStamp> m_modelFiles;
     // The assets open in tabs, held: see setAssetOpenedInTab.
     std::unordered_map<AssetId, AssetRef<Asset>> m_tabReferences;
     std::unordered_map<AssetId, AssetFileReference> m_assetSources; // id → source (the path is relative)

@@ -314,15 +314,27 @@ namespace {
         addMainRow(section, form, "sky", "The sky of the world; another one is a spare (a script makes it the main one: a sky of the night)");
         addAssetRow(section, "Material", "material", static_cast<uint32_t>(data->material.getId()),
                     [data, emit](uint32_t id) { data->material = assetRefOf(id); emit(); }, "material")
-            ->setHelp("Empty — the default sky: the environment map, or the built-in gradient");
+            ->setHelp("Empty — the default sky: it shows the environment map");
         // The environment map (equirect, png/jpg/.hdr): the environmentMap system texture — the
-        // default sky and PBR reflections, and the light of the sky; empty — the built-in gradient.
+        // default sky and PBR reflections, and the light of the sky; empty — the sky of the air,
+        // drawn from the sun of the world, with the rows of its air under it.
         addAssetRow(section, "Environment Map", "texture", static_cast<uint32_t>(data->environmentMap.getId()),
-                    [data, emit](uint32_t id) { data->environmentMap = assetRefOf(id); emit(); }, "environmentMap")
-            ->setHelp("The sky and the light it gives: an equirectangular picture (LDR or .hdr). Empty — the built-in gradient");
+                    [data, changed](uint32_t id) { data->environmentMap = assetRefOf(id); changed(); }, "environmentMap")
+            ->setHelp("An equirectangular picture of the sky (LDR or .hdr). Empty — the sky of the air: it follows the sun");
+        std::vector<PropertyRow *> airRows;
+        airRows.push_back(addNumberRow(section, "Haze", 0.f, 50.f, data->atmosphere.haze,
+                                       [data, emit](float v) { data->atmosphere.haze = v; emit(); }, "atmosphere/haze").get());
+        airRows.back()->setHelp("Dust and moisture in the air: 1 — a clear day, 10 — a hazy one");
+        airRows.push_back(addColorRow(section, "Ground", data->atmosphere.ground,
+                                      [data, emit](const Panda::Color &color) { data->atmosphere.ground = color; emit(); }, "atmosphere/ground").get());
+        airRows.back()->setHelp("The land under the horizon: the light from below");
+        airRows.push_back(addNumberRow(section, "Sun Size", 0.f, 30.f, data->atmosphere.sunSize,
+                                       [data, emit](float v) { data->atmosphere.sunSize = v; emit(); }, "atmosphere/sunSize").get());
+        airRows.back()->setHelp("The disc of the sun, degrees: 0.53 — the real one, 0 — none");
+        for (PropertyRow *row : airRows) { row->setIndent(FORM_INDENT); }
         addNumberRow(section, "Environment Intensity", 0.f, 64.f, data->environmentIntensity,
                      [data, emit](float v) { data->environmentIntensity = v; emit(); }, "environmentIntensity")
-            ->setHelp("The exposure of the environment map: the sky and its light together");
+            ->setHelp("The exposure of the sky: the sky and its light together");
         addColorRow(section, "Ambient Color", data->ambientColor,
                     [data, emit](const Panda::Color &color) { data->ambientColor = color; emit(); }, "ambientColor");
         addNumberRow(section, "Ambient Intensity", 0.f, 10.f, data->ambientIntensity,
@@ -361,8 +373,9 @@ namespace {
                                        [data, emit](bool on) { data->fog.affectSky = on; emit(); }, "fog/affectSky").get());
         fogRows.back()->setHelp("The sky is behind all the air of its direction: the horizon dissolves in the fog, the zenith stays");
         for (PropertyRow *row : fogRows) { row->setIndent(FORM_INDENT); }
-        *refresh = [data, fogRows] {
+        *refresh = [data, fogRows, airRows] {
             for (PropertyRow *row : fogRows) { row->setVisible(data->fog.enabled); }
+            for (PropertyRow *row : airRows) { row->setVisible(data->environmentMap.getId() == 0); }
         };
         (*refresh)();
     }

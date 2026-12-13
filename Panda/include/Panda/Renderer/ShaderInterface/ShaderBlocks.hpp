@@ -170,10 +170,16 @@ struct EnvironmentUbo final {
     // offset, zw — size. 0..4 — the radiance prefiltered for roughness 0.2, 0.4 … 1; 5 — the
     // irradiance over π. All zero without a map.
     glm::vec4 environmentTiles[6];
+    // The sun the sky draws — the sky of the air shows the sun of the world, a map shows its
+    // own: xyz — the direction toward it, w — the cosine of half its disc (above 1 — no disc).
+    glm::vec4 environmentSunDirection;
+    glm::vec4 environmentSunRadiance; // rgb — the radiance of the middle of the disc, before the exposure
 
     RAIN_FIELDS_BEGIN(EnvironmentUbo)
     RAIN_FIELD(environmentParams)
     RAIN_FIELD(environmentTiles)
+    RAIN_FIELD(environmentSunDirection)
+    RAIN_FIELD(environmentSunRadiance)
     RAIN_FIELDS_END
 
     static EnvironmentUbo from(const EnvironmentData &environment);
@@ -209,16 +215,37 @@ struct SsaoUbo final {
 
 // Per-draw and per-pass blocks, bound by the renderer or the pipeline directly:
 
-// The matrices of a draw (in the shadow depth pass projViewMtx is the cascade's).
+// The matrices of a draw (in the shadow depth pass projViewMtx is the cascade's) and the box of
+// the mesh it draws.
 struct DrawUbo final {
     static constexpr const char *NAME = "PANDA_DRAW";
 
     glm::mat4 projViewMtx;
     glm::mat4 modelMtx;
+    // The box of the drawn mesh in the space of the mesh (before modelMtx; an instance stands in
+    // it by its own matrix): the middle and the half of the size. meshBoxHalf.w — 1 when the mesh
+    // has a box; a mesh without one, and a draw that is no mesh, leave both zero. A shader reads
+    // the shape of what it draws from it: the crown of a tree as a volume (panda/foliage.hlsli).
+    glm::vec4 meshBoxCenter{0.f};
+    glm::vec4 meshBoxHalf{0.f};
+
+    // The block of a draw of a mesh with this box; bounded — the mesh has one.
+    static DrawUbo of(
+        const glm::mat4 &projView, const glm::mat4 &model, const glm::vec3 &boxMin, const glm::vec3 &boxMax, bool bounded
+    ) {
+        DrawUbo block{projView, model};
+        if (bounded) {
+            block.meshBoxCenter = glm::vec4((boxMin + boxMax) * 0.5f, 0.f);
+            block.meshBoxHalf = glm::vec4((boxMax - boxMin) * 0.5f, 1.f);
+        }
+        return block;
+    }
 
     RAIN_FIELDS_BEGIN(DrawUbo)
     RAIN_FIELD(projViewMtx)
     RAIN_FIELD(modelMtx)
+    RAIN_FIELD(meshBoxCenter)
+    RAIN_FIELD(meshBoxHalf)
     RAIN_FIELDS_END
 };
 

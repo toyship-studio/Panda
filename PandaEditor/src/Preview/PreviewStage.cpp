@@ -36,25 +36,20 @@ namespace {
         return PrimitiveMeshes::buildSphere();
     }
 
-    // The primitive in the vertices a module rule asks for: its vertex color (a rule reads it as
-    // data) and, when it has one, its own vertex format.
+    // The primitive in the vertices a module rule asks for: its own vertex format, when it has
+    // one.
     AssetRef<RuntimeMeshAsset> ruleMesh(const Editor::MaterialPreview &rule, PrimitiveMeshKind kind) {
         MeshData data = primitiveData(kind);
-        const size_t count = data.vertexBufferSize / sizeof(Vertex);
-        const Vertex *source = static_cast<const Vertex *>(data.vertexBuffer.data);
-        std::vector<Vertex> vertices(source, source + count);
-        data.vertexBuffer.release();
-        const Color &tint = rule.vertexColor;
-        for (Vertex &vertex : vertices) { vertex.color = glm::vec4(tint.r, tint.g, tint.b, tint.a); }
         if (rule.packVertices != nullptr && rule.vertexLayout != nullptr) {
+            const size_t count = data.vertexBufferSize / sizeof(Vertex);
+            const Vertex *source = static_cast<const Vertex *>(data.vertexBuffer.data);
+            const std::vector<Vertex> vertices(source, source + count);
+            data.vertexBuffer.release();
             uint32_t size = 0;
             data.vertexBuffer = rule.packVertices(vertices, size);
             data.vertexBufferSize = size;
             data.vertexStride = static_cast<uint32_t>(size / count); // the position leads: the bounds are read from it
             data.layoutHandle = rule.vertexLayout();
-        } else {
-            data.vertexBufferSize = static_cast<uint32_t>(sizeof(Vertex) * vertices.size());
-            data.vertexBuffer = Foundation::Memory::copying(vertices.data(), data.vertexBufferSize);
         }
         AssetRef<RuntimeMeshAsset> mesh = GameContext::getAssetHandler()->createRuntimeAsset<RuntimeMeshAsset>();
         mesh->update(data);
@@ -67,15 +62,18 @@ PreviewStage::PreviewStage() {
     setUpStudio();
 }
 
-// The studio: the built-in sky lights the subject and is reflected by it (it is not drawn: the
-// picture is composed over the form), a little flat fill, a key light from the upper right of the
-// first view. The light stands still while the camera orbits — the far side of the subject is its
+// The studio: a plain daylight sky lights the subject and is reflected by it (it is not drawn:
+// the picture is composed over the form), a little flat fill, a key light from the upper right of
+// the first view. The sky is a map — the gradient of the engine — not the sky of the air: the
+// key light is a lamp of a studio, not a sun low over a horizon, and the subject keeps its own
+// colors. The light stands still while the camera orbits — the far side of the subject is its
 // shaded side. No shadows, no fog, no camera of its own (so no ambient occlusion), nothing that
 // occludes: a picture of an asset, not of a place.
 void PreviewStage::setUpStudio() {
     Entity sky = m_world.instantiateEntity();
     sky.setName("Studio Sky");
     SkyComponent &light = sky.addComponent<SkyComponent>();
+    light.environmentMap = AssetRef<Asset>(StaticResources::studioSkyTexture.getId());
     light.ambientIntensity = 0.1f;
 
     Entity key = m_world.instantiateEntity();

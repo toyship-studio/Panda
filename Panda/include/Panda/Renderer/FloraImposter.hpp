@@ -2,6 +2,7 @@
 
 #include "Panda/Assets/MaterialAsset.hpp"
 #include "Panda/Assets/TextureAsset.hpp"
+#include "Panda/Renderer/FloraCrown.hpp"
 #include "Panda/Renderer/InstancedModel.hpp"
 
 #include <Miren/Miren.hpp>
@@ -48,7 +49,15 @@ public:
         float crownMetallic = 0.f;
         float crownRoughness = 1.f;
         float crownTranslucency = 0.f; // leaf translucency (surfaceParams.z of the billboard)
+        // The crown of the model as a volume (crownCenter / crownShape of the billboard): the
+        // billboard fades the sun through the same ball the mesh crown does.
+        FloraCrown crown;
         bool ready = false; // false — the first bake is still under way (do not draw billboards)
+
+        // Makes the billboard material the billboard of this species: its atlases and their
+        // frame, the surface and the crown it is lit by. Where the camera is and where the
+        // billboards fade (cameraLocal, fadeParams) is for the one who draws them to say.
+        void applyTo(MaterialAsset &billboard) const;
     };
 
     FloraImposter() = default;
@@ -89,6 +98,7 @@ private:
         float crownMetallic = 0.f;   // crown surface of the species (see View)
         float crownRoughness = 1.f;
         float crownTranslucency = 0.f;
+        FloraCrown crown;
         // The seasons of the crown: the fields of its material named season* (seasonal,
         // seasonLeafOutStart ...). Not seasonal — an evergreen: one look the whole year.
         struct Season {

@@ -496,13 +496,9 @@ void EditorLayer::updateGizmo() {
 /* ------------------------------ The events of the window ------------------------------ */
 
 void EditorLayer::onEvent(Fern::Event *event) {
-    // Nobody is at the screen (--unattended): the mouse and the keyboard of the machine are not
-    // the input of the editor or of the game. What a UI test sends goes straight into the UI
-    // (EditorMcp), not through the window.
-    if (m_launch.unattended && (isInputEvent(event) || event->type == Fern::EventType::FilesDropped)) {
-        event->isHandled = true;
-        return;
-    }
+    // An editor nobody is at (--unattended) gets no input events here: the platform leaves the
+    // mouse and the keyboard of the machine out (Fern::setUnattended), and what a UI test sends
+    // goes straight into the UI (EditorMcp), not through the window.
     followDiskWatchEvent(*event);
     const bool modal = m_editorUI.context().modals().isPresenting();
     if (m_menuBar.handleEvent(event, modal)) { return; }

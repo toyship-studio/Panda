@@ -29,7 +29,9 @@ namespace {
     // A number row of the dialog form: the value is written into state by reference (state lives
     // in the form's shared_ptr and outlives the button callback).
     template<typename T>
-    void addNumberRow(Panel &form, const char *title, float min, float max, T &target, int decimals = -1) {
+    std::shared_ptr<PropertyRow> addNumberRow(
+        Panel &form, const char *title, float min, float max, T &target, int decimals = -1
+    ) {
         auto field = std::make_shared<NumberField>();
         field->setFont(Typo::Value);
         field->setRange(min, max);
@@ -37,7 +39,9 @@ namespace {
         field->setValue(static_cast<float>(target));
         T *value = &target;
         field->setOnValueChanged([value](NumberField &f) { *value = static_cast<T>(f.getValue()); });
-        form.addSubview(std::make_shared<PropertyRow>(title, field));
+        auto row = std::make_shared<PropertyRow>(title, field);
+        form.addSubview(row);
+        return row;
     }
 
     // ---------------------------------------------------------------- layer templates
@@ -192,7 +196,7 @@ void showAddGrassLayerDialog(Context *context, std::function<void(Panda::GrassLa
     showAddLayerDialog<Panda::GrassLayer>(
         context, "Add Grass Layer",
         {
-            {Ic::FloraTuft, "Grass Tuft", "Built-in blades. Wind, terrain grass palette.", tuft},
+            {Ic::FloraTuft, "Grass Tuft", "Built-in blades of the colors of the layer. Sway in the wind.", tuft},
             {Ic::FloraGrassMesh, "Grass Mesh", "Authored tufts and flowers, sown densely.", grassMesh},
             {Ic::FloraBush, "Bush", "Mesh sown sparsely in patches. Casts shadows.", bush},
         },
@@ -221,7 +225,7 @@ void showAddTreeLayerDialog(Context *context, std::function<void(Panda::TreeLaye
     );
 }
 
-void showResizeTerrain2DDialog(
+void showResizeTerrainDialog(
     Context *context, uint32_t cellsX, uint32_t cellsZ, float cellSize,
     std::function<void(uint32_t, uint32_t)> onApply
 ) {
@@ -248,35 +252,6 @@ void showResizeTerrain2DDialog(
     dialog->addAction("Cancel", DialogActionRole::Cancel);
     dialog->addAction("Resize", DialogActionRole::Primary, [state, onApply = std::move(onApply)] {
         if (onApply) { onApply(state->x, state->z); }
-    });
-    context->modals().present(dialog);
-}
-
-void showResizeTerrain3DDialog(
-    Context *context, uint32_t cellsX, uint32_t cellsY, uint32_t cellsZ,
-    std::function<void(uint32_t, uint32_t, uint32_t)> onApply
-) {
-    if (!context) { return; }
-    struct State {
-        uint32_t x;
-        uint32_t y;
-        uint32_t z;
-    };
-    auto state = std::make_shared<State>(State{cellsX, cellsY, cellsZ});
-
-    auto dialog = std::make_shared<Dialog>("Resize Terrain");
-    dialog->setMessage(
-        "Size of the voxel grid. Existing voxels are kept where the grids overlap. "
-        "Undo history of the terrain is cleared."
-    );
-    auto form = makeForm();
-    addNumberRow(*form, "Size X", 16.f, 1024.f, state->x, 0);
-    addNumberRow(*form, "Size Y", 16.f, 1024.f, state->y, 0);
-    addNumberRow(*form, "Size Z", 16.f, 1024.f, state->z, 0);
-    dialog->setBody(form);
-    dialog->addAction("Cancel", DialogActionRole::Cancel);
-    dialog->addAction("Resize", DialogActionRole::Primary, [state, onApply = std::move(onApply)] {
-        if (onApply) { onApply(state->x, state->y, state->z); }
     });
     context->modals().present(dialog);
 }
@@ -365,7 +340,8 @@ void showScatterTreesDialog(
     addNumberRow(*form, "Min Height", -1000.f, 1000.f, state->rules.minHeight);
     addNumberRow(*form, "Max Height", -1000.f, 1000.f, state->rules.maxHeight);
     addNumberRow(*form, "Max Slope", 0.f, 90.f, state->rules.maxSlopeDeg);
-    addNumberRow(*form, "Noise Coverage", 0.f, 1.f, state->rules.noiseCoverage);
+    addNumberRow(*form, "Noise Coverage", 0.f, 1.f, state->rules.noiseCoverage)
+        ->setHelp("The share of the ground the trees take, in patches");
     addNumberRow(*form, "Seed", 1.f, 100000.f, state->rules.seed, 0);
 
     auto replace = std::make_shared<Toggle>();

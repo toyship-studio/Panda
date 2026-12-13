@@ -114,4 +114,50 @@ std::shared_ptr<PandaUI::PropertyRow> addEntityRow(
 // "—" in place of the value of the primary target (`axes` — per axis, for a vector).
 void showMixed(PandaUI::PropertyRow &row, bool mixed, glm::bvec3 axes = glm::bvec3(false));
 
+// ---- The pages of a form ----
+// A form that holds more than a panel shows at once is cut into pages one enters: its first page
+// lists the parts of what the form edits, a row of it leads into the page of a part, and that
+// page may lead further (the layers → a layer). A page holds what belongs to its part and
+// nothing else, so it stays short. Where the form is belongs to the state of its editor (an
+// AssetEditor lives across the rebuilds of its form): a row and a step of the path say where to
+// go, the editor remembers it and asks for a rebuild.
+
+// A row that leads into a page: the icon of the thing, its name, a caption under it (what the
+// page holds: "3 layers"), the chevron at the right edge. A click anywhere on the row enters.
+class FormPageRow final : public PandaUI::Control {
+public:
+    FormPageRow(
+        const std::string &icon, const std::string &title, const std::string &caption, std::function<void()> open
+    );
+    // A control of the thing itself, before the chevron (the switch of a layer that is drawn or
+    // not): it is used without entering the page.
+    void setAccessory(std::shared_ptr<PandaUI::View> accessory);
+    // The thing is switched off: its name and its icon are dim.
+    void setDimmed(bool dimmed);
+    void describeAccessibility(PandaUI::Accessibility &accessibility) const override;
+
+private:
+    void performPrimaryAction() override;
+    void controlStateChanged(PandaUI::ControlState, PandaUI::ControlState) override;
+    void themeChanged() override;
+    void applyStyle();
+
+    std::string m_title;
+    bool m_dimmed = false;
+    std::shared_ptr<PandaUI::ImageView> m_icon;
+    std::shared_ptr<PandaUI::Label> m_titleLabel;
+    std::shared_ptr<PandaUI::Panel> m_accessories; // between the name and the chevron
+    std::shared_ptr<PandaUI::ImageView> m_chevron;
+    std::function<void()> m_open;
+};
+
+// The path at the top of a page: a line of the pages above it from the first one — the arrow
+// before them goes one page up, a name goes to its page — and under it the name of the page
+// itself. The first page has no line above its name.
+struct FormPathStep {
+    std::string title;
+    std::function<void()> open; // empty for the last step: the page itself
+};
+std::shared_ptr<PandaUI::View> makeFormPath(std::vector<FormPathStep> steps);
+
 } // namespace Editor

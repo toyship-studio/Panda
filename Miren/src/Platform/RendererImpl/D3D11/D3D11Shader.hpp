@@ -38,8 +38,9 @@ public:
     bool isValid() const;
 
     void bind(ID3D11DeviceContext *deviceContext);
-    void setUbo(ID3D11Device *device, ID3D11DeviceContext *deviceContext, const char *name, const void *data, size_t size);
-    void setTexture(
+    // false (both) — the program does not declare the input.
+    bool setUbo(ID3D11Device *device, ID3D11DeviceContext *deviceContext, const char *name, const void *data, size_t size);
+    bool setTexture(
         ID3D11DeviceContext *deviceContext,
         const char *name,
         ID3D11ShaderResourceView *view,

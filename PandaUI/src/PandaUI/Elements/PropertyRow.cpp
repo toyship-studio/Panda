@@ -39,6 +39,7 @@ void PropertyRow::setAppearance(const PropertyRowAppearance &appearance) {
 
 void PropertyRow::applyAppearance() {
     layout().setGap(m_appearance.gap);
+    layout().setRowGap(m_appearance.wrapGap);
     layout().setMinHeight(Length::points(m_appearance.minHeight));
     m_label->setFont(m_appearance.labelFont);
     // Over a description the title is the name of a thing, not the label of a field. A value of
@@ -77,10 +78,21 @@ void PropertyRow::applyPlacement() {
         label.setFlexGrow(0.f);
         label.setFlexShrink(0.f); // the label keeps the column width
     }
-    if (!m_editor) { return; }
     const bool fill = m_placement == PropertyRowPlacement::Fill;
+    // A filling editor that does not fit beside the label goes under it (the class comment). A
+    // single line stays in the middle of a row taller than it.
+    layout().setFlexWrap(fill ? Wrap::Wrap : Wrap::NoWrap);
+    layout().setAlignContent(Align::Center);
+    if (!m_editor) { return; }
     m_editor->layout().setFlexGrow(fill ? 1.f : 0.f);
     m_editor->layout().setFlexShrink(fill ? 1.f : 0.f);
+    // From nothing, so that only its minimum width decides whether the editor fits the line: it
+    // takes what the label leaves either way.
+    if (fill) {
+        m_editor->layout().setFlexBasis(0.f);
+    } else {
+        m_editor->layout().setFlexBasisAuto();
+    }
     setNeedsLayout();
 }
 

@@ -7,6 +7,8 @@
 cbuffer PANDA_ENVIRONMENT {
     float4 environmentParams;
     float4 environmentTiles[6];
+    float4 environmentSunDirection;
+    float4 environmentSunRadiance;
 };
 Texture2D environmentMap;
 SamplerState environmentMapSampler;

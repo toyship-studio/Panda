@@ -8,16 +8,37 @@
 #include <string>
 #include <vector>
 
-// Terrain DTOs: the components in .world (the keys terrain2dComponent / terrain3dComponent) and
-// the vegetation inside .terrain (the TerrainFloraDto JSON blob).
+// Terrain DTOs: the component in .world (the key terrainComponent) and the vegetation inside
+// .terrain (the TerrainFloraDto JSON blob).
 namespace Panda {
 
-// Grass layer (GrassLayer; the defaults mirror FloraSettings.hpp).
+// The far look of a grass layer (GrassGrain; the defaults mirror FloraSettings.hpp).
+struct GrassGrainDto : public Rain::Codable {
+    Color root = Color(0.07f, 0.2f, 0.05f, 1.f);
+    Color tip = Color(0.42f, 0.62f, 0.22f, 1.f);
+    Color extra = Color(0.55f, 0.47f, 0.25f, 1.f);
+    float extraShare = 0.18f;
+    float coverage = 0.8f;
+    float brightness = 1.f;
+
+    RAIN_FIELDS_BEGIN(GrassGrainDto)
+    RAIN_FIELD(root)
+    RAIN_FIELD(tip)
+    RAIN_FIELD(extra)
+    RAIN_FIELD(extraShare)
+    RAIN_FIELD(coverage)
+    RAIN_FIELD(brightness)
+    RAIN_FIELDS_END
+};
+
+// Grass layer (GrassLayer; the defaults mirror FloraSettings.hpp). The points of a layer placed
+// by points are stored in .terrain in binary form, not here.
 struct GrassLayerDto : public Rain::Codable {
+    uint32_t id = 0;
     std::string name = "Grass";
     bool enabled = true;
     uint32_t kind = 0;      // GrassKind (0 Tuft, 1 Mesh)
-    uint32_t placement = 0; // GrassPlacement (0 Procedural, 1 Painted, 2 Combined)
+    uint32_t placement = 0; // GrassPlacement (0 Procedural, 1 Painted, 2 Combined, 3 Points)
     uint32_t maskChannel = 0;
     float density = 1.f;
     float spacing = 0.3f;
@@ -33,8 +54,10 @@ struct GrassLayerDto : public Rain::Codable {
     UUID mesh = 0;
     UUID meshMaterial = 0; // override; empty = the mesh asset's own slot layout
     bool castShadows = false;
+    GrassGrainDto grain;
 
     RAIN_FIELDS_BEGIN(GrassLayerDto)
+    RAIN_FIELD(id)
     RAIN_FIELD(name)
     RAIN_FIELD(enabled)
     RAIN_FIELD(kind)
@@ -54,6 +77,7 @@ struct GrassLayerDto : public Rain::Codable {
     RAIN_FIELD(mesh)
     RAIN_FIELD(meshMaterial)
     RAIN_FIELD(castShadows)
+    RAIN_FIELD(grain)
     RAIN_FIELDS_END
 };
 
@@ -84,59 +108,23 @@ struct TreeLayerDto : public Rain::Codable {
     RAIN_FIELDS_END
 };
 
-// The terrain's grass palette (GrassGrain): the input of the far-view grain mosaic and the color
-// of the Tuft blades.
-struct GrassGrainDto : public Rain::Codable {
-    Color root = Color(0.07f, 0.2f, 0.05f, 1.f);
-    Color tip = Color(0.42f, 0.62f, 0.22f, 1.f);
-    Color extra = Color(0.55f, 0.47f, 0.25f, 1.f);
-    float extraShare = 0.18f;
-    float coverage = 0.8f;
-    Color soil = Color(0.36f, 0.5f, 0.26f, 1.f);
-    float brightness = 1.f;
-
-    RAIN_FIELDS_BEGIN(GrassGrainDto)
-    RAIN_FIELD(root)
-    RAIN_FIELD(tip)
-    RAIN_FIELD(extra)
-    RAIN_FIELD(extraShare)
-    RAIN_FIELD(coverage)
-    RAIN_FIELD(soil)
-    RAIN_FIELD(brightness)
-    RAIN_FIELDS_END
-};
-
 // Terrain vegetation — a JSON blob inside .terrain.
 struct TerrainFloraDto : public Rain::Codable {
-    GrassGrainDto grain;
     std::vector<GrassLayerDto> grass;
     std::vector<TreeLayerDto> trees;
 
     RAIN_FIELDS_BEGIN(TerrainFloraDto)
-    RAIN_FIELD(grain)
     RAIN_FIELD(grass)
     RAIN_FIELD(trees)
     RAIN_FIELDS_END
 };
 
-struct Terrain2DComponentDto : public Rain::Codable {
+struct TerrainComponentDto : public Rain::Codable {
     UUID terrain;
     UUID material;
     bool physicsEnabled = true;
 
-    RAIN_FIELDS_BEGIN(Terrain2DComponentDto)
-    RAIN_FIELD(terrain)
-    RAIN_FIELD(material)
-    RAIN_FIELD(physicsEnabled)
-    RAIN_FIELDS_END
-};
-
-struct Terrain3DComponentDto : public Rain::Codable {
-    UUID terrain;
-    UUID material;
-    bool physicsEnabled = true;
-
-    RAIN_FIELDS_BEGIN(Terrain3DComponentDto)
+    RAIN_FIELDS_BEGIN(TerrainComponentDto)
     RAIN_FIELD(terrain)
     RAIN_FIELD(material)
     RAIN_FIELD(physicsEnabled)

@@ -19,6 +19,7 @@
 #include "panda/wind.hlsli"
 #endif
 #include "panda/season.hlsli"
+#include "panda/foliage.hlsli"
 
 struct VSInput {
     float3 position : POSITION;
@@ -44,31 +45,13 @@ struct VSOutput {
     nointerpolation uint fragCard : TEXCOORD8;
     // The year of this tree: the year of the world shifted by the lot of its place.
     nointerpolation float fragYear : TEXCOORD9;
+    // The crown as a volume (panda/foliage.hlsli): the place of the vertex in the space of the
+    // crown and the radii of the crown (m; zero — the mesh has no box, no volume).
+    float3 crownPoint : TEXCOORD3;
+    nointerpolation float2 crownRadii : TEXCOORD5;
 };
 
 #if PANDA_FEATURE_WIND
-// 1D value noise with a period — the same as in the frag (see veg_crown.frag).
-float windNoise(float t, float period) {
-    const float f = frac(t);
-    const float cell = fmod(floor(t), period);
-    const float a = frac(sin(cell * 12.9898) * 43758.5453);
-    const float b = frac(sin(fmod(cell + 1.0, period) * 12.9898) * 43758.5453);
-    return lerp(a, b, f * f * (3.0 - 2.0 * f));
-}
-
-// Layers 1+2 of the scene wind strength — AS IN THE FRAG: the gust that tilts the cards
-// and the gust that ignites the flashes are one and the same energy.
-float windGustEnergy(float2 worldXZ) {
-    const float envelope = lerp(0.5, smoothstep(0.15, 0.85,
-        windNoise(sceneWind.w / 13.0, 231.0) * 0.65 +
-        windNoise(sceneWind.w / 33.0 + 7.7, 91.0) * 0.35), windGustiness);
-    const float along = dot(worldXZ, sceneWind.xy) - sceneWind.z;
-    const float wave = windNoise(along / 11.0, 273.0) * 0.6 +
-                       windNoise(along / 21.0 + 61.8, 143.0) * 0.4;
-    const float local = (smoothstep(0.2, 0.9, wave) - 0.5) * (0.4 + 0.6 * windGustiness);
-    return saturate(envelope + local);
-}
-
 // Card displacement by wind (world coordinates). The normal is not touched: the card
 // is displaced as a rigid body, the leaf tilt is done by the frag.
 float3 crownWindOffset(float gust, float windWeight, uint id) {
@@ -87,11 +70,18 @@ float3 crownWindOffset(float gust, float windWeight, uint id) {
 VSOutput main(VSInput input) {
     VSOutput output;
     float4 worldPos = mul(modelMtx, float4(input.position, 1.0));
+    // The crown stands still in its volume: the place is taken before the wind moves the card.
+    const float2 radii = crownRadiiOf(
+        meshBoxHalf, mul(modelMtx, float4(1.0, 0.0, 0.0, 0.0)).xyz, mul(modelMtx, float4(0.0, 1.0, 0.0, 0.0)).xyz,
+        mul(modelMtx, float4(0.0, 0.0, 1.0, 0.0)).xyz
+    );
+    output.crownRadii = radii;
+    output.crownPoint = crownPlace(worldPos.xyz, mul(modelMtx, float4(meshBoxCenter.xyz, 1.0)).xyz, radii);
     float gust = 0.0;
 #if PANDA_FEATURE_WIND
     [branch]
     if (windStrength > 0.001) {
-        gust = windGustEnergy(worldPos.xz);
+        gust = windGustEnergy(worldPos.xz, windGustiness);
         worldPos.xyz += crownWindOffset(gust, input.color.a, input.id);
     }
 #endif

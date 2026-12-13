@@ -7,30 +7,15 @@
 
 namespace Bamboo {
 
-// Terrain access for entities with a Terrain2D or Terrain3D component. All coordinates are
-// WORLD-space (the engine converts to terrain-local internally). Query calls work the same
-// for heightmap and voxel terrains; edit calls remesh affected chunks and update physics
-// (chunk shapes + waking bodies) automatically.
+// Terrain access for entities with a terrain component. All coordinates are WORLD-space (the
+// engine converts to terrain-local internally). An edit remeshes the affected chunks and updates
+// the physics (the heightfield shape, waking the bodies above) by itself.
 namespace TerrainAPI {
 
-    enum class Kind : uint32_t {
-        Heightmap2D = 0,
-        Voxels3D = 1,
-    };
-
     struct Info {
-        Kind kind = Kind::Heightmap2D;
         uint32_t cellsX = 0;
-        uint32_t cellsY = 0; // 0 for heightmap terrain
         uint32_t cellsZ = 0;
         float cellSize = 1.f;
-    };
-
-    struct VoxelEdit {
-        int32_t x;
-        int32_t y;
-        int32_t z;
-        uint32_t material; // 0 = air, 1..4 = material layer
     };
 
     bool getInfo(EntityHandle terrainEntity, Info &outInfo);
@@ -48,21 +33,7 @@ namespace TerrainAPI {
         Vec3 &outNormal
     );
 
-    // Voxel terrain (3D): batch edit in LOCAL voxel coordinates; out-of-bounds edits are skipped.
-    bool setVoxels(EntityHandle terrainEntity, const VoxelEdit *edits, uint32_t count);
-    // Read an inclusive voxel box [min..max] into outMaterials, (y, z, x) order.
-    bool getVoxels(
-        EntityHandle terrainEntity,
-        int32_t minX,
-        int32_t minY,
-        int32_t minZ,
-        int32_t maxX,
-        int32_t maxY,
-        int32_t maxZ,
-        std::vector<uint8_t> &outMaterials
-    );
-
-    // Heightmap terrain (2D): inclusive VERTEX rectangle [min..max], (z, x) order.
+    // Heights of an inclusive VERTEX rectangle [min..max], (z, x) order.
     bool setHeights(
         EntityHandle terrainEntity,
         uint32_t minX,

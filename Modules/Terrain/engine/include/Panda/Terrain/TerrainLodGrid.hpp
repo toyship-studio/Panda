@@ -18,12 +18,12 @@ namespace Panda {
 // tile is always entirely within one zone. The first build is done by a background wave
 // (PandaAsync, the snapshot mesher owns a copy of the data), after that — synchronous incremental
 // build-ups with a per-frame budget; outside their zones the meshes are released (the camera's
-// neighborhood is resident — Miren handles and GPU memory are finite). Empty meshes (air) do
-// not create GPU buffers.
+// neighborhood is resident — Miren handles and GPU memory are finite). Empty meshes do not
+// create GPU buffers.
 //
-// The framework does not know the kind of the terrain data: the mesh building is provided by the
-// owner (Mesher), the grid is described by columns and meters per column. One instance per
-// terrain asset.
+// The framework does not read the terrain data: the mesh building is provided by the owner
+// (Mesher), the grid is described by columns and meters per column. One instance per terrain
+// asset.
 class TerrainLodGrid {
 public:
     // The number of tile LOD tiers on top of the chunk core.

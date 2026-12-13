@@ -48,12 +48,12 @@ repository.
 
 | What | Where |
 |---|---|
-| two asset kinds sharing an extension (`detect` by the file header), `load` / `placeholder` / `save` | `engine/src/Panda/Terrain/TerrainExtensions.cpp`, `TerrainSerialization.cpp`, `Terrain2DAsset.hpp`, `Terrain3DAsset.hpp` |
+| a file asset kind: `load` / `placeholder` / `save`, the references of the file for the cook | `engine/src/Panda/Terrain/TerrainExtensions.cpp`, `TerrainSerialization.cpp`, `TerrainAsset.hpp` |
 | project settings sections (`terrain`, `flora`) and their forms | `engine/include/Panda/Terrain/TerrainLodSettings.hpp`, `FloraDistances.hpp`; `editor/src/Panda/TerrainEditor/TerrainEditorExtensions.cpp` |
 | a system with `submit` in every rendering mode, occluders, and the lifecycle hooks that put static bodies into the physics world after the `physics` system | `engine/src/Panda/Terrain/TerrainSystem.cpp`, `TerrainPhysics.cpp` |
 | a resource provider with shader templates and a custom vertex layout with its depth and id programs; historical static ids | `engine/src/Panda/Terrain/TerrainResources.cpp`, `engine/resources/terrain-shaders/` |
 | a script table and its Bamboo header with edits that remesh and update the physics | `engine/include/Panda/Terrain/TerrainScriptApi.hpp`, `engine/src/Panda/Terrain/TerrainScriptHost.cpp`, `sdk/` |
-| the editor part: inspector sections, the asset kind UI and creators, a viewport tool with an editing session, an asset editor tab with lists and dialogs, document operations as commands, statistics, material previews, an icon folder | `editor/src/Panda/TerrainEditor/`, `editor/resources/terrain-icons/` |
+| the editor part: the inspector section, the asset kind UI and its creator, a viewport tool with an editing session, an asset editor tab with lists and dialogs, document operations as commands, statistics, a material preview, an icon folder | `editor/src/Panda/TerrainEditor/`, `editor/resources/terrain-icons/` |
 | the dependency on Physics in the manifest and the build | `module.json`, `CMakeLists.txt` |
 
 The design of the terrain itself is in `context/terrain.md` and `context/vegetation.md` of

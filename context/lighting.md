@@ -1,10 +1,11 @@
-# Lighting: sun shadows, ambient occlusion, Occlusion Volume, environment map
+# Lighting: sun shadows, ambient occlusion, Occlusion Volume, the sky and its light
 
 Scene lighting of the engine: cascaded sun shadows with a soft edge near the camera, the
 screen-space ambient occlusion that darkens contacts, the Occlusion Volume that shades vegetation
-mass at any distance, and the world environment map with the light it gives. Code:
+mass at any distance, and the sky of the world — a map, or the air lit by the sun — with the
+light it gives. Code:
 `Panda/Renderer/WorldLighting.hpp`, `Panda/Renderer/CascadedShadowMap`,
-`Panda/Renderer/SsaoRenderer`, `Panda/Renderer/EnvironmentLighting`,
+`Panda/Renderer/SsaoRenderer`, `Panda/Renderer/EnvironmentLighting`, `Panda/Renderer/Atmosphere`,
 `Panda/Renderer/OcclusionVolume`, `Panda/GameLogic/Systems/LightingSystem`, and the shader
 includes in `Panda/resources/default-shaders/include/panda/`. The frame these belong to — one
 forward pipeline, HDR, the tonemap — is in `context/rendering.md`.
@@ -23,6 +24,9 @@ multiplies the intensity by π (`radiance = color × intensity × π`, diffuse `
 same sun lights a PBR mesh and the terrain under it alike. Nothing is clamped before the
 tonemap: a sun a few times stronger than the sky is the usual daylight, and the camera's
 `exposure` brings the frame to the display.
+
+Under the sky of the air ("Environment map", below) the intensity of a sun is the one it has at
+the zenith of a clear day: lower, the air takes its share and the sun arrives dimmer and warmer.
 
 ## The sky share of a vertex
 
@@ -165,7 +169,7 @@ forest comes from the Occlusion Volume.
   (concentric, so it does not swim when the camera turns), the next cascade is blended in over the
   last 20% of the range, the normal offset × sinθ and the depth bias are measured IN TEXELS of the
   cascade, and the footprint is clamped to the tile. Filter (the atlas is LINEAR with compare, so
-  every tap is 2×2): lit, pbr, terrain and terrain3d take the soft shadow (next item), or with a
+  every tap is 2×2): lit, pbr and terrain take the soft shadow (next item), or with a
   softness of 0 a 3×3 tent PCF on 4 bilinear taps;
   vegetation (`veg_crown`, `veg_grass`, `grass`, `flora_billboard`) defines
   `PANDA_SHADOW_SINGLE_TAP` before the include and takes one tap (softness is not readable on
@@ -189,10 +193,11 @@ forest comes from the Occlusion Volume.
   from the geometric normal (`tileNormal = shadowMatrix × normal`; depth per uv =
   −(depth per meter / uv per meter)² · n.uv / n.depth), capped for a surface edge-on to the sun.
   The blocker search uses the same plane.
-- Sample points: grass samples the shadow at the ROOT of the tuft (`rootPos`); `veg_crown` at the
-  fragment point (self-shadowing by the crown); `flora_billboard` at a point on the tree axis
-  shifted toward the sun (sampling at the fragment point gave acne from its own shadow plane),
-  with self-shadowing as a chord through the ellipsoid (see "Impostor" in `context/vegetation.md`).
+- Sample points: grass samples the shadow at the ROOT of the tuft (`rootPos`); `veg_crown` and
+  `flora_billboard` where the way from the leaf to the sun leaves the crown of the tree — the
+  shadow map holds the neighbors and the land for a crown, its own leaves shade one another as a
+  volume ("The crown as a volume" in `context/vegetation.md`). A crown that is no volume
+  (`crownDensity` 0, a mesh without a box) samples at the fragment point.
 
 ### Pitfalls
 
@@ -325,7 +330,7 @@ of 2 × 2). The window
   reflection mapper keeps the system textures of the features out of the material fields
   (`ShaderFeatures::isFeatureTexture`).
 - `volumeOcclusion(worldPos) → float2 (V, T)` lives in the include `panda/occlusion.hlsli` (one
-  implementation; receivers are default_lit / pbr, terrain / terrain3d, grass, veg_grass,
+  implementation; receivers are default_lit / pbr, terrain, grass, veg_grass,
   veg_crown and flora_billboard through `panda/lighting.hlsli` — `sceneOcclusion`,
   `ambientOcclusion`, `occlusionSurfaceOffset`, which are open without the feature): chunk by
   position → window → slot →
@@ -338,23 +343,25 @@ of 2 × 2). The window
   csmWeight: × lerp(1, T, lerp(far, near, csmWeight)). **The sample point is moved outward from
   the surface** (like the cone start in DFAO / VXAO) by Surface Offset (`occlusionTexel.w`):
   `veg_crown` along the normal of the crown volume (the vertex normal), the billboard along the
-  normal of the implied ellipsoid (a cylinder at the trunk), lit / pbr by half of the offset along
+  normal of the crown ball (a cylinder at the trunk), lit / pbr by half of the offset along
   the surface normal, ground, grass and the billboard root without an offset (under the canopy
   they should be inside the mass). Without the offset a cell (2–4 m) is larger than the crown
   shell and its own density dimmed sunlit leaves together with the shaded ones.
-- Impostor billboard: shadows of neighbors are sampled at a point on the axis shifted toward the
-  sun; self-shadowing is a chord through the ellipsoid (see "Impostor" in `context/vegetation.md`).
+- The sun of a crown and of its billboard reads the volume a second time, where the way to the
+  sun leaves the crown: the transmittance there is of the neighbors alone, the crown's own leaves
+  are counted by its volume ("The crown as a volume" in `context/vegetation.md`).
 
 ### Occluder sources and receivers
 
 - Receivers are everything that is lit: lit / pbr meshes, terrain, grass, crowns, billboards,
   user shaders that declare `occlusionVolume`.
-- There is one source today: terrain trees (the `TerrainTrees` points of `TreeLayer` layers).
+- There is one source today: terrain trees (the tree points of the terrain, `FloraPoints`, of
+  `TreeLayer` layers).
   Occluders are collected from the world systems (the `worldSystems` registry contributions);
-  the terrain module provides `Terrain2DAsset::collectOccluders` (world AABB → local) →
-  `TerrainFlora::collectOccluders`: an ellipsoid is the upper 2/3 of the mesh AABB (center at
-  0.675 H, half-axes (half-width, 0.325 H) × point scale × terrain scale) × the layer's
-  `canopyDensity`. Crowns are cached by 256 m superblocks in terrain local space
+  the terrain module provides `TerrainAsset::collectOccluders` (world AABB → local) →
+  `TerrainFlora::collectOccluders`: an ellipsoid is the crown of the layer's model — `FloraCrown`,
+  the box of its foliage, the shape the crown shader and the billboard light the tree by — turned
+  and scaled with the point × terrain scale, × the layer's `canopyDensity`. Crowns are cached by 256 m cells in terrain local space
   (`m_occluderCache`; the stamp is the flora content version plus a hash of the crown settings of
   the layers), because the field of every chunk overlaps its neighbors dozens of times. The
   version is `occluderVersion` (flora version + `m_treesVersion` + layer densities and meshes).
@@ -373,7 +380,7 @@ of 2 × 2). The window
 `WorldGraphicsSettings::occlusion` (`OcclusionVolume::Settings`); in `.world` the keys are
 occlusionEnabled / AoStrength / SunNear / SunFar / CellSize / WindowChunks / Extinction /
 SurfaceOffset / Contrast; in the editor, Settings → OCCLUSION VOLUME. A terrain tree layer has
-"Canopy Density" (the terrain tab, TREE LAYER); a tree export carries the canopy density of its
+"Canopy Density" (the page of the layer in the terrain tab); a tree export carries the canopy density of its
 species.
 
 Light balance: the OV needs a sky share of roughly 1/5 to 1/10 of the sun. At 1/30 there is no sky
@@ -486,50 +493,113 @@ over the finished scene, and a world without fog — or without a sky — does n
   things visible. The sky is behind all the air of its direction (`affectSky`): the horizon
   dissolves, the zenith stays, and the ground meets the sky without a line.
 - **What color.** The fog has no color setting of its own: it scatters the light of the world.
-  From the sky — the widest lobe of the baked environment light (tile 4 of `environmentLighting`)
-  low over the horizon in the direction of the view, so the fog meets the horizon of the sky
-  map by construction and follows the map and its exposure; without the `environment` feature —
-  the flat ambient of the world. From the sun — its color through a Henyey-Greenstein phase
-  (g = 0.6) scaled by `sunScatter`: a glow around the sun. `tint` multiplies the sky part. The
-  pass gets the light of the frame as every scene view does: `SceneBlocks::bind` on its view
-  (`Renderer3D::sceneBlocks`, through `FogFrame`).
-- **Limits.** The fog is not shadowed: no light shafts, the air under a roof is as bright as
-  outside. Transparent surfaces are fogged as what is behind them (they write no depth). The
-  helpers of the editor drawn into the scene (lamp icons, the grid) are in the fog too. The
-  lamps do not light it. The model of the air of `context/atmosphere.md` (stage B) replaces
-  the phase and the color terms when the sky becomes physical; the settings and the place of
-  the pass stay.
+  From the sky — the sky just over the horizon (5°) in the direction of the view: the narrowest
+  lobe of the baked environment light (tile 0 of `environmentLighting`), so a far thing
+  dissolves into the sky that is behind it, at noon and at sunset alike, and the fog follows the
+  sky and its exposure. A ray that goes steeply up or down has no direction along the horizon:
+  it blends to the sky as a whole (the widest lobe, from above). Without the `environment`
+  feature — the flat ambient of the world. From the sun — its color through a
+  Henyey-Greenstein phase (g = 0.6) scaled by `sunScatter`: a glow around the sun; a sky of the
+  air has a glow of its own around the sun, so `sunScatter` there is small. `tint` multiplies
+  the sky part. The pass gets the light of the frame as every scene view does:
+  `SceneBlocks::bind` on its view (`Renderer3D::sceneBlocks`, through `FogFrame`).
+- **Where the light does not come.** With the `occlusion` feature the fog asks the Occlusion
+  Volume along the ray: 8 places inside the window, the steps growing with the distance, each
+  stretch weighing as much as its fog hides (the closed form gives that for any distance); the
+  sky part is multiplied by the sky visibility of the ray, the sun part by its sun
+  transmittance, and past the window the air is open. The air under a canopy is dark, the
+  meadow behind the trunks is in a lit haze. Without the feature the pass costs what it did.
+- **Limits.** No light shafts: the shade of the fog is the mass of the Occlusion Volume, not the
+  shadow map. The air under a roof is as bright as outside until static meshes are occluders
+  of the volume ("Open items"). Transparent surfaces are fogged as what is behind them (they
+  write no depth). The helpers of the editor drawn into the scene (lamp icons, the grid) are
+  in the fog too. The lamps do not light it. The fog is the air of the world's own making, set
+  by hand; the haze of the planet's air over kilometers is not in it (`context/atmosphere.md`).
 
 ## Environment map
 
-An equirectangular texture of the world: the default sky draws it and every lit surface is lit
-by it. There is one per world, distributed as system textures like the shadow atlas and the
-occlusion volume.
+The sky of a world as an equirectangular texture: the default sky draws it and every lit surface
+is lit by it. There is one per world, distributed as system textures like the shadow atlas and
+the occlusion volume. It is a picture the sky names, or — when the sky names none — the sky of
+the air, which the engine draws from the sun of the world.
 
 ### Contract
 
 - Setting: the main sky of the world, `SkyComponent::environmentMap` (`AssetRef<Asset>`, a
   texture) plus `environmentIntensity` (exposure of the sky and the reflections together); the
   Sky section of the inspector; in `.world`, `skyComponent.environmentMap` (asset id, 0 means the
-  built-in gradient) and `environmentIntensity`. A world without a main sky has no light of a sky
+  sky of the air) and `environmentIntensity`. A world without a main sky has no light of a sky
   at all: no environment, no ambient (`collectLights`, `LightingSystem::update`).
 - Map layout: equirectangular, the top of the image is the zenith;
   `u = atan2(d.z, d.x) / 2π + 0.5`, `v = asin(−d.y) / π + 0.5`, where `d` is the world direction.
-  Wrap is REPEAT (the seam is along u).
-- Frame data: `WorldLightingData::environment` (`EnvironmentData { map, intensity }`).
+  Wrap is REPEAT (the seam is along u). The map wraps along v too, so a sample of the map itself
+  keeps half a texel of its mip away from the poles (`environmentPoleClamp`): the zenith would
+  blend in the row of the nadir.
+- Frame data: `WorldLightingData::environment` (`EnvironmentData`: the map, its exposure, the
+  light atlas, and the disc of the sun when the sky is the sky of the air).
 - The `PANDA_ENVIRONMENT` block (the `environment` shader feature, `EnvironmentUbo`,
   `panda/environment.hlsli`): `float4 environmentParams`: x is exposure, y is the top mip of the
-  map (`floor(log2(max(w, h)))`), z = 1 when the world has a map and its light is baked;
-  `float4 environmentTiles[6]` — the uv rects of the light atlas (below).
+  map (`TextureAsset::getTopMip`: a map without mips has 0), z = 1 when the light of the sky is
+  baked; `float4 environmentTiles[6]` — the uv rects of the light atlas (below);
+  `float4 environmentSunDirection` — xyz toward the sun of the sky of the air, w the cosine of
+  half its disc (above 1: the sky draws no disc); `float4 environmentSunRadiance` — the light of
+  the disc.
 - System textures: `environmentMap` and `environmentLighting`, declared by the block include and
   bound by `SceneBlocks::bind()`. They do not belong to the material
   (`ShaderReflectionDataMapper` skips the system textures of the features).
-- Without a map the map slot holds `StaticResources::defaultSkyTexture`: a 64×32
-  equirectangular gradient (zenith → horizon → ground) baked by code, and its light is baked
-  like the light of a map: the sky a world shows is the sky that lights it. Until the atlas is
-  baked (and with the feature off) the atlas slot holds a black texture, `environmentParams.z =
-  0` and the tiles are zero: the functions of the include return black, the scene is lit by the
-  flat ambient alone.
+- Until the atlas is baked, in a world without a sky and with the feature off the slots hold a
+  black texture, `environmentParams.z = 0` and the tiles are zero: the functions of the include
+  return black, the scene is lit by the flat ambient alone.
+
+### The sky of the air
+
+A sky that names no map is the light of the sun scattered by the air: blue by day, pale at the
+horizon, red around a low sun, dark after it — and the light of it follows, because the sky is
+drawn into a map and takes the place of one. `Panda/Renderer/Atmosphere`
+(`AtmosphereSky`, owned by `LightingSystem`: one per view of a world), `panda/atmosphere.hlsli`,
+`atmosphere_*.frag`. No shader feature, no block and no change in a lit shader: a project with
+`environment` has it, and a project without the feature has no sky light to draw.
+
+- **The air** is the air of the Earth (Bruneton and Neyret 2008, Hillaire 2020), lengths in
+  kilometers: the molecules scatter the blue most (Rayleigh, 5.8 / 13.6 / 33.1 per 1000 km at
+  the ground, thinning e times every 8 km), the haze scatters every color alike and mostly
+  forward (Mie, forward share 0.8, a layer of 1.2 km) and absorbs a little, the ozone around
+  25 km only absorbs. The eye stands 200 m over the ground of a planet of 6360 km.
+- **Settings** — what a world decides about its air, `SkyComponent::atmosphere`
+  (`AtmosphereSettings`; the rows under an empty Environment Map; `skyComponent.atmosphere` of
+  `.world`): `haze` (how much of the standard haze: 1 — the clean air of a clear day, 4 — a
+  summer day with a glow around the sun, 10 and more — a hazy day), `ground` (what the land
+  under the horizon gives back: the lower half of the sky and the light from below), `sunSize`
+  (the disc of the sun across, degrees; 0 — none).
+- **Three passes**, each run only when what it depends on has changed. The transmittance table
+  (256 × 64: what is left of light on its way from a point to the top of the air; by the haze).
+  The table of the light scattered more than once (32 × 32, by the height of the point and of
+  the sun: every further bounce is the same share of the one before, so the whole series is one
+  division; by the haze and the ground). The sky map (512 × 256, RGBA16F, no mips: 32 steps
+  along the ray of every texel, the sun as the point sees it by the first table, the further
+  bounces by the second; under the horizon the ray ends on the ground, lit by the sun and the
+  sky and hazed by the air on the way). The sun itself is not in the map.
+- **The sun arrives through the same air.** `Atmosphere::sunThroughAir` (the CPU twin of the
+  first table: the same numbers, 48 steps) multiplies the color of the frame's sun: lower, it
+  is dimmer and warmer, and over the height of its disc at the horizon it goes out. A sun that
+  has set has an intensity of 0 in the frame: it lights nothing and its shadow passes are not
+  made. The unit: the scale `Atmosphere::sunAboveAir` makes a sun at the zenith of a clear day
+  (haze 1) arrive with the brightness its component has ("The unit of light"). The same scale
+  lights the sky, and a sun of 1 is π of irradiance, so the sky and the sun are one light: at
+  45° a clear sky gives a matte ground about a tenth of what the sun gives it, more with haze —
+  the share the Occlusion Volume expects.
+- **The disc** is drawn by the sky shader from `environmentSunDirection` and
+  `environmentSunRadiance` (the sun of the frame × 60: a bright spot for the bloom, not the
+  radiance of the real sun, which no target holds): an edge of one pixel, darker to the limb,
+  cut by the horizon, written to the emissive target as well.
+- **When the sun moves.** The map is drawn again when the air or the light has changed or the
+  sun has moved 0.05°; the light of it (the atlas below) is baked again at every such redraw
+  under 10° of the sun, where the sky changes fast, and every 0.5° above. A still sun costs
+  nothing; a redraw with a bake is a fraction of a millisecond on a desktop GPU.
+- **What it is not.** No clouds. No stars or moon: the night sky is black, and the night is lit
+  by the flat ambient of the world and by lamps. The air does not change with the height of the
+  camera, and the haze of the air between the camera and a far mountain is not drawn (the fog of
+  the world stands for it). A world with a map keeps its sun as authored.
 
 ### The light of the map
 
@@ -548,8 +618,10 @@ the same equirectangular layout, one under another.
   vectors with the view along the direction (the split-sum approximation), or the cosine lobe.
   The map is sampled with filtered importance sampling: the mip of a sample follows its solid
   angle, so the sun of an HDR map smears over the lobe instead of sparkling. It runs when a
-  view meets a map that has no atlas yet (another Miren texture: a reimport rebakes); the atlas
-  of a map is shared by every view lit by it.
+  view meets a map that has no atlas yet (another Miren texture: a reimport rebakes) and when
+  the content of the map has changed under the same texture (`EnvironmentLighting::update(map,
+  version)`: the sky of the air counts its redraws that the light has to follow; the atlas is
+  baked again in place); the atlas of a map is shared by every view lit by it.
 - `environmentDiffuse(normal)` reads tile 5. `environmentSpecular(reflected, roughness)` blends
   the two tiles around `roughness × 5`; under the first tile it blends from the map itself, whose
   mip follows the angle a pixel covers (the derivatives of uv break at the seam of atan2) and
@@ -558,7 +630,9 @@ the same equirectangular layout, one under another.
 - The atlas of a map is baked once for the process and shared by every world lit by that map
   (`EnvironmentLighting` keeps the bakes by the texture of the map): the world being edited and
   its playing copy do not bake twice, and the stages of the editor's previews — little worlds
-  lit by the built-in sky — cost no bake of their own.
+  lit by one studio map (`StaticResources::studioSkyTexture`, a plain daylight gradient: a
+  stage shows an asset, not a time of day) — cost no bake of their own. A sky of the air is a
+  map of its own per view of a world.
 - The reflectance is `panda/brdf.hlsli`: `environmentBrdf` (the analytic fit of the split-sum
   integral, no lookup texture) inside `shadeAmbient`, which keeps the energy of multiple
   scattering (a rough metal does not go dark) and occludes the specular part by
@@ -569,9 +643,9 @@ the same equirectangular layout, one under another.
 - The default sky (`default-shaders/sky/sky_hdr`, `defaultSkyMaterial` without fields): a sample
   of the map × exposure. The mip comes from the angle per pixel
   (`length(ddx/ddy(direction)) × width / 2π`), not from the uv derivatives: atan2 has a
-  discontinuity at the seam. There is no sun disk; it lives in the project's sky material. A
-  custom sky shader gets the map by declaring `environmentMap` (and the whole block for the
-  exposure).
+  discontinuity at the seam. Over the sky of the air it draws the disc of the sun; a map has
+  its own sun in the picture. A custom sky shader gets the map by declaring `environmentMap`
+  (and the whole block for the exposure and the disc).
 - `default_pbr.frag`: the surroundings of a surface are the flat ambient of the world (a sky of
   one color: it lights and is reflected alike) plus the map — `irradiance = flat +
   environmentDiffuse(N)`, `radiance = flat + environmentSpecular(reflect(−V, N), roughness)` —
@@ -580,7 +654,7 @@ the same equirectangular layout, one under another.
   ambient alone they reflect that color.
 - `default_lit.frag`: `ambientLight(normal)` of `panda/lighting.hlsli` (the flat ambient plus
   `environmentDiffuse`), with both occlusions.
-- The terrain (`terrain.frag`, `terrain3d.frag`): `ambientLight(normal)` with the sky visibility
+- The terrain (`terrain.frag`): `ambientLight(normal)` with the sky visibility
   of the Occlusion Volume.
 - The grass — the blades of a terrain (`grass.frag`) and the grass meshes (`veg_grass.frag`) —
   is lit as a field: `ambientLight` of the vertical, since a blade stands among its neighbors and
@@ -634,7 +708,9 @@ Environment map:
 - Rotation of the map by azimuth; the sun of the map is not turned into the directional light
   of the world (the author aims a directional light at it).
 - A world whose sky is a custom sky material is still lit by its environment map (or by the
-  built-in gradient): the light does not follow a sky shader.
+  sky of the air): the light does not follow a sky shader.
+- The sky of the air: clouds, a night sky, the air seen from a height; a bake of the light
+  spread over frames for a sun that moves on a slow GPU (`context/atmosphere.md`).
 
 Occlusion Volume: static meshes as occluders. To be done with the first scene that has buildings
 or rocks. The tag `IsStaticComponent` already exists (an empty entt component set with

@@ -21,11 +21,18 @@ void terminate();
 void setDesktopIdentity(const char *windowClass, const char *appId);
 const char *getDesktopWindowClass(); // empty — not set
 const char *getDesktopAppId();       // empty — not set
-/// The application starts behind the one the user works in: its window is shown and does not take
-/// the keyboard. For a run nobody attends (a UI test), which must not interrupt who is at the
-/// machine. Call before initialize(). Only macOS follows it so far.
-void setStartsInBackground(bool background);
-bool startsInBackground();
+/// Nobody is at the machine for this run — a UI test, a picture made by a script, an application
+/// driven through a server of its own. It must not interrupt who works at the machine, and they
+/// must not reach it:
+/// - the application starts behind the one the user works in: its window is shown and does not
+///   take the keyboard (only macOS follows this so far);
+/// - what the mouse, the keyboard and the touch screen of the machine do over its windows, and
+///   the files dropped on them, is not its input: these events never reach the queue
+///   (EventQueue). The windows still report their size, their focus, the commands of the menu
+///   and a request to close. What drives the application comes from its own code.
+/// Call before initialize().
+void setUnattended(bool unattended);
+bool isUnattended();
 /// A message of the system with one button, shown until the user closes it: what an application
 /// has to say when it cannot say it in a window of its own (a game whose data did not load).
 /// Returns when the message is closed. macOS and Windows show it; elsewhere nothing happens.

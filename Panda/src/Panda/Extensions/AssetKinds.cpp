@@ -47,18 +47,12 @@ bool AssetKindRegistry::hasExtension(std::string_view extension) const {
 
 const AssetKind *AssetKindRegistry::kindOfFile(const path_t &absolutePath) const {
     const std::string extension = absolutePath.extension().string();
-    const AssetKind *byExtension = nullptr;
     for (const AssetKind &kind : m_kinds) {
-        bool matches = false;
         for (const std::string &known : kind.extensions) {
-            if (known == extension) { matches = true; }
+            if (known == extension) { return &kind; }
         }
-        if (!matches) { continue; }
-        if (kind.detect == nullptr) { return &kind; }
-        if (kind.detect(absolutePath)) { return &kind; }
-        if (byExtension == nullptr) { byExtension = &kind; } // no kind confirmed the file: the first by extension
     }
-    return byExtension;
+    return nullptr;
 }
 
 } // namespace Panda

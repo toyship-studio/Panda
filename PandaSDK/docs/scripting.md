@@ -68,8 +68,9 @@ REGISTER_SCRIPT(MoveScript)
 - The world. A game runs one world at a time, and a script never names it: `WorldAPI` acts in
   the world the script runs in, an `EntityHandle` is an entity of that world. `WorldAPI::load`
   replaces the world with another world file at the end of the frame. How the world looks is
-  components of its entities: a day that turns to night changes its sky
-  (`SkyComponentAPI::setEnvironmentMap`, `setAmbientColor`, … of the entity of the sky) and its sun;
+  components of its entities: a day that turns to night turns its sun — a sky that names no
+  environment map follows it by itself — or changes its sky
+  (`SkyComponentAPI::setEnvironmentMap`, `setAmbientColor`, … of the entity of the sky);
   `SkyComponentAPI::setMain`, `CameraComponentAPI::setMain`, `DirectionalLightComponentAPI::setMain`
   make another one the main one of the world (a sky of the night, the camera of a cutscene).
 - `WorldAPI::destroyEntity` may be called from any callback, for any entity, the script's own

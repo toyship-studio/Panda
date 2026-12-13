@@ -65,7 +65,7 @@ public:
     void createVertexLayout(VertexLayoutHandle handle, VertexBufferLayoutData layout) override;
     void deleteVertexLayout(VertexLayoutHandle handle) override;
     void readTexture(TextureHandle handle, void *data) override;
-    void addInput(ProgramHandle program, const PassInput &input) override;
+    bool addInput(ProgramHandle program, const PassInput &input) override;
     void submit(Frame *frame) override;
 
     D3D11Texture &getTexture(TextureHandle handle) {

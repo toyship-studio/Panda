@@ -27,7 +27,7 @@ contract moves.
   blocks, the names as a fixed contract, `shaderFeatures` of the project settings, how a feature is
   switched off (compile and compute; the blocks are always bound), the scene shaders compiled
   per project.
-- `terrain.md`: terrain 2D/3D: assets, the LOD pyramid, brushes, flora, the terrain editor,
+- `terrain.md`: the terrain: the asset, the LOD pyramid, brushes, flora, the terrain editor,
   physics, script API, and the path to open-world performance.
 - `vegetation.md`: the vegetation surface of the engine: the crown and grass material contract
   (vertices, tiles, fields), what a tree or grass export has to look like, the impostor baker.
@@ -53,9 +53,9 @@ contract moves.
   secrets, the order of work) are documented in the private `panda-portal` repository.
 - `networking.md`: the network layer of Fern: HTTP, WebSocket, UDP and TCP sockets, the state of
   the network; the system stacks, PandaAsync completions, secure defaults, `Bamboo::Net`, phases.
-- `atmosphere.md`: the look of a landscape: one atmosphere model for the sun, the sky light and
-  the haze (stages A and B), foliage as a lit mass (C), volumetric light (D); what else the Photon
-  shader pack has to teach.
+- `atmosphere.md`: the look of a landscape, what is ahead: what the sky of the air does not do
+  yet, foliage as a lit mass (C), volumetric light (D); what else the Photon shader pack has to
+  teach.
 - `roadmap.md`: finished directions in one line each and what is ahead.
 
 User-facing documentation shipped with the SDK is in `PandaSDK/docs/`; the same pages become the

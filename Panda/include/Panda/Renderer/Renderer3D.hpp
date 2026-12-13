@@ -61,13 +61,15 @@ public:
     );
     // One mesh of an instanced model (InstancedModel::Part): a primitive of an imported mesh or a
     // mesh of the registry. Its material: the part's own → the slot of the imported mesh → the
-    // builtin instancedLit.
+    // builtin instancedLit. instanceOffset — where the stream begins in the buffer, bytes (a
+    // stream of this frame in the transient buffer of Miren).
     void submitInstanced(
         glm::mat4 &model,
         const InstancedModel::Part &part,
         Miren::VertexBufferHandle instanceBuffer,
         Miren::VertexLayoutHandle instanceLayout,
-        uint32_t instanceCount
+        uint32_t instanceCount,
+        intptr_t instanceOffset = 0
     );
     void submit(
         UUID id,
@@ -90,6 +92,22 @@ public:
         Miren::VertexBufferHandle instanceBuffer,
         Miren::VertexLayoutHandle instanceLayout,
         uint32_t instanceCount
+    );
+    // A pass of its own over what a material describes: the mesh as instances by `shader`
+    // instead of the shader of the material, with the fields of the material. The shader
+    // declares the field block of the material's own shader — as a depth variant of it does —
+    // and the instance attributes after the vertex ones. The leaves a crown drops are such a
+    // pass over the crown material (FloraLeafFall). The scene pass only: what is drawn so casts
+    // no shadow. instanceOffset — where the stream begins in the buffer, bytes.
+    void submitInstanced(
+        glm::mat4 &model,
+        const RuntimeMesh &mesh,
+        AssetRef<MaterialAsset> material,
+        AssetRef<ShaderAsset> shader,
+        Miren::VertexBufferHandle instanceBuffer,
+        Miren::VertexLayoutHandle instanceLayout,
+        uint32_t instanceCount,
+        intptr_t instanceOffset = 0
     );
     void end();
     // Debug wireframe of the DEFAULT pass (editor viewport); does not touch highlighting/IDS.
@@ -121,18 +139,21 @@ private:
     Miren::ProgramHandle bindShadowDepthProgram(
         const AssetRef<MaterialAsset> &material, const MeshLayoutPrograms *layoutPrograms, bool instanced
     );
-    // Common tail of both submitInstanced overloads — the single source of truth of the instanced
-    // draw: pass program, state, material fields on the slots of that program, lighting, UBO_VERT,
-    // submit.
+    // Common tail of the submitInstanced overloads — the single source of truth of the instanced
+    // draw: pass program, state, material fields on the slots of that program, the block of the
+    // draw (its matrices and the box of the mesh), submit. `program` — the program of a pass of
+    // its own over the material (the scene pass); invalid — the program of the material.
     void drawInstancedPrimitive(
-        glm::mat4 &model,
+        const DrawUbo &draw,
         AssetRef<MaterialAsset> material,
         Miren::VertexBufferHandle vertexBuffer,
         Miren::IndexBufferHandle indexBuffer,
         uint32_t indicesCount,
         Miren::VertexBufferHandle instanceBuffer,
         Miren::VertexLayoutHandle instanceLayout,
-        uint32_t instanceCount
+        uint32_t instanceCount,
+        intptr_t instanceOffset = 0,
+        Miren::ProgramHandle program = MIREN_INVALID_HANDLE
     );
 
     DrawData m_drawData;

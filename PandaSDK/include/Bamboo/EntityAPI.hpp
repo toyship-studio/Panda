@@ -13,7 +13,7 @@ class Script;
 
 // The core components a script adds by this enumeration; the components of the modules (the
 // bodies and colliders of the Physics module, the terrains) — by their registry name, the key of
-// the component in .world ("rigidbody2dComponent", "boxCollider3dComponent", "terrain2dComponent").
+// the component in .world ("rigidbody2dComponent", "boxCollider3dComponent", "terrainComponent").
 enum class ComponentType {
     MESH_COMPONENT,
     SPRITE_RENDERER_COMPONENT,

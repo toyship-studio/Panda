@@ -125,12 +125,14 @@ struct Context {
                     CMDBUF_LOG("CREATE SHADER COMMAND");
                     const CreateProgramCommand *cmd = static_cast<const CreateProgramCommand *>(command);
                     m_renderer->createProgram(cmd->handle, cmd->create);
+                    m_renderer->programChanged(cmd->handle);
                     break;
                 }
                 case RendererCommandType::DestroyProgram: {
                     CMDBUF_LOG("DESTROY SHADER COMMAND");
                     const DeleteProgramCommand *cmd = static_cast<const DeleteProgramCommand *>(command);
                     m_renderer->deleteShader(cmd->handle);
+                    m_renderer->programChanged(cmd->handle);
                     break;
                 }
                 case RendererCommandType::CreateTexture: {
@@ -558,6 +560,12 @@ struct Context {
         buffer->size = size;
         buffer->startVertex = transientVBOffset;
         buffer->handle = m_submit->m_transientVb.handle;
+    }
+
+    uint32_t availTransientVertexBuffer() const {
+        // The allocation asserts on reaching the size itself: the last byte is not given.
+        const uint32_t limit = static_cast<uint32_t>(TRANSIENT_VERTEX_BUFFER_SIZE) - 1;
+        return m_submit->m_transientVbSize < limit ? limit - m_submit->m_transientVbSize : 0;
     }
 
     void allocTransientIndexBuffer(TransientIndexBuffer *buffer, uint32_t count) {

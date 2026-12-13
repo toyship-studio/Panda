@@ -1,4 +1,4 @@
-#include "Panda/Terrain/TerrainMesher2D.hpp"
+#include "Panda/Terrain/TerrainMesher.hpp"
 #include "Panda/Terrain/TerrainResources.hpp"
 #include "Panda/Terrain/TerrainMesherLod.hpp"
 #include "Panda/Terrain/TerrainVertex.hpp"
@@ -8,14 +8,14 @@
 
 namespace Panda {
 
-namespace TerrainMesher2D {
+namespace TerrainMesher {
 
 
-    MeshData buildChunkMesh(const TerrainData2D &data, uint32_t chunkX, uint32_t chunkZ) {
-        const uint32_t startX = chunkX * TerrainData2D::CHUNK_CELLS;
-        const uint32_t startZ = chunkZ * TerrainData2D::CHUNK_CELLS;
-        const uint32_t cellsX = std::min(TerrainData2D::CHUNK_CELLS, data.cellsX - startX);
-        const uint32_t cellsZ = std::min(TerrainData2D::CHUNK_CELLS, data.cellsZ - startZ);
+    MeshData buildChunkMesh(const TerrainData &data, uint32_t chunkX, uint32_t chunkZ) {
+        const uint32_t startX = chunkX * TerrainData::CHUNK_CELLS;
+        const uint32_t startZ = chunkZ * TerrainData::CHUNK_CELLS;
+        const uint32_t cellsX = std::min(TerrainData::CHUNK_CELLS, data.cellsX - startX);
+        const uint32_t cellsZ = std::min(TerrainData::CHUNK_CELLS, data.cellsZ - startZ);
 
         std::vector<TerrainVertex> vertices;
         // The top grid + 4 vertices per segment of the perimeter skirt.
@@ -105,6 +105,6 @@ namespace TerrainMesher2D {
         );
     }
 
-} // namespace TerrainMesher2D
+} // namespace TerrainMesher
 
 } // namespace Panda

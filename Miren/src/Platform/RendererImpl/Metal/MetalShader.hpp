@@ -59,13 +59,26 @@ public:
         const VertexBufferLayoutData *instanceLayout = nullptr
     );
 
-    const StageSlots *findBuffer(const char *name);
-    const StageSlots *findTexture(const char *name);
-    // The sampler of the "<texture>Sampler" pair; nullptr if the shader has no samplers.
-    const StageSlots *findSamplerForTexture(const char *textureName);
+    // Where an input of a draw goes in this program: the slots of its buffer, or of its texture
+    // and of the sampler the texture is read through.
+    struct InputSlots {
+        StageSlots resource;
+        StageSlots sampler;      // of a texture; hasSampler == false — the program reads it without one
+        bool declared = false;   // false — the program does not take the input
+        bool hasSampler = false;
+    };
+    // The slots of the input, resolved by its name the first time and found by its key afterwards
+    // (PassInput::key). Asked of a program that knows its inputs (isReflected).
+    const InputSlots &inputSlots(uint64_t key, const char *name, bool texture);
+    // The inputs of the program are known: the reflection is taken with its first pipeline.
+    bool isReflected() const {
+        return m_reflected;
+    }
 
 private:
     const StageSlots *findSlots(const std::unordered_map<std::string, StageSlots> &map, const char *name);
+    // The sampler of the "<texture>Sampler" pair; nullptr if the shader has no samplers.
+    const StageSlots *findSamplerForTexture(const char *textureName);
     void captureReflection(void *reflection);
 
     void *m_vertexFunction;   // id<MTLFunction>
@@ -75,6 +88,7 @@ private:
     std::unordered_map<std::string, StageSlots> m_buffers;
     std::unordered_map<std::string, StageSlots> m_textures;
     std::unordered_map<std::string, StageSlots> m_samplers;
+    std::unordered_map<uint64_t, InputSlots> m_inputs; // by PassInput::key
 };
 
 } // namespace Miren

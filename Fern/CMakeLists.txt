@@ -54,17 +54,16 @@ else ()
     endif ()
 endif ()
 
-# The neighbour libraries. Inside the engine their targets are there already; alone they come
-# from their mirrors. PANDA_MIRROR_REF names the branch or the tag of the mirrors to take.
+# Foundation, the base Fern stands on (the log, threads, the allocator, the platform), is a folder
+# of Fern and a library of its own: whoever takes Fern has the target `Foundation` too.
+if (NOT TARGET Foundation)
+    add_subdirectory(Foundation)
+endif ()
+
+# The neighbour library. Inside the engine its target is there already; alone it comes from its
+# mirror. PANDA_MIRROR_REF names the branch or the tag of the mirrors to take.
 include(FetchContent)
 set(PANDA_MIRROR_REF "main" CACHE STRING "Branch or tag of the toyship-studio mirrors a library fetches its neighbours at")
-if (NOT TARGET Foundation)
-    FetchContent_Declare(Foundation
-        GIT_REPOSITORY https://github.com/toyship-studio/Foundation.git
-        GIT_TAG ${PANDA_MIRROR_REF}
-    )
-    FetchContent_MakeAvailable(Foundation)
-endif ()
 if (NOT TARGET PandaAsync)
     FetchContent_Declare(PandaAsync
         GIT_REPOSITORY https://github.com/toyship-studio/PandaAsync.git

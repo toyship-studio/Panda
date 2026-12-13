@@ -4,36 +4,34 @@
 
 #include <Panda/GameLogic/Camera.hpp>
 #include <Panda/GameLogic/World.hpp>
-#include <Panda/Terrain/Terrain2DAsset.hpp>
-#include <Panda/Terrain/Terrain3DAsset.hpp>
-#include <Panda/Terrain/TerrainBrush2D.hpp>
-#include <Panda/Terrain/TerrainBrush3D.hpp>
+#include <Panda/Terrain/TerrainAsset.hpp>
+#include <Panda/Terrain/TerrainBrush.hpp>
 
 #include <cstdint>
+#include <string>
 
 namespace Panda {
 
-// Terrain brush tool. Only one is active: each has its own set of parameters in the form.
+// Terrain brush tool. Only one is up: each lives on the page of the form of what it edits.
 enum class TerrainToolKind : uint32_t {
     None = 0,
-    Sculpt = 1, // relief (2D: Raise/Flatten/Smooth; 3D: Sphere/Raise/Flatten)
-    Paint = 2,  // soil: a splatmap layer (2D only)
-    Grass = 3,  // mask of a grass layer with Painted/Combined placement (2D only)
-    Trees = 4,  // tree points of a layer (2D only)
+    Sculpt = 1, // relief: Raise/Flatten/Smooth
+    Paint = 2,  // the ground: a splatmap layer
+    Grass = 3,  // a grass layer: its mask (Painted/Combined placement) or its points (Points)
+    Trees = 4,  // tree points of a layer
 };
 
-// Brush settings (the Tool section of the terrain editor tab). The canonical state is one per
-// editor — in TerrainTool; the forms edit it and call settingsChanged().
+// Brush settings (the BRUSH section of a page of the terrain form). The canonical state is one
+// per editor — in TerrainTool; the forms edit it and call settingsChanged().
 struct TerrainBrushSettings {
-    // The target is the asset of the tab the brush was turned on from (0 = no brush). The instance
+    // The target is the asset of the tab the brush was taken up in (0 = no brush). The instance
     // under the cursor is edited, the edit goes into the shared asset.
     uint32_t assetId = 0;
     TerrainToolKind tool = TerrainToolKind::None;
     float radius = 6.f; // shared by all tools
 
     // Sculpt
-    TerrainBrushMode2D sculptMode = TerrainBrushMode2D::Raise;    // heightmap terrain (without Paint)
-    TerrainBrushMode3D sculptMode3d = TerrainBrushMode3D::Sphere; // voxel terrain
+    TerrainBrushMode sculptMode = TerrainBrushMode::Raise; // without Paint: soil is its own tool
     bool subtract = false;
     float strength = 4.f; // m/s of surface movement (Flatten/Smooth — convergence speed)
 
@@ -41,8 +39,9 @@ struct TerrainBrushSettings {
     int paintLayer = 1;        // soil layer 1..4 (the meaning of the layers is set by the user)
     float paintStrength = 4.f; // spray rate
 
-    // Grass: writes the layer's painted mask channel, touching neither the relief nor the soil.
-    int grassLayer = -1; // index into FloraSettings::grass (a layer with a mask); -1 — not selected
+    // Grass: writes the layer's painted mask channel or, for a layer placed by points, plants
+    // and removes its plants — touching neither the relief nor the soil.
+    uint32_t grassLayer = 0; // GrassLayer::id of the layer the brush edits
     bool grassErase = false;
     float grassStrength = 2.f; // fraction of full density per second
 
@@ -60,13 +59,15 @@ struct TerrainBrushSettings {
 
 // Editor terrain brush tool (EDIT mode) — a viewport tool of the module's editor part
 // (Editor::ViewportTool): a raycast from the cursor over the instances of the target asset,
-// paint-flow while the LMB is held (strength × dt), a halo over the surface, a stroke (down→up) =
-// one undo command in the stack of THIS terrain document (not of the world). An active brush is an
-// editing session in the host's viewport (border, banner, Stop; Undo is addressed to the document).
+// paint-flow while the LMB is held (strength × dt, applied along the way of the cursor), a halo
+// over the surface, a stroke (down→up) = one undo command in the stack of THIS terrain document
+// (not of the world). An active brush is an editing session in the host's viewport (border,
+// banner, Stop; Undo and Save are addressed to the document while the Scene has the keyboard).
 class TerrainTool final : public Editor::ViewportTool {
 public:
     // The canonical settings: the forms edit them and call settingsChanged() — the viewport session
-    // follows isActive(): turned on → begin with the action caption, turned off → end.
+    // follows isActive(): the brush is taken up → begin with a caption of what it does (and again
+    // when that changes), put down → end.
     TerrainBrushSettings &settings() {
         return m_settings;
     }
@@ -88,7 +89,7 @@ public:
     // completion of the stroke with an undo command on release.
     void update(const Editor::ViewportToolFrame &frame) override;
 
-    // Brush halo: 2D — rings over the surface; 3D — rings in the plane of the hit normal.
+    // Brush halo: rings seated on the surface.
     void appendHelperLines(
         std::vector<HelperLine> &lines, const glm::mat4 &viewProj, PandaUI::Rect viewportFrame
     ) const override;
@@ -96,47 +97,56 @@ public:
 private:
     struct Target {
         Entity entity;
-        AssetRef<Terrain2DAsset> terrain2d; // exactly one of the two is filled (the brush asset kind)
-        AssetRef<Terrain3DAsset> terrain3d;
+        AssetRef<TerrainAsset> terrain;
         glm::mat4 transform = glm::mat4(1.f);
         glm::mat4 inverseTransform = glm::mat4(1.f);
     };
 
     // Instances of settings.assetId in the world: under the cursor ray — the one nearest to the
-    // camera (writes m_hasHit/m_hitLocal/m_hitNormalLocal), otherwise the first valid one (the
-    // target is needed for the LMB gate).
+    // camera (writes m_hasHit/m_hitLocal), otherwise the first valid one (the target is needed for
+    // the LMB gate).
     bool resolveTarget(
         World &world, const glm::vec3 &cameraPosition, const glm::vec3 &worldDir,
         float maxDistance, Target &outTarget
     );
-    // The painted mask channel of the Grass brush's target layer; -1 = the brush cannot paint
-    // (the layer is missing or is placed by rules only).
+    // The layer of the Grass brush; nullptr — it is gone.
+    const GrassLayer *grassLayer(const Target &target) const;
+    // The painted mask channel of the Grass brush's target layer; -1 = the brush has no mask to
+    // paint (the layer is missing, is placed by rules only or by points).
     int resolveGrassChannel(const Target &target) const;
-    // The tree layer of the Trees brush; nullptr = nothing to plant (the layer was deleted).
-    const TreeLayer *resolveTreeLayer(const Target &target) const;
-    void tickTrees(const Target &target, double deltaTime);
+    // What the banner of the Scene says the brush does: "Planting Oak — land.terrain".
+    std::string sessionTitle() const;
+    // What a stroke that edits points does: the Trees brush, and the Grass brush on a layer
+    // placed by points.
+    struct PointBrush {
+        FloraList list = FloraList::Trees;
+        uint32_t layer = 0;    // the layer planted; erased: 0 — the plants of any layer
+        bool erase = false;
+        float spacing = 1.f;   // a plant is not put closer than this to another
+        bool spacingToAny = false; // to a plant of any layer of the list, not only of its own
+        float rate = 0.f;      // planting attempts per second
+        float scaleMin = 1.f;  // the size of a new plant
+        float scaleMax = 1.f;
+    };
+    // false = the brush edits no points now (another tool, a layer that is not placed by points
+    // or was deleted).
+    bool resolvePointBrush(const Target &target, PointBrush &outBrush) const;
+    // One application of the stroke's brush at a place of the terrain (local meters).
+    void dab(const Target &target, float centerX, float centerZ, float deltaTime);
+    void dabPoints(const Target &target, float centerX, float centerZ, float deltaTime);
     void beginStroke(const Target &target, const glm::vec3 &hitLocal);
     void finishStroke();
-    void appendHalo2D(
-        std::vector<HelperLine> &lines, const glm::mat4 &viewProj, PandaUI::Rect viewportFrame,
-        const PandaUI::Color &color
-    ) const;
-    void appendHalo3D(
-        std::vector<HelperLine> &lines, const glm::mat4 &viewProj, PandaUI::Rect viewportFrame,
-        const PandaUI::Color &color
-    ) const;
 
     TerrainBrushSettings m_settings;
+    bool m_sessionOpen = false; // the editing session of the Scene is this brush's
     bool m_driving = false;
     bool m_viewportHovered = false;
 
     // The frame's aim point (for the halo): valid when m_hasHit.
     bool m_hasHit = false;
-    glm::vec3 m_hitLocal = {};                    // point on the surface in terrain local space
-    glm::vec3 m_hitNormalLocal = {0.f, 1.f, 0.f}; // surface normal (for the 3d halo)
+    glm::vec3 m_hitLocal = {}; // point on the surface in terrain local space
     glm::mat4 m_hitTransform = glm::mat4(1.f);
-    AssetRef<Terrain2DAsset> m_hitTerrain2d; // for sampleSurface when building the rings
-    AssetRef<Terrain3DAsset> m_hitTerrain3d; // (exactly one is filled — the target kind)
+    AssetRef<TerrainAsset> m_hitTerrain; // for sampleSurface when building the rings
 
     // The active stroke (the LMB is held). The stroke kind is fixed at the start: changing the tool
     // in the form in the middle of a stroke does not break it.
@@ -144,19 +154,19 @@ private:
     TerrainToolKind m_strokeTool = TerrainToolKind::None;
     int m_strokeGrassChannel = 0;
     AssetId m_strokeAssetId = 0;
-    std::vector<TreeInstance> m_strokeTreesAdded;   // Trees stroke: the planted points
-    std::vector<TreeInstance> m_strokeTreesRemoved; // and the removed ones — the undo command contents
-    float m_treeBudget = 0.f;                       // accumulated planting attempts (rate × dt)
-    uint32_t m_treeSeed = 0;                        // tick of the planting position generator
-    std::vector<uint16_t> m_strokeBeforeHeights; // 2D: full copy of the heights (uint16) at stroke start
-    std::vector<uint8_t> m_strokeBeforeLayers;  // 2D: full copy of the layers at stroke start
-    std::vector<uint8_t> m_strokeBeforeFloraMask; // 2D: copy of the painted mask (Grass stroke)
-    uint32_t m_paintSeed = 0;                   // tick of the Paint sprayer (hash pattern)
-    std::vector<uint8_t> m_strokeBeforeVoxels;  // 3D: full copy of the materials at stroke start
-    TerrainBrushRegion m_strokeRegion2D;
-    TerrainBrushRegion3D m_strokeRegion3D;
-    TerrainBrush3D m_brush3d; // per-voxel accumulators of the stroke progress
-    float m_flattenTarget = 0.f; // height of the stroke's start point (the Flatten 2D target)
+    bool m_strokePoints = false;                   // the stroke edits points (m_pointBrush)
+    PointBrush m_pointBrush;
+    std::vector<FloraPoint> m_strokePointsAdded;   // a stroke of points: the planted ones
+    std::vector<FloraPoint> m_strokePointsRemoved; // and the removed ones — the undo command contents
+    float m_pointBudget = 0.f;                     // accumulated planting attempts (rate × dt)
+    uint32_t m_pointSeed = 0;                      // tick of the planting position generator
+    std::vector<uint16_t> m_strokeBeforeHeights;  // full copy of the heights (uint16) at stroke start
+    std::vector<uint8_t> m_strokeBeforeLayers;    // full copy of the layers at stroke start
+    std::vector<uint8_t> m_strokeBeforeFloraMask; // copy of the painted mask (Grass stroke)
+    TerrainBrushRegion m_strokeRegion;
+    bool m_strokeHasLast = false; // the stroke has a previous place to draw the way from
+    glm::vec2 m_strokeLast = {};  // that place (local x, z)
+    float m_flattenTarget = 0.f; // height of the stroke's start point (the Flatten target)
 };
 
 } // namespace Panda

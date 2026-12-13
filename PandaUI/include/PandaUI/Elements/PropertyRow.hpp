@@ -30,6 +30,7 @@ struct PropertyRowAppearance {
     float labelMaxWidth = 200.f;
     float minHeight = 28.f;
     float gap = 12.f;
+    float wrapGap = 2.f; // between the label and an editor that went under it
     Font labelFont = Font(16.f);
     ThemeColor labelColor = ThemeColor::textMuted; // a form field label — muted
     ThemeColor describedLabelColor = ThemeColor::textSecondary; // the title over a description
@@ -45,6 +46,11 @@ struct PropertyRowAppearance {
 // in neighboring rows of one form, which gives an aligned column of fields. fill=false keeps the editor's own size: a toggle goes to the right
 // edge of the row and the label takes the rest of it (PropertyRowPlacement::Trailing), anything
 // else stays at the start of the field column (Leading). setPlacement names the place directly.
+//
+// A filling editor that says how narrow it may get (the minimum width of its layout: a reference
+// field with its name and buttons) goes under the label, the whole width of the row, in a form
+// too narrow to give it that beside the label — a form in a side dock stays usable. An editor
+// without a minimum width stays in the column whatever the form.
 //
 // A row whose editor is a NumberField scrubs it: a horizontal drag of the label changes the
 // number (NumberField::scrub — Shift is ten times coarser, Alt ten times finer).

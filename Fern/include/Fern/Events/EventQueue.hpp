@@ -21,6 +21,9 @@ public:
     void reset();
     // The input events carry the modifier keys held at their moment (Key.hpp, Modifiers): the
     // platform fills them from the state the OS reports with the event.
+    // The input of the machine — its mouse, keyboard and touch screen, the files dropped on a
+    // window — does not reach an application nobody is at (Fern::setUnattended): a post of such
+    // an event returns at once, whatever backend it comes from.
     void postMouseButtonEvent(MouseButton button, bool pressed, Window *window, Modifiers modifiers = 0);
     void postSizeEvent(uint32_t width, uint32_t height, Window *window);
     void postKeyEvent(Key key, bool down, Window *window, bool isRepeat = false, Modifiers modifiers = 0);

@@ -3,9 +3,9 @@
 Foundation is the bottom layer of the Panda engine: the small things every other library of it
 stands on, with no dependency but the C++ standard library and the threads of the system.
 
-Foundation lives in the [Panda](https://github.com/toyship-studio/Panda) engine repository;
-[toyship-studio/Foundation](https://github.com/toyship-studio/Foundation) is its read-only mirror.
-Issues and pull requests go to the engine repository.
+Foundation is a library of its own — a target and a namespace `Foundation` — that lives in the
+folder of [Fern](../Readme.md), the lowest library that needs it, and has no repository of its
+own: whoever takes Fern has it too.
 
 ## What is in it
 
@@ -51,15 +51,10 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ```
 
-In another CMake project, add the folder or fetch the mirror and link the `Foundation` target:
-
-```cmake
-include(FetchContent)
-FetchContent_Declare(Foundation GIT_REPOSITORY https://github.com/toyship-studio/Foundation.git GIT_TAG main)
-FetchContent_MakeAvailable(Foundation)
-target_link_libraries(MyApp PRIVATE Foundation)
-```
+A project that has Fern has the `Foundation` target already; one that wants Foundation without
+the windows adds this folder alone (`add_subdirectory(Fern/Foundation)`) and links the target.
 
 ## License
 
-Foundation is licensed under the MIT License: [LICENSE.txt](LICENSE.txt).
+Foundation is licensed under the MIT License, the license of the folder it lives in:
+[LICENSE.txt](../LICENSE.txt).

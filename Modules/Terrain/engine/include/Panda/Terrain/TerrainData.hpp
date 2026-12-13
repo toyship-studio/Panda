@@ -8,19 +8,20 @@ namespace Panda {
 
 // Heightmap data of the terrain: heights at the vertices of a regular grid of cellsX × cellsZ
 // cells. Pure data without the GPU — serialized into the .terrain asset, the meshes are built by
-// TerrainMesher2D.
-struct TerrainData2D {
+// TerrainMesher.
+struct TerrainData {
     static constexpr uint32_t CHUNK_CELLS = 32; // chunk cells along one axis
 
     // The cap on the grid size is SHARED by resize, writing and validation on read. If they
     // diverge, the editor silently creates an asset that does not pass loading: the terrain and
     // the flora disappear as a whole after a restart (render() exits on !isValid()).
-    // Memory cost (v5): uint16 heights on the vertex grid + the layer/flora mask on their own
-    // coarse grids; for 4096 this is ~36 MB of RAM and ~4 MB of VRAM (the splatmap on the layer
-    // grid). A larger map should be made by increasing cellSize, not the number of cells.
+    // Memory cost: uint16 heights on the vertex grid + the layer shares and the flora mask on
+    // their own coarse grids; for 4096 this is ~39 MB of RAM and ~6 MB of VRAM (the splatmap on
+    // the layer grid, with mips). A larger map should be made by increasing cellSize, not the
+    // number of cells.
     static constexpr uint32_t MAX_CELLS = 4096;
 
-    static constexpr uint32_t LAYER_COUNT = 4; // material layers (the weights are the vertex color)
+    static constexpr uint32_t LAYER_COUNT = 4; // material layers (their shares are the splatmap)
 
     static constexpr uint32_t FLORA_MASK_CHANNELS = 4; // painted flora layers (RGBA mask)
 
@@ -32,12 +33,11 @@ struct TerrainData2D {
     static constexpr float HEIGHT_BIAS = 64.f;
 
     // The layer and flora density maps live on THEIR OWN, coarser grids (a log2 reduction
-    // relative to the vertex grid) — like Control/Detail Resolution in Unity. There is no point in
-    // keeping them on the vertex grid: the layer weights are blurred 3×3 and sampled bilinearly
-    // anyway, and the flora density all the more so. It is this, not the bit depth, that gives the
-    // main saving: at 2048 cells the layers go 16.8 → 0.26 MB, the flora mask 67 → 0.26 MB.
-    // They are written into the asset, but for now are edited only here (there is no setting in
-    // the inspector).
+    // relative to the vertex grid) — like Control/Detail Resolution in Unity. A map is read
+    // bilinearly, so its step is the least width of what can be painted in it, and the vertex
+    // grid is rarely worth its memory: at 2048 cells the layers take 16.8 MB on it and 1 MB at a
+    // quarter of it. They are written into the asset, but for now are edited only here (there is
+    // no setting in the inspector).
     static constexpr uint8_t DEFAULT_LAYER_SHIFT = 2; // 1/4 of the vertex grid
     static constexpr uint8_t DEFAULT_FLORA_SHIFT = 3; // 1/8 of the vertex grid
     static constexpr uint8_t MAX_MAP_SHIFT = 5;
@@ -48,7 +48,10 @@ struct TerrainData2D {
     uint8_t layerShift = DEFAULT_LAYER_SHIFT;
     uint8_t floraShift = DEFAULT_FLORA_SHIFT;
     std::vector<uint16_t> heights; // (cellsX+1) * (cellsZ+1), row-major along Z
-    std::vector<uint8_t> layers;   // material layer 1..LAYER_COUNT on the layerCount* grid
+    // The shares of the material layers: LAYER_COUNT bytes per node of the layerCount* grid, 255
+    // in sum. The fractions are what places an edge between two nodes: a soft brush leaves a
+    // smooth outline, and the terrain shader makes a sharp edge along it (terrain.frag).
+    std::vector<uint8_t> layers;
     // Painted flora placement: density 0..255, channel = painted layer, the floraCount* grid.
     std::vector<uint8_t> floraMask; // RGBA (4 bytes per node of its own grid)
 
@@ -57,7 +60,7 @@ struct TerrainData2D {
     }
     static uint16_t encodeHeight(float height);
 
-    static TerrainData2D makeFlat(uint32_t cellsX, uint32_t cellsZ, float cellSize);
+    static TerrainData makeFlat(uint32_t cellsX, uint32_t cellsZ, float cellSize);
 
     bool isValid() const;
     uint32_t vertexCountX() const {
@@ -100,8 +103,10 @@ struct TerrainData2D {
 
     float heightAt(uint32_t x, uint32_t z) const;
     void setHeightAt(uint32_t x, uint32_t z, float height);
-    uint8_t layerAt(uint32_t x, uint32_t z) const;
-    void setLayerAt(uint32_t x, uint32_t z, uint8_t layer);
+    // The shares of the material layers (LAYER_COUNT bytes) at the node of the layer grid a
+    // vertex belongs to.
+    const uint8_t *layerSharesAt(uint32_t x, uint32_t z) const;
+    void setLayerSharesAt(uint32_t x, uint32_t z, const uint8_t *shares);
     uint8_t floraMaskAt(uint32_t x, uint32_t z, uint32_t channel) const;
     void setFloraMaskAt(uint32_t x, uint32_t z, uint32_t channel, uint8_t value);
     glm::vec3 normalAt(uint32_t x, uint32_t z) const;

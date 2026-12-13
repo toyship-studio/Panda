@@ -59,7 +59,7 @@ public:
     void createVertexLayout(VertexLayoutHandle handle, VertexBufferLayoutData layout) override;
     void deleteVertexLayout(VertexLayoutHandle handle) override;
     void readTexture(TextureHandle handle, void *data) override;
-    void addInput(ProgramHandle program, const PassInput &input) override;
+    bool addInput(ProgramHandle program, const PassInput &input) override;
     void submit(Frame *frame) override;
 
     static constexpr uint32_t METAL_FRAMES_IN_FLIGHT = 3;
@@ -85,6 +85,24 @@ private:
     void *m_commandBuffer;
     std::atomic<double> m_gpuFrameMs{0.0}; // GPU time of the last completed frame // id<MTLCommandBuffer>
     void *m_encoder;       // id<MTLRenderCommandEncoder>
+    // What the encoder holds in its slots, named by the memory an input came in (the bytes of a
+    // block, a texture, a sampler). The inputs of a view are offered to every draw of it and the
+    // draws of a material carry the same textures: a slot that holds the input already is not
+    // set again. The memory of an input stays as it is while its frame is drawn, and a new
+    // encoder starts with empty slots.
+    struct EncoderSlots {
+        static constexpr int BUFFERS = 31;
+        static constexpr int TEXTURES = 128;
+        static constexpr int SAMPLERS = 16;
+        const void *vertexBuffers[BUFFERS];
+        const void *fragmentBuffers[BUFFERS];
+        const void *vertexTextures[TEXTURES];
+        const void *fragmentTextures[TEXTURES];
+        const void *vertexSamplers[SAMPLERS];
+        const void *fragmentSamplers[SAMPLERS];
+    };
+    EncoderSlots m_slots;
+    uint64_t m_drawableWaitNs = 0; // of the frame being drawn: the waits for a drawable of a window
     FrameBufferHandle m_currentFrameBuffer;
     uint32_t m_currentColorFormats[MAX_FRAMEBUFFER_ATTACHMENTS];
     uint32_t m_currentColorCount;

@@ -7,6 +7,7 @@ cbuffer MATERIAL_FIELDS {
     float4 windParams; // xy — wind direction (XZ), z — strength, w — flutter phase (CPU)
     float4 timeFade;   // x — gust travel (m), y — fade start, z — fade end, w — gustiness
     float4 fadeCamera; // xyz — camera position in terrain LOCAL space (Euclidean fade + LOD prefix on CPU)
+    float4 grainParams; // x — share of the blades of the extra color
     uint doubleSided;
 };
 
@@ -61,7 +62,12 @@ struct VSOutput {
     float3 worldNormal : TEXCOORD1;
     float3 hTint : TEXCOORD2; // x — vertex h, y — tuft tint, z — blade random (third color)
     float3 rootPos : TEXCOORD3; // tuft root in world space — CSM shadow is sampled here, not on the swaying blade
+    float2 patchUV : TEXCOORD4; // of the color patches of the field, at the tuft root
 };
+
+// Meters per period of the color patches of the field. They lie in terrain local space: the
+// far grass of the ground has the same ones baked in (GrassPatches::PERIOD).
+static const float PATCH_SCALE = 90.0;
 
 VSOutput main(VSInput input) {
     VSOutput output;
@@ -150,5 +156,6 @@ VSOutput main(VSInput input) {
     // not by the compressed one — otherwise the shrinkage band darkens to the root color.
     output.hTint = float3(lerp(1.0 - fadeScale, 1.0, input.h), input.iParams.z, bladeRand);
     output.rootPos = worldRoot.xyz;
+    output.patchUV = root.xz / PATCH_SCALE;
     return output;
 }

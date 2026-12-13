@@ -67,7 +67,7 @@ Panda::path_t getRuntimePrefabPath(Panda::path_t prefabPath) {
     return Panda::path_t("Prefabs") / prefabPath;
 }
 
-// The name of a kind as the report says it ("texture", "terrain2d").
+// The name of a kind as the report says it ("texture", "terrain").
 std::string kindName(Panda::AssetType type) {
     if (const Panda::AssetKind *kind = Panda::GameContext::getExtensions().assetKinds.find(type)) { return kind->name; }
     return "asset";

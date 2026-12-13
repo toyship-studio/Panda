@@ -60,6 +60,9 @@ void updateDynamicIndexBuffer(IndexBufferHandle, Foundation::Memory indices, siz
 void deleteIndexBuffer(IndexBufferHandle handle);
 // Only next frame vertex buffer
 void allocTransientVertexBuffer(TransientVertexBuffer *buffer, uint32_t size);
+// Bytes the transient vertex buffer of the frame can still give: the one who asks for a lot (a
+// stream of instances as long as what is in sight) asks for no more than this.
+uint32_t availTransientVertexBuffer();
 // Only next frame index buffer. Transient indices are always uint32_t.
 void allocTransientIndexBuffer(TransientIndexBuffer *buffer, uint32_t count);
 VertexLayoutHandle createVertexLayout(VertexBufferLayoutData data);

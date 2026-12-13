@@ -14,7 +14,7 @@ project("Panda")
 
 set_property(GLOBAL PROPERTY RULE_LAUNCH_COMPILE "${CMAKE_COMMAND} -E time")
 
-set(FOUNDATION_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Foundation)
+set(FOUNDATION_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Fern/Foundation)
 set(PANDA_ASYNC_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/PandaAsync)
 set(FERN_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Fern)
 set(MIREN_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Miren)
@@ -108,9 +108,8 @@ panda_silence_target_warnings(miniaudio)
 
 include(cmake/add_app.cmake)
 
-add_subdirectory(Foundation)
 add_subdirectory(PandaAsync)
-add_subdirectory(Fern)
+add_subdirectory(Fern) # with Foundation, a folder of it
 add_subdirectory(Rain)
 add_subdirectory(Miren)
 add_subdirectory(MirenTools)

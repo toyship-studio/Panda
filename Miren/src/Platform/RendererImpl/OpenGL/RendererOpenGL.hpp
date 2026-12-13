@@ -51,7 +51,7 @@ public:
     void createVertexLayout(VertexLayoutHandle handle, VertexBufferLayoutData layout) override;
     void deleteVertexLayout(VertexLayoutHandle handle) override;
     void readTexture(Miren::TextureHandle handle, void *data) override;
-    void addInput(ProgramHandle program, const PassInput &input) override;
+    bool addInput(ProgramHandle program, const PassInput &input) override;
     void submit(Frame *frame) override;
     OpenGLTexture &getTexture(TextureHandle handle) {
         return m_textures[handle.id];

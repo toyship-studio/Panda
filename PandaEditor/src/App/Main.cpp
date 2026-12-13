@@ -21,9 +21,10 @@ int main(int argc, const char **argv) {
     // answers with them (App/EditorMcp), also about what happened before it started.
     Foundation::LogHistory::enable();
     // Nobody is at the screen (--unattended): the editor does not take the keyboard from the
-    // application the user works in. The platform is told before it starts.
+    // application the user works in, and the mouse and the keyboard of the machine are not its
+    // input. The platform is told before it starts.
     for (int i = 1; i < argc; i++) {
-        if (std::string_view(argv[i]) == Panda::SystemTools::UNATTENDED_ARGUMENT) { Fern::setStartsInBackground(true); }
+        if (std::string_view(argv[i]) == Panda::SystemTools::UNATTENDED_ARGUMENT) { Fern::setUnattended(true); }
     }
     Fern::initialize();
     // The desktop identity on Linux: the class of the .desktop entry the install script writes.

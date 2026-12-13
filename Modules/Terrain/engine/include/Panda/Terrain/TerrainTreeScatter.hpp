@@ -1,8 +1,8 @@
 #pragma once
 
 #include "Panda/Terrain/FloraSettings.hpp"
-#include "Panda/Terrain/TerrainData2D.hpp"
-#include "Panda/Terrain/TerrainTrees.hpp"
+#include "Panda/Terrain/TerrainData.hpp"
+#include "Panda/Terrain/FloraPoints.hpp"
 
 #include <cstdint>
 #include <vector>
@@ -18,7 +18,7 @@ struct TreeScatterRules {
     float minHeight = -1000.f; // relief height filter (terrain local space, m)
     float maxHeight = 1000.f;
     float maxSlopeDeg = 35.f;
-    float noiseCoverage = 1.f; // 1 = solid, less — value-noise patches (glades)
+    float noiseCoverage = 1.f; // the share of the ground the trees take, in patches (1 — all of it; less leaves glades)
     uint32_t seed = 1;
 };
 
@@ -27,9 +27,9 @@ namespace TerrainTreeScatter {
     // Points of the layer according to the rules. Deterministic by seed. Trees from occupied
     // (usually the other layers) keep their distance: a new point is not placed closer than
     // half the step.
-    std::vector<TreeInstance> scatter(
-        const TerrainData2D &data, const TreeLayer &layer, const TreeScatterRules &rules,
-        const TerrainTrees &occupied
+    std::vector<FloraPoint> scatter(
+        const TerrainData &data, const TreeLayer &layer, const TreeScatterRules &rules,
+        const FloraPoints &occupied
     );
 
 } // namespace TerrainTreeScatter

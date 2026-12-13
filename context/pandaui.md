@@ -46,8 +46,12 @@ below).
   `blocks_ | albedo.png`, `nightstand. | gltf`), the mark staying on the line; a word with no
   such place is cut where the line is full.
 - Input: pointer events that know their type (mouse, touch, pen), hover, scroll, key, text input,
-  focus, pointer capture. Hit testing is in the core; the focus owner is in `Context`, with a Tab
-  chain; modifiers travel in `PointerEvent`. A `ScrollEvent` is a wheel, a two-finger swipe of a
+  focus, pointer capture. Hit testing is in the core (`View::hitTest`): the topmost view under
+  the pointer takes it. `setUserInteractionEnabled(false)` takes a view out with everything in
+  it — a label or an icon inside a control; `setPassesPointerThrough(true)` takes out the view
+  alone and leaves its subviews theirs — a layer that only places controls over something else,
+  where the pointer between the controls belongs to what is behind the layer. The focus owner is
+  in `Context`, with a Tab chain; modifiers travel in `PointerEvent`. A `ScrollEvent` is a wheel, a two-finger swipe of a
   trackpad (`isTrackpad`) or a pinch (`magnification`: the share the fingers moved apart by; the
   delta is zero then). A swipe belongs to the view that took its first event
   (`Context::handleScroll`): what moves under the pointer while it lasts — a form scrolling a
@@ -104,6 +108,11 @@ below).
   label column, so the fields of neighboring rows align; an editor that keeps its own size is
   placed by what it is — a `Toggle` goes to the right edge and the label takes the rest of the
   row (`PropertyRowPlacement::Trailing`), anything else stays at the start of the field column.
+  A filling editor that has a least width (`Layout::setMinWidth`: the well of an asset) goes
+  under the label, the whole width of the row, in a form too narrow for the two in a line — the
+  row is a wrapping one (`Layout::setFlexWrap`, the lines centered by `setAlignContent`, their
+  gap `PropertyRowAppearance::wrapGap` through `setRowGap`); an editor without one shrinks with
+  the row as before.
   A row may carry a description under its title and a tooltip over it. A row whose editor is a
   `NumberField` scrubs it: the label is a drag handle (`NumberField::beginScrub` / `scrub` /
   `endScrub`; a pixel is a hundredth of the value, never more than a hundredth of the range,

@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.22)
 project(Foundation)
 
-# The folder builds on its own (this folder alone, as in the read-only mirror
-# toyship-studio/Foundation) and inside the engine alike: it depends on nothing but the C++
-# standard library and the threads of the system.
+# Foundation is the base Fern stands on, and a part of its folder: it has no repository of its
+# own, whoever takes Fern takes it along (Fern/CMakeLists.txt adds this folder). It depends on
+# nothing but the C++ standard library and the threads of the system.
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 

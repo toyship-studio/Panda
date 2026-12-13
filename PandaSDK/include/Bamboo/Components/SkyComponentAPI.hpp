@@ -15,7 +15,8 @@ namespace SkyComponentAPI {
     // night dims it).
     void setEnvironmentIntensity(EntityHandle entity, float intensity);
     // The environment map: the sky it shows and the light of that sky (another map is baked for
-    // the light in a frame). An empty handle — the built-in sky.
+    // the light in a frame). An empty handle — the sky of the air: it follows the sun of the
+    // world, so a day that turns to night only turns its sun.
     void setEnvironmentMap(EntityHandle entity, TextureHandle map);
     // This sky becomes the sky of the world; the others are spares.
     void setMain(EntityHandle entity);

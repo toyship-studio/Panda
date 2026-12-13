@@ -19,13 +19,12 @@
 #include <Panda/Terrain/FloraDistances.hpp>
 #include <Panda/Terrain/FloraSettings.hpp>
 #include <Panda/Terrain/TerrainComponents.hpp>
-#include <Panda/Terrain/TerrainData2D.hpp>
-#include <Panda/Terrain/TerrainData3D.hpp>
+#include <Panda/Terrain/TerrainData.hpp>
 #include <Panda/Terrain/TerrainFlora.hpp>
 #include <Panda/Terrain/TerrainLodSettings.hpp>
 #include <Panda/Terrain/TerrainResources.hpp>
 #include <Panda/Terrain/TerrainSerialization.hpp>
-#include <Panda/Terrain/TerrainTrees.hpp>
+#include <Panda/Terrain/FloraPoints.hpp>
 #include <Panda/Terrain/TerrainVertex.hpp>
 
 #include <sstream>
@@ -41,29 +40,19 @@ namespace {
 
     Panda::TerrainTool *s_tool = nullptr; // the viewport tool — owned by the editor registry
 
-    // ---- Terrain 2D / 3D inspector sections: a reference to the asset and the material, physics.
-    // Landscape data (heights/flora/brushes) is edited in the ASSET TAB (the document model) —
-    // the Open Terrain Editor button opens it.
+    // ---- The inspector section of the terrain: what the WORLD says of it — which terrain, with
+    // which material, with physics or without. The land itself (the heights, the ground, the
+    // vegetation, the brushes) is the .terrain file and is edited in its tab; it opens as every
+    // asset a field names does, by a double click on the field.
 
-    void addOpenTerrainEditorButton(CollapsibleSection &section, uint32_t terrainAssetId) {
-        if (terrainAssetId == 0) { return; } // no terrain assigned — nothing to edit
-        auto open = makeFormButton("Open Terrain Editor", ButtonStyle::AccentOutline, [terrainAssetId] {
-            editorHost().openAsset(Panda::AssetId(terrainAssetId));
-        });
-        section.addContent(makeFormButtonRow({open}));
-    }
-
-    template<typename Component>
-    void buildTerrainComponentSection(
-        CollapsibleSection &section, const ComponentInspectorContext &context, const char *terrainKind
-    ) {
+    void buildTerrainComponentSection(CollapsibleSection &section, const ComponentInspectorContext &context) {
+        using Component = Panda::TerrainComponent;
         Panda::Entity primary = context.entities.front();
         auto data = std::make_shared<Component>(primary.getComponent<Component>());
         Panda::World *world = &context.world;
         const std::vector<Panda::Entity> entities = context.entities;
         auto emit = [world, entities, data] { commitComponent<Component>(*world, entities, *data); };
-        addOpenTerrainEditorButton(section, static_cast<uint32_t>(data->terrain.getId()));
-        addAssetRow(section, "Terrain", terrainKind, static_cast<uint32_t>(data->terrain.getId()), [data, emit](uint32_t id) {
+        addAssetRow(section, "Terrain", "terrain", static_cast<uint32_t>(data->terrain.getId()), [data, emit](uint32_t id) {
             data->terrain = assetRefOf(id);
             emit();
         }, "terrain");
@@ -122,28 +111,17 @@ namespace {
         addDistanceRow(section, "Imposter Distance", 0.f, 16000.f, flora, &Flora::imposter);
     }
 
-    // ---- "New Terrain" / "New Terrain 3D": an empty terrain is created flat (no noise, no generation).
+    // ---- "New Terrain": an empty terrain is created flat (no noise, no generation).
 
-    Panda::path_t createTerrain2D(const Panda::path_t &directory) {
+    Panda::path_t createTerrain(const Panda::path_t &directory) {
         const Panda::path_t path = uniqueAssetPath(directory, "Terrain", ".terrain");
         // cellSize 2: a height detail of 1 m is excessive for the relief, while memory grows
         // quadratically — the same meters with a grid four times smaller.
         std::ostringstream bytes;
-        Panda::TerrainSerialization::write2D(
-            bytes, Panda::TerrainData2D::makeFlat(128, 128, 2.f), Panda::FloraSettings{}, Panda::TerrainTrees{}
+        Panda::TerrainSerialization::write(
+            bytes, Panda::TerrainData::makeFlat(128, 128, 2.f), Panda::FloraSettings{}, Panda::FloraPoints{},
+            Panda::FloraPoints{}
         );
-        std::string error;
-        if (!Fern::writeFileAtomically(path, bytes.view(), &error)) {
-            LOG_ERROR_EDITOR("The terrain is not made: %s.", error.c_str());
-            return {};
-        }
-        return path;
-    }
-
-    Panda::path_t createTerrain3D(const Panda::path_t &directory) {
-        const Panda::path_t path = uniqueAssetPath(directory, "Terrain3D", ".terrain");
-        std::ostringstream bytes;
-        Panda::TerrainSerialization::write3D(bytes, Panda::TerrainData3D::makeFlat(128, 48, 128, 1.f, 8));
         std::string error;
         if (!Fern::writeFileAtomically(path, bytes.view(), &error)) {
             LOG_ERROR_EDITOR("The terrain is not made: %s.", error.c_str());
@@ -160,25 +138,12 @@ namespace {
         values[2] = stats.rebuilds;
     }
 
-    // ---- Terrain material previews: the primitive shows pure layer 1. The convention of a layered
-    // shader: the set of fields layer1..4Texture / layerNColor, the weights are the vertex color
-    // (fragColor); it works both for built-in shaders (fields from the template) and for user ones
-    // (from SPIRV reflection). For a 2D terrain the weights live in the splatmap, and the vertex
-    // is thin (TerrainVertex).
+    // ---- The preview of a terrain material: the primitive shows pure layer 1. The layer weights
+    // of a terrain live in the splatmap and its vertex is thin (TerrainVertex), so the primitive
+    // is packed into that format and gets a splatmap of one texel.
 
-    bool usesLayerWeights(Panda::MaterialAsset &material) {
-        bool hasFirstTexture = false;
-        bool hasLastColor = false;
-        for (const Panda::MaterialField &field : material.getInputs().inputs) {
-            if (field.name == "layer1Texture") { hasFirstTexture = true; }
-            if (field.name == "layer4Color") { hasLastColor = true; }
-        }
-        return hasFirstTexture && hasLastColor;
-    }
-
-    bool isThinTerrainMaterial(Panda::MaterialAsset &material) {
-        return usesLayerWeights(material) &&
-               material.getShaderAsset().getId() == Panda::Terrain::Resources::shader2D.getId();
+    bool isTerrainMaterial(Panda::MaterialAsset &material) {
+        return material.getShaderAsset().getId() == Panda::Terrain::Resources::shader.getId();
     }
 
     Miren::VertexLayoutHandle thinVertexLayout() {
@@ -205,11 +170,8 @@ namespace {
         Miren::addViewInputTexture(view, "splatmap", s_splatmap);
     }
 
-    std::unique_ptr<AssetEditor> createEditor2D(const AssetEditorContext &context) {
-        return std::make_unique<TerrainAssetEditor>(context, /*voxels*/ false);
-    }
-    std::unique_ptr<AssetEditor> createEditor3D(const AssetEditorContext &context) {
-        return std::make_unique<TerrainAssetEditor>(context, /*voxels*/ true);
+    std::unique_ptr<AssetEditor> createEditor(const AssetEditorContext &context) {
+        return std::make_unique<TerrainAssetEditor>(context);
     }
 
 } // namespace
@@ -222,32 +184,18 @@ Panda::TerrainTool &terrainTool() {
 void registerExtensions(EditorExtensions &extensions) {
     extensions.iconFolders.push_back("terrain-icons"); // the module's editor/resources/terrain-icons → the editor bundle
 
-    ComponentInspector terrain2d;
-    terrain2d.component = "terrain2dComponent";
-    terrain2d.displayName = "Terrain 2D";
-    terrain2d.icon = Ic::Terrain;
-    terrain2d.setPresence = setComponentPresence<Panda::Terrain2DComponent>;
-    terrain2d.build = [](CollapsibleSection &section, const ComponentInspectorContext &context) {
-        buildTerrainComponentSection<Panda::Terrain2DComponent>(section, context, "terrain2d");
-    };
-    extensions.componentInspectors.add(std::move(terrain2d));
+    ComponentInspector inspector;
+    inspector.component = "terrainComponent";
+    inspector.displayName = "Terrain";
+    inspector.icon = Ic::Terrain;
+    inspector.setPresence = setComponentPresence<Panda::TerrainComponent>;
+    inspector.build = buildTerrainComponentSection;
+    extensions.componentInspectors.add(std::move(inspector));
 
-    ComponentInspector terrain3d;
-    terrain3d.component = "terrain3dComponent";
-    terrain3d.displayName = "Terrain 3D";
-    terrain3d.icon = Ic::Terrain;
-    terrain3d.setPresence = setComponentPresence<Panda::Terrain3DComponent>;
-    terrain3d.build = [](CollapsibleSection &section, const ComponentInspectorContext &context) {
-        buildTerrainComponentSection<Panda::Terrain3DComponent>(section, context, "terrain3d");
-    };
-    extensions.componentInspectors.add(std::move(terrain3d));
-
-    const Color terrainColor(0x86A65BFF);
-    extensions.assetKinds.add({"terrain2d", Ic::Terrain, terrainColor, createEditor2D});
-    extensions.assetKinds.add({"terrain3d", Ic::Terrain, terrainColor, createEditor3D});
-
-    extensions.assetCreators.push_back({"Terrain", createTerrain2D});      // flat 128×128 heightmap
-    extensions.assetCreators.push_back({"Terrain 3D", createTerrain3D});   // voxel, flat ground
+    // The form of a terrain stands at the right of the Scene: its brushes work in the Scene, and
+    // what a row of it changes is seen there at once.
+    extensions.assetKinds.add({"terrain", Ic::Terrain, Color(0x86A65BFF), createEditor, Dock::Right});
+    extensions.assetCreators.push_back({"Terrain", createTerrain}); // flat 128×128
 
     s_tool = static_cast<Panda::TerrainTool *>(&extensions.viewportTools.add(std::make_unique<Panda::TerrainTool>()));
 
@@ -256,19 +204,12 @@ void registerExtensions(EditorExtensions &extensions) {
 
     extensions.statistics.push_back({"FLORA", {"Blocks", "Plants", "Rebuilds"}, collectFloraStatistics});
 
-    // Preview: 2D — thin vertices + the splatmap placeholder; the other layered ones — weights
-    // (1,0,0,0) in the vertex color.
-    MaterialPreview thin;
-    thin.matches = isThinTerrainMaterial;
-    thin.vertexColor = Panda::Color(1.f, 0.f, 0.f, 0.f);
-    thin.vertexLayout = thinVertexLayout;
-    thin.packVertices = packThinVertices;
-    thin.bindInputs = bindSplatmapStub;
-    extensions.materialPreviews.push_back(thin);
-    MaterialPreview layered;
-    layered.matches = usesLayerWeights;
-    layered.vertexColor = Panda::Color(1.f, 0.f, 0.f, 0.f);
-    extensions.materialPreviews.push_back(layered);
+    MaterialPreview preview;
+    preview.matches = isTerrainMaterial;
+    preview.vertexLayout = thinVertexLayout;
+    preview.packVertices = packThinVertices;
+    preview.bindInputs = bindSplatmapStub;
+    extensions.materialPreviews.push_back(preview);
 }
 
 } // namespace TerrainEditor

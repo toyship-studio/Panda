@@ -34,14 +34,21 @@ public:
 // open from the "+" of a dock and from the menu bar; the coordinator puts its own documents (the
 // open worlds) into tabs that stay in their dock. A document that is open already is brought
 // forward, never opened twice.
+// Where a tab opens is said by the kind of its document (PandaEditorKit/Dock.hpp): the kind of
+// the asset, the type of the document of the registry — unless a dock was named (its "+", the
+// saved layout).
 class EditorTabs final {
 public:
     EditorTabs(DockManager *docks, EditorTabsHost *host);
     ~EditorTabs();
 
-    // The asset in its tab, in the center unless its tab is somewhere already. false — no such asset.
+    // The asset in its tab, in the dock of its kind (AssetKindUi::dock) unless its tab is somewhere
+    // already. false — no such asset.
     bool openAsset(Panda::AssetId asset);
-    // A document of the registry (EditorExtensions::documentTypes) in the dock; an open one is activated.
+    // A document of the registry (EditorExtensions::documentTypes): in the dock of its type
+    // (DocumentType::dock), or in the dock named — the one whose "+" offered it; an open one is
+    // activated where it is.
+    void openDocumentType(const std::string &typeId);
     void openDocumentType(const std::string &typeId, Dock dock);
     // A document the coordinator makes itself (an open world), in a tab that stays in its dock and
     // is not saved with the layout: the coordinator opens it again from its own list.
@@ -87,6 +94,7 @@ private:
     TabEntry *findEntry(const Document *document);
     std::string assetTitle(Panda::AssetId asset) const;
     const char *assetIcon(Panda::AssetId asset) const;
+    Dock assetDock(Panda::AssetId asset) const; // the dock of the kind of the asset
     void openAssetTab(Panda::AssetId asset, Dock dock);
     // pinnedToDock — the tab stays in the dock and is not saved with the layout (openDocument).
     void openEntry(TabEntry entry, Dock dock, bool pinnedToDock = false);

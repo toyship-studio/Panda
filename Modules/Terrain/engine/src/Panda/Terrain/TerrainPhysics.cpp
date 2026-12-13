@@ -4,10 +4,7 @@
 #include "Panda/Physics/Box3DHandles.hpp"
 #include "Panda/Physics/Physics3D.hpp"
 #include "Panda/Prefabs/PrefabAsset.hpp"
-#include "Panda/Renderer/Vertex.hpp"
-#include "Panda/Terrain/Terrain2DAsset.hpp"
-#include "Panda/Terrain/Terrain3DAsset.hpp"
-#include "Panda/Terrain/TerrainMesher3D.hpp"
+#include "Panda/Terrain/TerrainAsset.hpp"
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -49,9 +46,9 @@ namespace TerrainPhysics {
             return b3CreateBody(worldId, &bodyDef);
         }
 
-        void createHeightFieldShape(b3BodyId bodyId, Entity entity, Terrain2DAsset &asset,
+        void createHeightFieldShape(b3BodyId bodyId, Entity entity, TerrainAsset &asset,
                                     RuntimeBody &runtime) {
-            const TerrainData2D &data = asset.getData();
+            const TerrainData &data = asset.getData();
             const glm::vec3 scale = glm::abs(entity.calculateWorldSpaceTransform().getScale());
 
             // b3CreateHeightField is several full passes over the map (height compression,
@@ -66,13 +63,13 @@ namespace TerrainPhysics {
                 float maxHeight = 0.f;
                 asset.getHeightBounds(minHeight, maxHeight);
                 b3HeightFieldDef def = {};
-                // The heights are stored as uint16 (see TerrainData2D), while box3d expects float*.
+                // The heights are stored as uint16 (see TerrainData), while box3d expects float*.
                 // It reads the array ONLY at creation and builds its own compressed structure,
                 // so they are expanded into a temporary buffer for the duration of the call instead
                 // of keeping a second copy of the relief in memory.
                 std::vector<float> heightsFloat(data.heights.size());
                 for (size_t i = 0; i < data.heights.size(); i++) {
-                    heightsFloat[i] = TerrainData2D::decodeHeight(data.heights[i]);
+                    heightsFloat[i] = TerrainData::decodeHeight(data.heights[i]);
                 }
                 def.heights = heightsFloat.data();
                 def.materialIndices = nullptr; // all cells are material 0 (0xFF — holes, none here)
@@ -108,97 +105,14 @@ namespace TerrainPhysics {
             }
 
             b3ShapeDef shapeDef = terrainShapeDef();
-            b3ShapeId shapeId = b3CreateHeightFieldShape(bodyId, &shapeDef, heightField);
-            runtime.chunkShapes.assign(1, shapeId);
-        }
-
-        // Mesh shape of a single 3d terrain chunk; null — the chunk is empty (no shape is needed).
-        b3ShapeId createChunkMeshShape(
-            b3BodyId bodyId, const TerrainData3D &data, const b3Vec3 &meshScale, uint32_t chunkX,
-            uint32_t chunkY, uint32_t chunkZ, b3MeshData *&outMeshData
-        ) {
-            outMeshData = nullptr;
-            // Physics consumes the same MC geometry as the rendering: buildChunkMesh, the positions
-            // are taken from the vertices.
-            MeshData meshData = TerrainMesher3D::buildChunkMesh(data, chunkX, chunkY, chunkZ);
-            const uint32_t vertexCount =
-                meshData.vertexBufferSize / static_cast<uint32_t>(sizeof(Vertex));
-            const uint32_t triangleCount = meshData.indicesCount / 3;
-            if (vertexCount < 3 || triangleCount == 0) {
-                meshData.vertexBuffer.release();
-                meshData.indices.release();
-                return b3_nullShapeId;
-            }
-            const Vertex *vertices = static_cast<const Vertex *>(meshData.vertexBuffer.data);
-            std::vector<b3Vec3> positions(vertexCount);
-            for (uint32_t i = 0; i < vertexCount; i++) {
-                positions[i] = {vertices[i].pos.x, vertices[i].pos.y, vertices[i].pos.z};
-            }
-            std::vector<int32_t> indices(meshData.indicesCount);
-            const uint32_t *sourceIndices = static_cast<const uint32_t *>(meshData.indices.data);
-            for (uint32_t i = 0; i < meshData.indicesCount; i++) {
-                indices[i] = static_cast<int32_t>(sourceIndices[i]);
-            }
-            meshData.vertexBuffer.release();
-            meshData.indices.release();
-
-            b3MeshDef meshDef = {};
-            meshDef.vertices = positions.data();
-            meshDef.indices = indices.data();
-            meshDef.materialIndices = nullptr;
-            meshDef.vertexCount = static_cast<int>(vertexCount);
-            meshDef.triangleCount = static_cast<int>(triangleCount);
-            // MC does not share vertices between triangles — they are welded for the edge
-            // information (smooth contacts without snagging on internal edges).
-            meshDef.weldVertices = true;
-            meshDef.weldTolerance = 1e-4f;
-            meshDef.useMedianSplit = true; // grid structure — a faster BVH build
-            meshDef.identifyEdges = true;
-            b3MeshData *mesh = b3CreateMesh(&meshDef, nullptr, 0);
-            if (mesh == nullptr) { return b3_nullShapeId; }
-
-            b3ShapeDef shapeDef = terrainShapeDef();
-            b3ShapeId shapeId = b3CreateMeshShape(bodyId, &shapeDef, mesh, meshScale);
-            outMeshData = mesh;
-            return shapeId;
-        }
-
-        void createVoxelMeshShapes(b3BodyId bodyId, Entity entity, Terrain3DAsset &asset,
-                                   RuntimeBody &runtime) {
-            const TerrainData3D &data = asset.getData();
-            const glm::vec3 scale = glm::abs(entity.calculateWorldSpaceTransform().getScale());
-            const b3Vec3 meshScale = {scale.x, scale.y, scale.z};
-            const size_t chunkCount =
-                static_cast<size_t>(data.chunksX()) * data.chunksY() * data.chunksZ();
-            runtime.chunkShapes.assign(chunkCount, b3_nullShapeId);
-            runtime.chunkMeshDatas.assign(chunkCount, nullptr);
-
-            for (uint32_t chunkY = 0; chunkY < data.chunksY(); chunkY++) {
-                for (uint32_t chunkZ = 0; chunkZ < data.chunksZ(); chunkZ++) {
-                    for (uint32_t chunkX = 0; chunkX < data.chunksX(); chunkX++) {
-                        const size_t index =
-                            (static_cast<size_t>(chunkY) * data.chunksZ() + chunkZ) * data.chunksX() +
-                            chunkX;
-                        b3MeshData *meshData = nullptr;
-                        runtime.chunkShapes[index] =
-                            createChunkMeshShape(bodyId, data, meshScale, chunkX, chunkY, chunkZ, meshData);
-                        runtime.chunkMeshDatas[index] = meshData;
-                    }
-                }
-            }
+            runtime.heightShape = b3CreateHeightFieldShape(bodyId, &shapeDef, heightField);
         }
 
         // Resolve of the component reference: .get() filters out both an unloaded asset and a
         // foreign type.
-        Terrain2DAsset *resolveTerrain2D(const AssetRef<Asset> &terrainRef) {
+        TerrainAsset *resolveTerrain(const AssetRef<Asset> &terrainRef) {
             if (!terrainRef) { return nullptr; }
-            Terrain2DAsset *asset = terrainRef.as<Terrain2DAsset>().get();
-            return asset != nullptr && asset->getData().isValid() ? asset : nullptr;
-        }
-
-        Terrain3DAsset *resolveTerrain3D(const AssetRef<Asset> &terrainRef) {
-            if (!terrainRef) { return nullptr; }
-            Terrain3DAsset *asset = terrainRef.as<Terrain3DAsset>().get();
+            TerrainAsset *asset = terrainRef.as<TerrainAsset>().get();
             return asset != nullptr && asset->getData().isValid() ? asset : nullptr;
         }
 
@@ -287,11 +201,11 @@ namespace TerrainPhysics {
 
         // The shapes of the trees of the cells [cellX0, cellX1] × [cellZ0, cellZ1], made again.
         void createTreeShapes(
-            Physics3D &physics, Entity entity, Terrain2DAsset &asset, RuntimeBody &runtime, int cellX0, int cellZ0,
+            Physics3D &physics, Entity entity, TerrainAsset &asset, RuntimeBody &runtime, int cellX0, int cellZ0,
             int cellX1, int cellZ1
         ) {
             const FloraSettings &flora = asset.getFloraSettings();
-            const TerrainTrees &trees = asset.getTrees();
+            const FloraPoints &trees = asset.getPoints(FloraList::Trees);
             // The layers whose trees collide: a prefab that holds a collider.
             struct Kind {
                 uint32_t layer = 0;
@@ -307,9 +221,9 @@ namespace TerrainPhysics {
                     if (!kind.colliders.empty()) { kinds.push_back(std::move(kind)); }
                 }
             }
-            const TerrainData2D &data = asset.getData();
+            const TerrainData &data = asset.getData();
             const glm::vec3 terrainScale = glm::abs(entity.calculateWorldSpaceTransform().getScale());
-            const float cellSize = TerrainTrees::CELL_SIZE;
+            const float cellSize = FloraPoints::CELL_SIZE;
             for (int cellZ = cellZ0; cellZ <= cellZ1; cellZ++) {
                 for (int cellX = cellX0; cellX <= cellX1; cellX++) {
                     const uint64_t key = treeCellKey(cellX, cellZ);
@@ -321,7 +235,7 @@ namespace TerrainPhysics {
                     TreeCell cell;
                     const float x0 = static_cast<float>(cellX) * cellSize;
                     const float z0 = static_cast<float>(cellZ) * cellSize;
-                    trees.forEachIn(x0, z0, x0 + cellSize, z0 + cellSize, [&](const TreeInstance &tree) {
+                    trees.forEachIn(x0, z0, x0 + cellSize, z0 + cellSize, [&](const FloraPoint &tree) {
                         for (const Kind &kind : kinds) {
                             if (kind.layer != tree.layer) { continue; }
                             float height;
@@ -347,21 +261,17 @@ namespace TerrainPhysics {
         }
 
         // …of the whole terrain.
-        void createTreeShapes(Physics3D &physics, Entity entity, Terrain2DAsset &asset, RuntimeBody &runtime) {
-            const TerrainData2D &data = asset.getData();
-            const float cellSize = TerrainTrees::CELL_SIZE;
+        void createTreeShapes(Physics3D &physics, Entity entity, TerrainAsset &asset, RuntimeBody &runtime) {
+            const TerrainData &data = asset.getData();
+            const float cellSize = FloraPoints::CELL_SIZE;
             const int cellsX = static_cast<int>(std::ceil(static_cast<float>(data.cellsX) * data.cellSize / cellSize));
             const int cellsZ = static_cast<int>(std::ceil(static_cast<float>(data.cellsZ) * data.cellSize / cellSize));
             createTreeShapes(physics, entity, asset, runtime, 0, 0, std::max(cellsX - 1, 0), std::max(cellsZ - 1, 0));
         }
 
-        // The mesh and heightfield data a body owns. The shapes that refer to it must be gone.
+        // The heightfield data a body owns. The shape that refers to it must be gone.
         void releaseData(RuntimeBody &runtime) {
             runtime.treeCells.clear(); // their shapes went with the body
-            for (b3MeshData *mesh : runtime.chunkMeshDatas) {
-                if (mesh != nullptr) { b3DestroyMesh(mesh); }
-            }
-            runtime.chunkMeshDatas.clear();
             if (runtime.heightField != nullptr) {
                 b3DestroyHeightField(runtime.heightField);
                 runtime.heightField = nullptr;
@@ -384,22 +294,13 @@ namespace TerrainPhysics {
             const b3WorldId worldId = intToB3WorldId(physics.worldHandle());
             RuntimeBody runtime;
             runtime.entityId = entity.getId();
-            if (entity.hasComponent<Terrain2DComponent>()) {
-                Terrain2DComponent &component = entity.getComponent<Terrain2DComponent>();
-                Terrain2DAsset *asset = component.physicsEnabled ? resolveTerrain2D(component.terrain) : nullptr;
-                if (asset == nullptr) { return; }
-                runtime.body = createStaticBody(worldId, entity);
-                createHeightFieldShape(runtime.body, entity, *asset, runtime);
-                createTreeShapes(physics, entity, *asset, runtime);
-            } else if (entity.hasComponent<Terrain3DComponent>()) {
-                Terrain3DComponent &component = entity.getComponent<Terrain3DComponent>();
-                Terrain3DAsset *asset = component.physicsEnabled ? resolveTerrain3D(component.terrain) : nullptr;
-                if (asset == nullptr) { return; }
-                runtime.body = createStaticBody(worldId, entity);
-                createVoxelMeshShapes(runtime.body, entity, *asset, runtime);
-            } else {
-                return;
-            }
+            if (!entity.hasComponent<TerrainComponent>()) { return; }
+            TerrainComponent &component = entity.getComponent<TerrainComponent>();
+            TerrainAsset *asset = component.physicsEnabled ? resolveTerrain(component.terrain) : nullptr;
+            if (asset == nullptr) { return; }
+            runtime.body = createStaticBody(worldId, entity);
+            createHeightFieldShape(runtime.body, entity, *asset, runtime);
+            createTreeShapes(physics, entity, *asset, runtime);
             physics.registerBody(runtime.body.index1, entity);
             world.trackEntity(entity); // a transform set above the terrain reaches its body
             state.bodies.push_back(std::move(runtime));
@@ -429,14 +330,8 @@ namespace TerrainPhysics {
         Physics3D *physics = world.findContext<Physics3D>();
         if (physics == nullptr) { return; } // no physics module: terrains have no bodies
         world.context<State>();
-        world.getAllEntitiesWith<IdComponent, Terrain2DComponent>().each(
-            [&](IdComponent &idComponent, Terrain2DComponent &) {
-                Entity entity = world.getById(idComponent.id);
-                if (entity.isValid()) { createBody(world, *physics, entity); }
-            }
-        );
-        world.getAllEntitiesWith<IdComponent, Terrain3DComponent>().each(
-            [&](IdComponent &idComponent, Terrain3DComponent &) {
+        world.getAllEntitiesWith<IdComponent, TerrainComponent>().each(
+            [&](IdComponent &idComponent, TerrainComponent &) {
                 Entity entity = world.getById(idComponent.id);
                 if (entity.isValid()) { createBody(world, *physics, entity); }
             }
@@ -478,96 +373,21 @@ namespace TerrainPhysics {
         createBody(world, *physics, entity);
     }
 
-    void voxelsUpdated(World &world, Entity entity, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
-        Physics3D *physicsPtr = world.findContext<Physics3D>();
-        if (physicsPtr == nullptr || !physicsPtr->isInitialized()) { return; }
-        Physics3D &physics = *physicsPtr;
-        RuntimeBody *body = bodyOf(world.findContext<State>(), entity);
-        if (body == nullptr || !entity.hasComponent<Terrain3DComponent>()) { return; }
-        Terrain3DAsset *asset = entity.getComponent<Terrain3DComponent>().terrain.as<Terrain3DAsset>().get();
-        if (asset == nullptr) { return; }
-        const TerrainData3D &data = asset->getData();
-        if (!data.isValid()) { return; }
-        const size_t chunkCount = static_cast<size_t>(data.chunksX()) * data.chunksY() * data.chunksZ();
-        if (body->chunkShapes.size() != chunkCount) { return; } // asset resize at runtime is not supported
-
-        const b3WorldId worldId = intToB3WorldId(physics.worldHandle());
-        const glm::vec3 scale = glm::abs(entity.calculateWorldSpaceTransform().getScale());
-        const b3Vec3 meshScale = {scale.x, scale.y, scale.z};
-
-        // A voxel affects the field within a margin of 2 (density + gradient) — the same chunks
-        // as the rendering.
-        constexpr int SPREAD = 2;
-        const int chunkCells = static_cast<int>(TerrainData3D::CHUNK_CELLS);
-        const auto chunkOf = [chunkCells](int value, int chunks) {
-            return std::clamp(value / chunkCells, 0, chunks - 1);
-        };
-        const int chunksX = static_cast<int>(data.chunksX());
-        const int chunksY = static_cast<int>(data.chunksY());
-        const int chunksZ = static_cast<int>(data.chunksZ());
-        const int minChunkX = chunkOf(minX - SPREAD, chunksX);
-        const int minChunkY = chunkOf(minY - SPREAD, chunksY);
-        const int minChunkZ = chunkOf(minZ - SPREAD, chunksZ);
-        const int maxChunkX = chunkOf(maxX + SPREAD, chunksX);
-        const int maxChunkY = chunkOf(maxY + SPREAD, chunksY);
-        const int maxChunkZ = chunkOf(maxZ + SPREAD, chunksZ);
-
-        for (int chunkY = minChunkY; chunkY <= maxChunkY; chunkY++) {
-            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
-                for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
-                    const size_t index =
-                        (static_cast<size_t>(chunkY) * chunksZ + chunkZ) * chunksX + chunkX;
-                    if (B3_IS_NON_NULL(body->chunkShapes[index])) {
-                        b3DestroyShape(body->chunkShapes[index], false);
-                        body->chunkShapes[index] = b3_nullShapeId;
-                    }
-                    if (body->chunkMeshDatas[index] != nullptr) {
-                        b3DestroyMesh(body->chunkMeshDatas[index]);
-                        body->chunkMeshDatas[index] = nullptr;
-                    }
-                    b3MeshData *meshData = nullptr;
-                    body->chunkShapes[index] = createChunkMeshShape(
-                        body->body, data, meshScale, static_cast<uint32_t>(chunkX),
-                        static_cast<uint32_t>(chunkY), static_cast<uint32_t>(chunkZ), meshData
-                    );
-                    body->chunkMeshDatas[index] = meshData;
-                }
-            }
-        }
-
-        // Wake up the bodies above the edit (sleeping ones will not notice the disappearance of
-        // the support).
-        const glm::mat4 transform = entity.calculateWorldSpaceTransform().getLocalTransform();
-        const glm::vec3 localMin(
-            (minX - SPREAD) * data.cellSize, (minY - SPREAD) * data.cellSize,
-            (minZ - SPREAD) * data.cellSize
-        );
-        const glm::vec3 localMax(
-            (maxX + 1 + SPREAD) * data.cellSize, (maxY + 1 + SPREAD) * data.cellSize,
-            (maxZ + 1 + SPREAD) * data.cellSize
-        );
-        glm::vec3 worldMin, worldMax;
-        localBoxToWorldAABB(transform, localMin, localMax, worldMin, worldMax);
-        wakeBodiesInAABB(worldId, worldMin - glm::vec3(0.5f), worldMax + glm::vec3(0.5f));
-    }
-
     void heightsUpdated(World &world, Entity entity, uint32_t minX, uint32_t minZ, uint32_t maxX, uint32_t maxZ) {
         Physics3D *physicsPtr = world.findContext<Physics3D>();
         if (physicsPtr == nullptr || !physicsPtr->isInitialized()) { return; }
         Physics3D &physics = *physicsPtr;
         RuntimeBody *body = bodyOf(world.findContext<State>(), entity);
-        if (body == nullptr || !entity.hasComponent<Terrain2DComponent>()) { return; }
-        Terrain2DAsset *asset = entity.getComponent<Terrain2DComponent>().terrain.as<Terrain2DAsset>().get();
+        if (body == nullptr || !entity.hasComponent<TerrainComponent>()) { return; }
+        TerrainAsset *asset = entity.getComponent<TerrainComponent>().terrain.as<TerrainAsset>().get();
         if (asset == nullptr) { return; }
-        const TerrainData2D &data = asset->getData();
+        const TerrainData &data = asset->getData();
         if (!data.isValid()) { return; }
         const b3WorldId worldId = intToB3WorldId(physics.worldHandle());
 
         // The heightfield is re-created as a whole (box3d stores it compressed, there are no
         // point edits).
-        if (!body->chunkShapes.empty() && B3_IS_NON_NULL(body->chunkShapes[0])) {
-            b3DestroyShape(body->chunkShapes[0], false);
-        }
+        if (B3_IS_NON_NULL(body->heightShape)) { b3DestroyShape(body->heightShape, false); }
         if (body->heightField != nullptr) {
             b3DestroyHeightField(body->heightField);
             body->heightField = nullptr;
@@ -575,16 +395,16 @@ namespace TerrainPhysics {
         createHeightFieldShape(body->body, entity, *asset, *body);
         // The trees stand on the relief: those of the cells the edit reaches settle again.
         {
-            const float cellSize = TerrainTrees::CELL_SIZE;
+            const float cellSize = FloraPoints::CELL_SIZE;
             const auto cellOf = [&](uint32_t vertex) { return static_cast<int>(std::floor(static_cast<float>(vertex) * data.cellSize / cellSize)); };
             createTreeShapes(physics, entity, *asset, *body, cellOf(minX), cellOf(minZ), cellOf(maxX), cellOf(maxZ));
         }
 
         const glm::mat4 transform = entity.calculateWorldSpaceTransform().getLocalTransform();
-        float minHeight = TerrainData2D::decodeHeight(data.heights[0]);
+        float minHeight = TerrainData::decodeHeight(data.heights[0]);
         float maxHeight = minHeight;
         for (uint16_t raw : data.heights) {
-            const float height = TerrainData2D::decodeHeight(raw);
+            const float height = TerrainData::decodeHeight(raw);
             minHeight = std::min(minHeight, height);
             maxHeight = std::max(maxHeight, height);
         }

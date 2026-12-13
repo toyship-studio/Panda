@@ -7,15 +7,15 @@ namespace Fern {
 namespace {
     std::string s_windowClass;
     std::string s_appId;
-    bool s_startsInBackground = false;
+    bool s_unattended = false;
 } // namespace
 
-void setStartsInBackground(bool background) {
-    s_startsInBackground = background;
+void setUnattended(bool unattended) {
+    s_unattended = unattended;
 }
 
-bool startsInBackground() {
-    return s_startsInBackground;
+bool isUnattended() {
+    return s_unattended;
 }
 
 void setDesktopIdentity(const char *windowClass, const char *appId) {

@@ -4,12 +4,13 @@
 #include "Panda/TerrainEditor/TerrainDocumentOps.hpp"
 #include "Panda/TerrainEditor/TerrainIcons.hpp"
 
+#include <PandaEditorKit/EditorHost.hpp>
 #include <PandaEditorKit/Widgets/FormWidgets.hpp>
 #include <PandaEditorKit/Widgets/Icons.hpp>
 #include <PandaEditorKit/Widgets/Typography.hpp>
 
-#include <Panda/Terrain/Terrain2DAsset.hpp>
-#include <Panda/Terrain/Terrain3DAsset.hpp>
+#include <Foundation/Foundation.hpp>
+#include <Panda/Terrain/TerrainAsset.hpp>
 
 #include <algorithm>
 #include <cstdio>
@@ -24,131 +25,82 @@ using namespace PandaUI;
 
 namespace {
 
-    // ------------------------------------------------------------------ form building blocks
+    // ------------------------------------------------------------------ what the pages share
 
-    // A row of the layer list: kind icon + name + caption + visibility toggle. A click
-    // on the row selects the layer (its settings open as a section below).
-    class LayerRow final : public Control {
-    public:
-        LayerRow(
-            const char *icon, const std::string &title, const std::string &caption, bool enabled,
-            bool selected, std::function<void()> onSelect, std::function<void(bool)> onToggle
-        )
-            : m_selected(selected)
-            , m_enabled(enabled)
-            , m_onSelect(std::move(onSelect)) {
-            setCursor(Cursor::PointingHand);
-            layout().setFlexDirection(FlexDirection::Row);
-            layout().setAlignItems(Align::Center);
-            layout().setGap(10.f);
-            layout().setPadding(Edge::Horizontal, 8.f);
-            layout().setPadding(Edge::Vertical, 5.f);
-            surface().setCornerRadius(6.f);
-
-            m_icon = makeIcon(icon, 30.f);
-            addSubview(m_icon);
-
-            auto texts = std::make_shared<Panel>();
-            texts->setBackgroundColor(Color(0x00000000));
-            texts->setUserInteractionEnabled(false);
-            texts->layout().setFlexDirection(FlexDirection::Column);
-            texts->layout().setFlexGrow(1.f);
-            texts->layout().setFlexShrink(1.f);
-            auto titleLabel = std::make_shared<Label>(title);
-            titleLabel->setFont(Typo::Body);
-            titleLabel->setTextRole(enabled ? TextRole::Primary : TextRole::Disabled);
-            texts->addSubview(titleLabel);
-            auto captionLabel = std::make_shared<Label>(caption);
-            captionLabel->setFont(Typo::Caption);
-            captionLabel->setTextRole(TextRole::Dim);
-            texts->addSubview(captionLabel);
-            addSubview(texts);
-
-            auto eye = std::make_shared<Toggle>();
-            eye->setOn(enabled);
-            eye->setTooltip("Layer visibility");
-            eye->setOnValueChanged([onToggle = std::move(onToggle)](Toggle &t) {
-                if (onToggle) { onToggle(t.isOn()); }
-            });
-            addSubview(eye);
-            applyStyle();
-        }
-
-    private:
-        void performPrimaryAction() override {
-            if (m_onSelect) { m_onSelect(); }
-        }
-        void controlStateChanged(ControlState, ControlState) override {
-            applyStyle();
-        }
-        void themeChanged() override {
-            applyStyle();
-        }
-        void applyStyle() {
-            const Theme &t = Theme::current();
-            m_icon->setTintColor(!m_enabled ? t.textDisabled : (m_selected ? t.accentText : t.textMuted));
-            if (m_selected) {
-                setBackgroundColor(t.accentSoft);
-            } else {
-                setBackgroundColor(hasControlState(ControlState::Hovered) ? t.rowHover : Color(0x00000000));
-            }
-        }
-
-        bool m_selected;
-        bool m_enabled;
-        std::shared_ptr<ImageView> m_icon;
-        std::function<void()> m_onSelect;
-    };
-
-    // Editing a copy of the data + sending the intent — the common framework of the form rows.
-    template<typename Data>
-    struct Editing {
-        std::shared_ptr<Data> data;
+    // What a page is built from: the terrain of the tab, the host of the form and a copy of the
+    // vegetation settings — an edit changes the copy and sends it whole (editFlora puts it into
+    // the asset with an undo command).
+    struct Form {
+        Panda::AssetId id;
+        TerrainFormHost host;
+        Panda::TerrainAsset *asset = nullptr; // for the build only: a callback takes the asset by its id
+        std::shared_ptr<Panda::FloraSettings> flora;
         std::function<void()> emit;
     };
 
-    template<typename Data>
-    void addNumber(
-        CollapsibleSection &section, const Editing<Data> &editing, const char *title, float min, float max,
-        float value, std::function<void(Data &, float)> apply
-    ) {
-        auto field = std::make_shared<NumberField>();
-        field->setFont(Typo::Value);
-        field->setRange(min, max);
-        field->setValue(value);
-        field->setOnValueChanged([editing, apply = std::move(apply)](NumberField &f) {
-            apply(*editing.data, f.getValue());
-            editing.emit();
-        });
-        section.addContent(std::make_shared<PropertyRow>(title, field));
+    // The way to a page: the state names it and the form is rebuilt there. A brush that was up
+    // does not fit the new page and is put down by that rebuild (bindBrush).
+    std::function<void()> go(const TerrainFormHost &host, TerrainPage page, uint32_t layer = 0) {
+        return [host, page, layer] {
+            host.state->page = page;
+            if (page == TerrainPage::GrassLayer) { host.state->grassLayer = layer; }
+            if (page == TerrainPage::TreeLayer) { host.state->treeLayer = layer; }
+            host.rebuild();
+        };
     }
 
-    template<typename Data>
-    void addToggle(
-        CollapsibleSection &section, const Editing<Data> &editing, const char *title, bool value,
-        std::function<void(Data &, bool)> apply
+    // The path at the top of a page: the pages above it, then its own name.
+    void addPath(
+        View &container, const TerrainFormHost &host, std::initializer_list<std::pair<const char *, TerrainPage>> above,
+        const std::string &title
     ) {
-        auto toggle = std::make_shared<Toggle>();
-        toggle->setOn(value);
-        toggle->setOnValueChanged([editing, apply = std::move(apply)](Toggle &t) {
-            apply(*editing.data, t.isOn());
-            editing.emit();
-        });
-        section.addContent(std::make_shared<PropertyRow>(title, toggle, false));
+        std::vector<FormPathStep> steps;
+        for (const auto &[name, page] : above) { steps.push_back({name, go(host, page)}); }
+        steps.push_back({title, nullptr});
+        container.addSubview(makeFormPath(std::move(steps)));
     }
 
-    template<typename Data>
-    void addColor(
-        CollapsibleSection &section, const Editing<Data> &editing, const char *title, const Panda::Color &value,
-        std::function<void(Data &, const Panda::Color &)> apply
-    ) {
-        auto well = std::make_shared<ColorWell>(Color(value.r, value.g, value.b, value.a));
-        well->setOnColorChanged([editing, apply = std::move(apply)](ColorWell &w) {
-            const Color c = w.getColor();
-            apply(*editing.data, Panda::Color(c.r, c.g, c.b, c.a));
-            editing.emit();
+    // A count a person reads at a glance: "28 680".
+    std::string formatCount(size_t value) {
+        std::string digits = std::to_string(value);
+        for (int position = static_cast<int>(digits.size()) - 3; position > 0; position -= 3) {
+            digits.insert(static_cast<size_t>(position), " ");
+        }
+        return digits;
+    }
+
+    std::string counted(size_t count, const char *one, const char *many) {
+        return formatCount(count) + " " + (count == 1 ? one : many);
+    }
+
+    // The points of every layer of a list, by the order of the layers — in a single pass.
+    template<typename Layer>
+    std::vector<size_t> pointCounts(const Panda::TerrainAsset &asset, Panda::FloraList list, const std::vector<Layer> &layers) {
+        std::vector<size_t> counts(layers.size(), 0);
+        asset.getPoints(list).forEach([&](const Panda::FloraPoint &point) {
+            for (size_t i = 0; i < layers.size(); i++) {
+                if (layers[i].id == point.layer) {
+                    counts[i]++;
+                    break;
+                }
+            }
         });
-        section.addContent(std::make_shared<PropertyRow>(title, well, false));
+        return counts;
+    }
+
+    template<typename Layer>
+    size_t indexOfLayer(const std::vector<Layer> &layers, uint32_t id) {
+        for (size_t i = 0; i < layers.size(); i++) {
+            if (layers[i].id == id) { return i; }
+        }
+        return layers.size();
+    }
+
+    template<typename Layer>
+    uint32_t nextLayerId(const std::vector<Layer> &layers) {
+        uint32_t maxId = 0;
+        for (const Layer &layer : layers) { maxId = std::max(maxId, layer.id); }
+        return maxId + 1;
     }
 
     void addSlider(
@@ -162,617 +114,693 @@ namespace {
         section.addContent(std::make_shared<PropertyRow>(title, slider));
     }
 
-    void addCombobox(
-        CollapsibleSection &section, const char *title, std::vector<std::string> items, int selected,
-        std::function<void(int)> apply
-    ) {
-        auto combobox = std::make_shared<Combobox>();
-        combobox->setItems(std::move(items));
-        combobox->setSelectedIndex(selected);
-        combobox->setOnSelectionChanged([apply = std::move(apply)](Combobox &c) { apply(c.selectedIndex()); });
-        section.addContent(std::make_shared<PropertyRow>(title, combobox));
+    void addValueRow(CollapsibleSection &section, const char *title, const std::string &value) {
+        auto label = std::make_shared<Label>(value);
+        label->setFont(Typo::Item);
+        label->setTextRole(TextRole::Secondary);
+        section.addContent(std::make_shared<PropertyRow>(title, label, false));
     }
+
+    // ------------------------------------------------------------------ the brush of a page
+
+    // The brush is up on the terrain of this tab, with this tool.
+    bool brushIs(const Form &form, Panda::TerrainToolKind tool) {
+        const Panda::TerrainBrushSettings &brush = form.host.tool->settings();
+        return brush.isActive() && Panda::AssetId(brush.assetId) == form.id && brush.tool == tool;
+    }
+
+    void takeUpBrush(const TerrainFormHost &host, Panda::AssetId id, Panda::TerrainToolKind tool) {
+        Panda::TerrainBrushSettings &brush = host.tool->settings();
+        const Panda::AssetId previous(brush.isActive() ? brush.assetId : 0u);
+        brush.assetId = static_cast<uint32_t>(id);
+        brush.tool = tool;
+        host.tool->settingsChanged();
+        // One brush for the editor: the form of the terrain it was taken from shows it down.
+        if (previous != Panda::AssetId(0) && previous != id) { editorHost().refreshAssetEditors(previous); }
+    }
+
+    void putDownBrush(const TerrainFormHost &host, Panda::AssetId id) {
+        Panda::TerrainBrushSettings &brush = host.tool->settings();
+        if (Panda::AssetId(brush.assetId) != id) { return; } // the brush of another terrain is not this form's
+        brush.tool = Panda::TerrainToolKind::None;
+        brush.assetId = 0;
+        host.tool->settingsChanged();
+    }
+
+    // The section of a brush. Its first row takes the brush up and puts it down: while "Use in
+    // Scene" is on, the left button over the terrain in the Scene is the brush. `aim` names what
+    // the brush edits (the layer of the page) as it is taken up. The rows under it are there
+    // whether the brush is up or not: what it will do is chosen before it is used.
+    std::shared_ptr<CollapsibleSection> makeBrushSection(
+        const Form &form, Panda::TerrainToolKind tool, std::function<void(Panda::TerrainBrushSettings &)> aim = nullptr
+    ) {
+        auto section = makeFormSection("BRUSH");
+        const TerrainFormHost host = form.host;
+        const Panda::AssetId id = form.id;
+        addToggleRow(*section, "Use in Scene", brushIs(form, tool), [host, id, tool, aim = std::move(aim)](bool on) {
+            if (!on) {
+                putDownBrush(host, id);
+                return;
+            }
+            if (aim) { aim(host.tool->settings()); }
+            takeUpBrush(host, id, tool);
+        })->setHelp("The left button in the Scene is the brush");
+        return section;
+    }
+
+    // A choice between the few modes of a brush, all of them in sight. The segments are narrow:
+    // the form of a terrain stands in a side dock.
+    void addBrushModes(
+        CollapsibleSection &section, const char *title, std::initializer_list<const char *> modes, int selected,
+        std::function<void(int)> choose
+    ) {
+        auto control = std::make_shared<SegmentedControl>();
+        SegmentedControlAppearance appearance = control->appearance();
+        appearance.segmentPaddingX = 4.f;
+        appearance.minSegmentWidth = 20.f;
+        control->setAppearance(appearance);
+        control->setSegments(std::vector<std::string>(modes.begin(), modes.end()));
+        control->setSelectedIndex(selected);
+        control->setOnSelectionChanged([choose = std::move(choose)](SegmentedControl &c) {
+            if (c.selectedIndex() >= 0) { choose(c.selectedIndex()); }
+        });
+        section.addContent(std::make_shared<PropertyRow>(title, control));
+    }
+
+    void addBrushRadius(CollapsibleSection &section, const TerrainFormHost &host) {
+        Panda::TerrainTool *tool = host.tool;
+        addSlider(section, "Radius", 1.f, 50.f, tool->settings().radius, [tool](float value) {
+            tool->settings().radius = value;
+            tool->settingsChanged();
+        });
+    }
+
+    // The brush stays with the page it was taken up on. Whatever takes the form elsewhere — a row,
+    // the path, an undo that removes the layer of the page, a placement that needs no brush any
+    // more — ends in a rebuild, and the rebuild puts down a brush that does not fit its page.
+    void bindBrush(const Form &form) {
+        const TerrainEditorState &state = *form.host.state;
+        const Panda::TerrainBrushSettings &brush = form.host.tool->settings();
+        if (!brush.isActive() || Panda::AssetId(brush.assetId) != form.id) { return; }
+        bool fits = false;
+        switch (brush.tool) {
+            case Panda::TerrainToolKind::None: break;
+            case Panda::TerrainToolKind::Sculpt: fits = state.page == TerrainPage::Relief; break;
+            case Panda::TerrainToolKind::Paint: fits = state.page == TerrainPage::Ground; break;
+            case Panda::TerrainToolKind::Grass: {
+                const size_t i = indexOfLayer(form.flora->grass, state.grassLayer);
+                fits = state.page == TerrainPage::GrassLayer && brush.grassLayer == state.grassLayer &&
+                       i < form.flora->grass.size() && form.flora->grass[i].placement != Panda::GrassPlacement::Procedural;
+                break;
+            }
+            case Panda::TerrainToolKind::Trees:
+                fits = state.page == TerrainPage::TreeLayer && brush.treeLayer == state.treeLayer;
+                break;
+        }
+        if (!fits) { putDownBrush(form.host, form.id); }
+    }
+
+    // ------------------------------------------------------------------ the first page
+
+    void buildRootPage(View &container, const Form &form) {
+        const Panda::TerrainData &data = form.asset->getData();
+        char relief[96];
+        std::snprintf(relief, sizeof(relief), "%g × %g m", data.cellsX * data.cellSize, data.cellsZ * data.cellSize);
+        container.addSubview(std::make_shared<FormPageRow>(Ic::Terrain, "Relief", relief, go(form.host, TerrainPage::Relief)));
+        container.addSubview(std::make_shared<FormPageRow>(
+            Ic::Ground, "Ground", counted(Panda::TerrainData::LAYER_COUNT, "layer", "layers"), go(form.host, TerrainPage::Ground)
+        ));
+        const Panda::FloraSettings &flora = *form.flora;
+        container.addSubview(std::make_shared<FormPageRow>(
+            Ic::FloraTuft, "Grass & Bushes", flora.grass.empty() ? "No layers" : counted(flora.grass.size(), "layer", "layers"),
+            go(form.host, TerrainPage::Grass)
+        ));
+        const size_t trees = form.asset->getPoints(Panda::FloraList::Trees).count();
+        container.addSubview(std::make_shared<FormPageRow>(
+            Ic::FloraTree, "Trees",
+            flora.trees.empty() ? "No layers" : counted(flora.trees.size(), "layer", "layers") + " · " + counted(trees, "tree", "trees"),
+            go(form.host, TerrainPage::Trees)
+        ));
+    }
+
+    // ------------------------------------------------------------------ Relief
+
+    void buildReliefPage(View &container, const Form &form) {
+        addPath(container, form.host, {{"Terrain", TerrainPage::Root}}, "Relief");
+        const TerrainFormHost host = form.host;
+        const Panda::AssetId id = form.id;
+        const Panda::TerrainData &data = form.asset->getData();
+        const uint32_t cellsX = data.cellsX;
+        const uint32_t cellsZ = data.cellsZ;
+        const float cellSize = data.cellSize;
+
+        auto grid = makeFormSection("GRID");
+        char text[96];
+        std::snprintf(text, sizeof(text), "%g × %g m", cellsX * cellSize, cellsZ * cellSize);
+        addValueRow(*grid, "Size", text);
+        std::snprintf(text, sizeof(text), "%u × %u", cellsX, cellsZ);
+        addValueRow(*grid, "Cells", text);
+        std::snprintf(text, sizeof(text), "%g m", cellSize);
+        addValueRow(*grid, "Cell", text);
+        auto resize = makeFormButton("Resize…", ButtonStyle::Neutral, nullptr);
+        resize->setOnClick([host, id, cellsX, cellsZ, cellSize](Button &button) {
+            showResizeTerrainDialog(button.getContext(), cellsX, cellsZ, cellSize, [host, id](uint32_t x, uint32_t z) {
+                resizeTerrain(host, id, x, z);
+            });
+        });
+        auto import = makeFormButton("Import Heightmap…", ButtonStyle::Neutral, nullptr);
+        import->setOnClick([host, id](Button &button) {
+            showImportHeightmapDialog(button.getContext(), [host, id](const std::string &path, float heightScale) {
+                importHeightmap(host, id, path, heightScale);
+            });
+        });
+        grid->addContent(makeFormButtonRow({resize}));
+        grid->addContent(makeFormButtonRow({import}));
+        container.addSubview(grid);
+
+        auto section = makeBrushSection(form, Panda::TerrainToolKind::Sculpt);
+        Panda::TerrainTool *tool = host.tool;
+        const Panda::TerrainBrushSettings &brush = tool->settings();
+        int mode = 0;
+        switch (brush.sculptMode) {
+            case Panda::TerrainBrushMode::Flatten: mode = 2; break;
+            case Panda::TerrainBrushMode::Smooth: mode = 3; break;
+            default: mode = brush.subtract ? 1 : 0; break;
+        }
+        addComboRow(*section, "Mode", {"Raise", "Lower", "Flatten", "Smooth"}, mode, [tool](int chosen) {
+            Panda::TerrainBrushSettings &settings = tool->settings();
+            settings.sculptMode = chosen == 2 ? Panda::TerrainBrushMode::Flatten
+                                  : chosen == 3 ? Panda::TerrainBrushMode::Smooth : Panda::TerrainBrushMode::Raise;
+            settings.subtract = chosen == 1;
+            tool->settingsChanged();
+        });
+        addBrushRadius(*section, host);
+        addSlider(*section, "Strength", 0.5f, 20.f, brush.strength, [tool](float value) {
+            tool->settings().strength = value;
+            tool->settingsChanged();
+        });
+        container.addSubview(section);
+    }
+
+    // ------------------------------------------------------------------ Ground
+
+    void buildGroundPage(View &container, const Form &form) {
+        addPath(container, form.host, {{"Terrain", TerrainPage::Root}}, "Ground");
+        const TerrainFormHost host = form.host;
+        auto section = makeBrushSection(form, Panda::TerrainToolKind::Paint);
+        Panda::TerrainTool *tool = host.tool;
+        const Panda::TerrainBrushSettings &brush = tool->settings();
+        // No names of meaning: the layers are numbered as the material of the terrain numbers them.
+        addBrushModes(
+            *section, "Layer", {"1", "2", "3", "4"},
+            std::clamp(brush.paintLayer, 1, static_cast<int>(Panda::TerrainData::LAYER_COUNT)) - 1, [tool](int chosen) {
+                tool->settings().paintLayer = chosen + 1;
+                tool->settingsChanged();
+            }
+        );
+        addBrushRadius(*section, host);
+        addSlider(*section, "Strength", 0.5f, 20.f, brush.paintStrength, [tool](float value) {
+            tool->settings().paintStrength = value;
+            tool->settingsChanged();
+        });
+        section->addContent(makeFormHint("The layers of the material of the terrain, by their numbers."));
+        container.addSubview(section);
+    }
+
+    // ------------------------------------------------------------------ Grass & Bushes
 
     const char *grassIcon(const Panda::GrassLayer &layer) {
         return layer.kind == Panda::GrassKind::Tuft ? Ic::FloraTuft : Ic::FloraGrassMesh;
     }
 
-    std::string grassCaption(const Panda::GrassLayer &layer) {
-        static const char *placements[] = {"procedural", "painted", "procedural + brush"};
-        const char *kind = layer.kind == Panda::GrassKind::Tuft ? "Tuft" : "Mesh";
-        return std::string(kind) + " · " + placements[std::min<uint32_t>(static_cast<uint32_t>(layer.placement), 2u)];
+    // A layer whose placement reads a channel of the painted mask.
+    bool usesMask(Panda::GrassPlacement placement) {
+        return placement == Panda::GrassPlacement::Painted || placement == Panda::GrassPlacement::Combined;
     }
 
     // The first channel of the painted mask not occupied by other painted layers; -1 — all occupied.
     int freeMaskChannel(const Panda::FloraSettings &flora, size_t except) {
         uint32_t used = 0;
         for (size_t i = 0; i < flora.grass.size(); i++) {
-            if (i != except && flora.grass[i].placement != Panda::GrassPlacement::Procedural) {
-                used |= 1u << flora.grass[i].maskChannel;
-            }
+            if (i != except && usesMask(flora.grass[i].placement)) { used |= 1u << flora.grass[i].maskChannel; }
         }
-        for (uint32_t channel = 0; channel < Panda::TerrainData2D::FLORA_MASK_CHANNELS; channel++) {
+        for (uint32_t channel = 0; channel < Panda::TerrainData::FLORA_MASK_CHANNELS; channel++) {
             if (!(used & (1u << channel))) { return static_cast<int>(channel); }
         }
         return -1;
     }
 
-    // ------------------------------------------------------------------ 2D sections
-
-    void buildTerrainSection2D(View &container, uint32_t assetId, const TerrainFormHost &host) {
-        auto section = makeFormSection("TERRAIN");
-        Panda::AssetRef<Panda::Terrain2DAsset> asset{Panda::AssetId(assetId)};
-        const Panda::TerrainData2D &data = asset->getData();
-        char size[128];
-        std::snprintf(
-            size, sizeof(size), "%u × %u cells · %g m  (%g × %g m)", data.cellsX, data.cellsZ, data.cellSize,
-            data.cellsX * data.cellSize, data.cellsZ * data.cellSize
-        );
-        auto sizeLabel = std::make_shared<Label>(size);
-        sizeLabel->setFont(Typo::Value);
-        sizeLabel->setTextRole(TextRole::Secondary);
-        section->addContent(std::make_shared<PropertyRow>("Size", sizeLabel, false));
-
-        const uint32_t cellsX = data.cellsX;
-        const uint32_t cellsZ = data.cellsZ;
-        const float cellSize = data.cellSize;
-        auto resize = makeFormButton("Resize…", ButtonStyle::Neutral, nullptr);
-        resize->setOnClick([host, assetId, cellsX, cellsZ, cellSize](Button &button) {
-            showResizeTerrain2DDialog(button.getContext(), cellsX, cellsZ, cellSize, [host, assetId](uint32_t x, uint32_t z) {
-                resizeTerrain2D(host, Panda::AssetId(assetId), x, z);
-            });
-        });
-        auto import = makeFormButton("Import Heightmap…", ButtonStyle::Neutral, nullptr);
-        import->setOnClick([host, assetId](Button &button) {
-            showImportHeightmapDialog(button.getContext(), [host, assetId](const std::string &path, float heightScale) {
-                importHeightmap(host, Panda::AssetId(assetId), path, heightScale);
-            });
-        });
-        section->addContent(makeFormButtonRow({resize, import}));
-        container.addSubview(section);
+    std::string grassCaption(const Panda::GrassLayer &layer, size_t points) {
+        static const char *placements[] = {"by rules", "painted", "by rules + brush", "by points"};
+        const char *kind = layer.kind == Panda::GrassKind::Tuft ? "Tuft" : "Mesh";
+        std::string caption =
+            std::string(kind) + " · " + placements[std::min<uint32_t>(static_cast<uint32_t>(layer.placement), 3u)];
+        if (layer.placement == Panda::GrassPlacement::Points) { caption += " · " + counted(points, "plant", "plants"); }
+        return caption;
     }
 
-    // One active brush tool and only its parameters. The target of the Grass/Trees brushes is
-    // the layer selected in the list below.
-    void buildToolSection(
-        View &container, const TerrainFormHost &host, const Panda::FloraSettings *flora, bool voxels
-    ) {
-        auto section = makeFormSection("TOOL");
-        Panda::TerrainTool *tool = host.tool;
-        Panda::TerrainBrushSettings *brush = &tool->settings();
-        const auto emit = [tool] { tool->settingsChanged(); };
-
-        std::vector<std::string> names = {"Off", "Sculpt"};
-        std::vector<Panda::TerrainToolKind> kinds = {Panda::TerrainToolKind::None, Panda::TerrainToolKind::Sculpt};
-        if (!voxels) {
-            names.insert(names.end(), {"Paint", "Grass", "Trees"});
-            kinds.insert(
-                kinds.end(),
-                {Panda::TerrainToolKind::Paint, Panda::TerrainToolKind::Grass, Panda::TerrainToolKind::Trees}
-            );
-        }
-        const auto current = std::find(kinds.begin(), kinds.end(), brush->tool);
-        auto tools = std::make_shared<SegmentedControl>();
-        tools->setSegments(names);
-        tools->setSelectedIndex(current == kinds.end() ? 0 : static_cast<int>(current - kinds.begin()));
-        tools->layout().setMargin(Edge::Vertical, 4.f);
-        tools->setOnSelectionChanged([brush, emit, kinds, rebuild = host.rebuild](SegmentedControl &control) {
-            const int index = control.selectedIndex();
-            if (index < 0 || index >= static_cast<int>(kinds.size())) { return; }
-            brush->tool = kinds[index];
+    // The switch of a layer that is drawn or not, in its row of the list.
+    template<typename Layers>
+    std::shared_ptr<Toggle> makeLayerSwitch(const Form &form, Layers Panda::FloraSettings::*list, size_t index, bool enabled) {
+        auto toggle = std::make_shared<Toggle>();
+        toggle->setOn(enabled);
+        toggle->setTooltip("Draw the layer");
+        toggle->setOnValueChanged([flora = form.flora, emit = form.emit, rebuild = form.host.rebuild, list, index](Toggle &t) {
+            ((*flora).*list)[index].enabled = t.isOn();
             emit();
-            rebuild(); // each tool has its own set of parameters
+            rebuild();
         });
-        section->addContent(tools);
-
-        if (brush->tool != Panda::TerrainToolKind::None) {
-            addSlider(*section, "Radius", 1.f, 50.f, brush->radius, [brush, emit](float value) {
-                brush->radius = value;
-                emit();
-            });
-        }
-        switch (brush->tool) {
-            case Panda::TerrainToolKind::None:
-                section->addContent(makeFormHint("Pick a tool to edit the terrain in the viewport."));
-                break;
-            case Panda::TerrainToolKind::Sculpt:
-                if (voxels) {
-                    addCombobox(
-                        *section, "Mode", {"Sphere", "Raise", "Flatten"}, static_cast<int>(brush->sculptMode3d),
-                        [brush, emit](int index) {
-                            brush->sculptMode3d = static_cast<Panda::TerrainBrushMode3D>(index);
-                            emit();
-                        }
-                    );
-                } else {
-                    addCombobox(
-                        *section, "Mode", {"Raise", "Flatten", "Smooth"},
-                        std::min(static_cast<int>(brush->sculptMode), 2), [brush, emit](int index) {
-                            brush->sculptMode = static_cast<Panda::TerrainBrushMode2D>(index);
-                            emit();
-                        }
-                    );
-                }
-                addCombobox(*section, "Direction", {"Add", "Subtract"}, brush->subtract ? 1 : 0, [brush, emit](int index) {
-                    brush->subtract = index == 1;
-                    emit();
-                });
-                addSlider(*section, "Strength", 0.5f, 20.f, brush->strength, [brush, emit](float value) {
-                    brush->strength = value;
-                    emit();
-                });
-                break;
-            case Panda::TerrainToolKind::Paint:
-                // No semantic names: the soil layers are numbered, the meaning is set by the user.
-                addCombobox(
-                    *section, "Soil Layer", {"Layer 1", "Layer 2", "Layer 3", "Layer 4"}, brush->paintLayer - 1,
-                    [brush, emit](int index) {
-                        brush->paintLayer = index + 1;
-                        emit();
-                    }
-                );
-                addSlider(*section, "Strength", 0.5f, 20.f, brush->paintStrength, [brush, emit](float value) {
-                    brush->paintStrength = value;
-                    emit();
-                });
-                break;
-            case Panda::TerrainToolKind::Grass: {
-                const int selected = host.state->selectedGrass;
-                const bool paintable = flora != nullptr && selected >= 0 &&
-                                       selected < static_cast<int>(flora->grass.size()) &&
-                                       flora->grass[selected].placement != Panda::GrassPlacement::Procedural;
-                if (!paintable) {
-                    section->addContent(makeFormHint(
-                        "Select a grass layer with Painted or Procedural + Brush placement in the list below."
-                    ));
-                    break;
-                }
-                auto target = std::make_shared<Label>(flora->grass[selected].name);
-                target->setFont(Typo::Body);
-                section->addContent(std::make_shared<PropertyRow>("Layer", target, false));
-                addCombobox(*section, "Direction", {"Add", "Erase"}, brush->grassErase ? 1 : 0, [brush, emit](int index) {
-                    brush->grassErase = index == 1;
-                    emit();
-                });
-                addSlider(*section, "Strength", 0.2f, 8.f, brush->grassStrength, [brush, emit](float value) {
-                    brush->grassStrength = value;
-                    emit();
-                });
-                break;
-            }
-            case Panda::TerrainToolKind::Trees: {
-                const Panda::TreeLayer *layer = nullptr;
-                if (flora != nullptr) {
-                    for (const Panda::TreeLayer &candidate : flora->trees) {
-                        if (candidate.id == host.state->selectedTree) { layer = &candidate; }
-                    }
-                }
-                if (layer == nullptr) {
-                    section->addContent(makeFormHint("Select a tree layer in the list below."));
-                    break;
-                }
-                auto target = std::make_shared<Label>(layer->name);
-                target->setFont(Typo::Body);
-                section->addContent(std::make_shared<PropertyRow>("Layer", target, false));
-                addCombobox(*section, "Direction", {"Plant", "Erase"}, brush->treeErase ? 1 : 0, [brush, emit, rebuild = host.rebuild](int index) {
-                    brush->treeErase = index == 1;
-                    emit();
-                    rebuild(); // planting and erasing have different parameters
-                });
-                if (brush->treeErase) {
-                    auto all = std::make_shared<Toggle>();
-                    all->setOn(brush->treeEraseAll);
-                    all->setOnValueChanged([brush, emit](Toggle &t) {
-                        brush->treeEraseAll = t.isOn();
-                        emit();
-                    });
-                    section->addContent(std::make_shared<PropertyRow>("All Layers", all, false));
-                } else {
-                    addSlider(*section, "Spacing (m)", 1.f, 40.f, brush->treeSpacing, [brush, emit](float value) {
-                        brush->treeSpacing = value;
-                        emit();
-                    });
-                    addSlider(*section, "Rate (1/s)", 1.f, 60.f, brush->treeRate, [brush, emit](float value) {
-                        brush->treeRate = value;
-                        emit();
-                    });
-                }
-                break;
-            }
-        }
-        container.addSubview(section);
+        return toggle;
     }
 
-    void buildGrassList(View &container, const TerrainFormHost &host, const Editing<Panda::FloraSettings> &editing) {
-        auto section = makeFormSection("GRASS & BUSHES");
-        const Panda::FloraSettings &flora = *editing.data;
-        TerrainEditorState *state = host.state;
+    void buildGrassPage(View &container, const Form &form) {
+        addPath(container, form.host, {{"Terrain", TerrainPage::Root}}, "Grass & Bushes");
+        const Panda::FloraSettings &flora = *form.flora;
+        const std::vector<size_t> counts = pointCounts(*form.asset, Panda::FloraList::Grass, flora.grass);
         for (size_t i = 0; i < flora.grass.size(); i++) {
             const Panda::GrassLayer &layer = flora.grass[i];
-            section->addContent(std::make_shared<LayerRow>(
-                grassIcon(layer), layer.name, grassCaption(layer), layer.enabled,
-                state->selectedGrass == static_cast<int>(i),
-                [state, i, rebuild = host.rebuild] {
-                    state->selectedGrass = static_cast<int>(i); // also the Grass brush target (bindBrush)
-                    rebuild();
-                },
-                [editing, i, rebuild = host.rebuild](bool enabled) {
-                    editing.data->grass[i].enabled = enabled;
-                    editing.emit();
-                    rebuild();
-                }
-            ));
+            auto row = std::make_shared<FormPageRow>(
+                grassIcon(layer), layer.name, grassCaption(layer, counts[i]), go(form.host, TerrainPage::GrassLayer, layer.id)
+            );
+            row->setAccessory(makeLayerSwitch(form, &Panda::FloraSettings::grass, i, layer.enabled));
+            row->setDimmed(!layer.enabled);
+            container.addSubview(row);
         }
         if (flora.grass.empty()) {
-            section->addContent(makeFormHint("No layers. Grass and bushes fill a layer by rules or a painted mask."));
+            container.addSubview(makeFormHint(
+                "No layers. A layer of grass or bushes grows by rules, where it is painted, or plant by plant."
+            ));
         }
         auto add = makeFormButton("Add Layer…", ButtonStyle::AccentOutline, nullptr);
-        add->setOnClick([editing, state, rebuild = host.rebuild](Button &button) {
-            showAddGrassLayerDialog(button.getContext(), [editing, state, rebuild](Panda::GrassLayer layer) {
-                editing.data->grass.push_back(std::move(layer));
-                state->selectedGrass = static_cast<int>(editing.data->grass.size()) - 1; // new layer opens right away
-                editing.emit();
-                rebuild();
+        add->setOnClick([flora = form.flora, emit = form.emit, host = form.host](Button &button) {
+            showAddGrassLayerDialog(button.getContext(), [flora, emit, host](Panda::GrassLayer layer) {
+                layer.id = nextLayerId(flora->grass);
+                const uint32_t id = layer.id;
+                flora->grass.push_back(std::move(layer));
+                emit();
+                go(host, TerrainPage::GrassLayer, id)(); // a new layer is there to be set up
             });
         });
-        section->addContent(makeFormButtonRow({add}));
-        container.addSubview(section);
+        container.addSubview(makeFormButtonRow({add}));
     }
 
-    void buildGrassLayerSection(
-        View &container, uint32_t assetId, const TerrainFormHost &host, const Editing<Panda::FloraSettings> &editing
-    ) {
-        const int index = host.state->selectedGrass;
-        if (index < 0 || index >= static_cast<int>(editing.data->grass.size())) { return; }
-        const size_t i = static_cast<size_t>(index);
-        const Panda::GrassLayer &layer = editing.data->grass[i];
-        auto section = makeFormSection("GRASS LAYER · " + layer.name);
-        // Field edits go into layer i of the settings copy.
-        const auto number = [&](const char *title, float min, float max, float value, void (*apply)(Panda::GrassLayer &, float)) {
-            addNumber<Panda::FloraSettings>(
-                *section, editing, title, min, max, value,
-                [i, apply](Panda::FloraSettings &flora, float v) { apply(flora.grass[i], v); }
-            );
+    void buildGrassLayerPage(View &container, const Form &form, size_t i) {
+        const Panda::GrassLayer &layer = form.flora->grass[i];
+        addPath(
+            container, form.host, {{"Terrain", TerrainPage::Root}, {"Grass & Bushes", TerrainPage::Grass}},
+            layer.name.empty() ? "Layer" : layer.name
+        );
+        const TerrainFormHost host = form.host;
+        const Panda::AssetId id = form.id;
+        const std::shared_ptr<Panda::FloraSettings> flora = form.flora;
+        const std::function<void()> emit = form.emit;
+        const uint32_t layerId = layer.id;
+        // An edit of a field goes into layer i of the copy of the settings.
+        const auto number = [&](CollapsibleSection &section, const char *title, float min, float max, float value,
+                                void (*apply)(Panda::GrassLayer &, float)) {
+            return addNumberRow(section, title, min, max, value, [flora, emit, i, apply](float v) {
+                apply(flora->grass[i], v);
+                emit();
+            });
         };
+        const bool meshKind = layer.kind == Panda::GrassKind::Mesh;
+        const bool painted = layer.placement == Panda::GrassPlacement::Painted;
+        const bool points = layer.placement == Panda::GrassPlacement::Points;
+
+        // ---- What grows.
+        auto what = makeFormSection("LAYER");
         auto nameField = std::make_shared<TextField>();
         nameField->setText(layer.name);
-        nameField->setOnSubmit([editing, i, rebuild = host.rebuild](TextField &f) {
-            editing.data->grass[i].name = f.getText();
-            editing.emit();
-            rebuild(); // captions of the list row and of the section
+        nameField->setOnSubmit([flora, emit, i, rebuild = host.rebuild](TextField &f) {
+            flora->grass[i].name = f.getText();
+            emit();
+            rebuild(); // the path of the page says the name
         });
-        section->addContent(std::make_shared<PropertyRow>("Name", nameField));
-
-        const bool meshKind = layer.kind == Panda::GrassKind::Mesh;
+        what->addContent(std::make_shared<PropertyRow>("Name", nameField));
         if (meshKind) {
-            // The imported mesh as a whole + a material (empty = auto-materials of the primitives).
-            addAssetRow(*section, "Mesh", "mesh", static_cast<uint32_t>(layer.mesh.getId()), [editing, i](uint32_t id) {
-                editing.data->grass[i].mesh = assetRefOf(id);
-                editing.emit();
+            // The imported mesh as a whole + a material (empty = the materials of its primitives).
+            addAssetRow(*what, "Mesh", "mesh", static_cast<uint32_t>(layer.mesh.getId()), [flora, emit, i](uint32_t asset) {
+                flora->grass[i].mesh = assetRefOf(asset);
+                emit();
             });
-            addAssetRow(*section, "Material Override", "material", static_cast<uint32_t>(layer.meshMaterial.getId()),
-                [editing, i](uint32_t id) {
-                    editing.data->grass[i].meshMaterial = assetRefOf(id);
-                    editing.emit();
+            addAssetRow(*what, "Material Override", "material", static_cast<uint32_t>(layer.meshMaterial.getId()),
+                [flora, emit, i](uint32_t asset) {
+                    flora->grass[i].meshMaterial = assetRefOf(asset);
+                    emit();
                 }
             );
         }
+        number(*what, "Scale Min", 0.05f, 3.f, layer.scaleMin, [](Panda::GrassLayer &l, float v) { l.scaleMin = v; });
+        number(*what, "Scale Max", 0.05f, 3.f, layer.scaleMax, [](Panda::GrassLayer &l, float v) { l.scaleMax = v; });
+        if (meshKind) {
+            addToggleRow(*what, "Cast Shadows", layer.castShadows, [flora, emit, i](bool on) {
+                flora->grass[i].castShadows = on;
+                emit();
+            });
+        } else {
+            number(*what, "Wind Influence", 0.f, 1.f, layer.windInfluence, [](Panda::GrassLayer &l, float v) { l.windInfluence = v; });
+            number(*what, "Brownian", 0.f, 3.f, layer.brownian, [](Panda::GrassLayer &l, float v) { l.brownian = v; });
+        }
+        container.addSubview(what);
 
-        // Placement: rules, brush, or rules with the brush on top. The mask channel is assigned
-        // automatically — the first free one; on a mode change the channel is re-encoded
-        // (what has been painted is preserved).
-        const bool painted = layer.placement == Panda::GrassPlacement::Painted;
-        addCombobox(
-            *section, "Placement", {"Procedural", "Painted", "Procedural + Brush"},
-            std::min(static_cast<int>(layer.placement), 2),
-            [editing, i, host, assetId, rebuild = host.rebuild](int selected) {
-                Panda::GrassLayer &edited = editing.data->grass[i];
+        // ---- Where it grows: rules, the brush, rules with the brush on top, or points. The mask
+        // channel is assigned automatically — the first free one; on a change between the modes
+        // that read it the channel is re-encoded (what has been painted is preserved). The points
+        // of a layer stay with it whatever its placement is.
+        auto where = makeFormSection("PLACEMENT");
+        addComboRow(
+            *where, "Placement", {"By Rules", "Painted", "By Rules + Brush", "By Points"},
+            std::min(static_cast<int>(layer.placement), 3),
+            [flora, emit, i, host, id](int selected) {
+                Panda::GrassLayer &edited = flora->grass[i];
                 const Panda::GrassPlacement from = edited.placement;
                 const auto to = static_cast<Panda::GrassPlacement>(selected);
                 if (to == from) { return; }
-                if (to != Panda::GrassPlacement::Procedural && from == Panda::GrassPlacement::Procedural) {
-                    const int channel = freeMaskChannel(*editing.data, i);
-                    if (channel < 0) { // all mask channels are taken — the painted mode is unavailable
-                        rebuild();
+                if (usesMask(to) && !usesMask(from)) {
+                    const int channel = freeMaskChannel(*flora, i);
+                    if (channel < 0) { // every channel of the mask is taken: the layer stays as it was
+                        LOG_WARN_EDITOR(
+                            "A terrain paints %u layers of grass: give another painted layer a placement without the brush first.",
+                            Panda::TerrainData::FLORA_MASK_CHANNELS
+                        );
+                        host.rebuild();
                         return;
                     }
                     edited.maskChannel = static_cast<uint32_t>(channel);
                 }
                 edited.placement = to;
-                editing.emit();
-                if (to != Panda::GrassPlacement::Procedural) {
-                    convertFloraMask(
-                        host, Panda::AssetId(assetId), edited.maskChannel, static_cast<uint32_t>(from),
-                        static_cast<uint32_t>(to)
-                    );
+                emit();
+                if (usesMask(to)) {
+                    // A channel entered from a mode that does not read it is a clean one.
+                    const Panda::GrassPlacement read = usesMask(from) ? from : Panda::GrassPlacement::Procedural;
+                    convertFloraMask(host, id, edited.maskChannel, static_cast<uint32_t>(read), static_cast<uint32_t>(to));
                 }
-                rebuild(); // the layer's set of fields depends on the placement
+                host.rebuild(); // the rows of the layer depend on the placement
             }
         );
-
-        if (meshKind) {
-            number("Spacing (m)", 0.2f, 200.f, layer.spacing, [](Panda::GrassLayer &l, float v) { l.spacing = v; });
+        if (meshKind || points) {
+            number(
+                *where, points ? "Brush Spacing (m)" : "Spacing (m)", points ? 0.05f : 0.2f, 200.f, layer.spacing,
+                [](Panda::GrassLayer &l, float v) { l.spacing = v; }
+            );
         } else {
-            number("Density", 0.f, 1.f, layer.density, [](Panda::GrassLayer &l, float v) { l.density = v; });
+            number(*where, "Density", 0.f, 1.f, layer.density, [](Panda::GrassLayer &l, float v) { l.density = v; });
         }
-        number("Scale Min", 0.05f, 3.f, layer.scaleMin, [](Panda::GrassLayer &l, float v) { l.scaleMin = v; });
-        number("Scale Max", 0.05f, 3.f, layer.scaleMax, [](Panda::GrassLayer &l, float v) { l.scaleMax = v; });
-        if (!meshKind) {
-            number("Wind Influence", 0.f, 1.f, layer.windInfluence, [](Panda::GrassLayer &l, float v) { l.windInfluence = v; });
-            number("Brownian", 0.f, 3.f, layer.brownian, [](Panda::GrassLayer &l, float v) { l.brownian = v; });
-        }
-        if (!painted) { // Painted: the brush is a direct intent, soil/height/patches do not filter
-            addCombobox(
-                *section, "Soil Layer", {"Any", "Layer 1", "Layer 2", "Layer 3", "Layer 4"},
-                static_cast<int>(std::min(layer.soilLayer, 4u)), [editing, i](int selected) {
-                    editing.data->grass[i].soilLayer = static_cast<uint32_t>(std::max(selected, 0));
-                    editing.emit();
+        if (!painted && !points) { // the brush and the points are a direct intent: soil, height and patches do not filter
+            addComboRow(
+                *where, "Ground Layer", {"Any", "1", "2", "3", "4"}, static_cast<int>(std::min(layer.soilLayer, 4u)),
+                [flora, emit, i](int selected) {
+                    flora->grass[i].soilLayer = static_cast<uint32_t>(std::max(selected, 0));
+                    emit();
                 }
             );
-            number("Min Height", -1000.f, 1000.f, layer.minHeight, [](Panda::GrassLayer &l, float v) { l.minHeight = v; });
-            number("Max Height", -1000.f, 1000.f, layer.maxHeight, [](Panda::GrassLayer &l, float v) { l.maxHeight = v; });
-            number("Noise Coverage", 0.f, 1.f, layer.noiseCoverage, [](Panda::GrassLayer &l, float v) { l.noiseCoverage = v; });
+            number(*where, "Min Height", -1000.f, 1000.f, layer.minHeight, [](Panda::GrassLayer &l, float v) { l.minHeight = v; });
+            number(*where, "Max Height", -1000.f, 1000.f, layer.maxHeight, [](Panda::GrassLayer &l, float v) { l.maxHeight = v; });
+            number(*where, "Noise Coverage", 0.f, 1.f, layer.noiseCoverage, [](Panda::GrassLayer &l, float v) { l.noiseCoverage = v; })
+                ->setHelp("The share of the ground the layer takes, in patches");
         }
-        number("Max Slope", 0.f, 90.f, layer.maxSlopeDeg, [](Panda::GrassLayer &l, float v) { l.maxSlopeDeg = v; });
-        if (meshKind) {
-            addToggle<Panda::FloraSettings>(*section, editing, "Cast Shadows", layer.castShadows, [i](Panda::FloraSettings &flora, bool v) {
-                flora.grass[i].castShadows = v;
+        if (!points) {
+            number(*where, "Max Slope", 0.f, 90.f, layer.maxSlopeDeg, [](Panda::GrassLayer &l, float v) { l.maxSlopeDeg = v; });
+        }
+        // The plants of a layer placed by points: how many there are, and all of them away.
+        const size_t plants = pointCounts(*form.asset, Panda::FloraList::Grass, form.flora->grass)[i];
+        if (points || plants > 0) {
+            addValueRow(*where, "Plants", formatCount(plants));
+            if (plants > 0) {
+                where->addContent(makeFormButtonRow({makeFormButton("Clear Plants", ButtonStyle::Neutral, [host, id, layerId] {
+                    clearPoints(host, id, Panda::FloraList::Grass, layerId);
+                })}));
+            }
+        }
+        container.addSubview(where);
+
+        // ---- The brush of the layer: its painted mask, or its plants.
+        if (layer.placement != Panda::GrassPlacement::Procedural) {
+            auto section = makeBrushSection(form, Panda::TerrainToolKind::Grass, [layerId](Panda::TerrainBrushSettings &settings) {
+                settings.grassLayer = layerId;
             });
+            Panda::TerrainTool *tool = host.tool;
+            const Panda::TerrainBrushSettings &brush = tool->settings();
+            addBrushModes(*section, "Mode", {points ? "Plant" : "Paint", "Erase"}, brush.grassErase ? 1 : 0, [tool](int chosen) {
+                tool->settings().grassErase = chosen == 1;
+                tool->settingsChanged();
+            });
+            addBrushRadius(*section, host);
+            addSlider(*section, "Strength", 0.2f, 8.f, brush.grassStrength, [tool](float value) {
+                tool->settings().grassStrength = value;
+                tool->settingsChanged();
+            });
+            container.addSubview(section);
         }
-        TerrainEditorState *state = host.state;
-        auto remove = makeFormButton("Delete Layer", ButtonStyle::Neutral, [editing, state, i, rebuild = host.rebuild] {
-            editing.data->grass.erase(editing.data->grass.begin() + static_cast<std::ptrdiff_t>(i));
-            state->selectedGrass = -1;
-            editing.emit();
-            rebuild();
+
+        // ---- The colors: of the blades of a Tuft layer, and of the ground where the layer grows
+        // past the distance its plants are drawn to.
+        auto look = makeFormSection(meshKind ? "FAR LOOK" : "COLORS");
+        const Panda::GrassGrain &grain = layer.grain;
+        const auto color = [&](const char *title, const Panda::Color &value, void (*apply)(Panda::GrassGrain &, const Panda::Color &)) {
+            addColorRow(*look, title, value, [flora, emit, i, apply](const Panda::Color &c) {
+                apply(flora->grass[i].grain, c);
+                emit();
+            });
+        };
+        color("Root", grain.root, [](Panda::GrassGrain &g, const Panda::Color &c) { g.root = c; });
+        color("Tip", grain.tip, [](Panda::GrassGrain &g, const Panda::Color &c) { g.tip = c; });
+        color("Extra", grain.extra, [](Panda::GrassGrain &g, const Panda::Color &c) { g.extra = c; });
+        number(*look, "Extra Share", 0.f, 1.f, grain.extraShare, [](Panda::GrassLayer &l, float v) { l.grain.extraShare = v; });
+        number(*look, "Far Coverage", 0.f, 1.f, grain.coverage, [](Panda::GrassLayer &l, float v) { l.grain.coverage = v; })
+            ->setHelp("How much of the ground the layer covers from afar");
+        number(*look, "Brightness", 0.f, 1.f, grain.brightness, [](Panda::GrassLayer &l, float v) { l.grain.brightness = v; });
+        look->addContent(makeFormHint(
+            meshKind ? "The ground where the layer grows, past the distance its meshes are drawn to."
+                     : "The blades, and the ground where they grow past the distance they are drawn to."
+        ));
+        container.addSubview(look);
+
+        auto remove = makeFormButton("Delete Layer", ButtonStyle::Neutral, [flora, emit, i, host] {
+            // The plants of the layer are taken along by editFlora — in one undo command with it.
+            flora->grass.erase(flora->grass.begin() + static_cast<std::ptrdiff_t>(i));
+            emit();
+            go(host, TerrainPage::Grass)();
         });
-        section->addContent(makeFormButtonRow({remove}));
-        container.addSubview(section);
+        container.addSubview(makeFormButtonRow({remove}));
     }
 
-    void buildTreeList(View &container, const Panda::Terrain2DAsset &asset, const TerrainFormHost &host, const Editing<Panda::FloraSettings> &editing) {
-        auto section = makeFormSection("TREES");
-        const Panda::FloraSettings &flora = *editing.data;
-        TerrainEditorState *state = host.state;
-        // The number of points per layer — in a single pass.
-        std::vector<size_t> counts(flora.trees.size(), 0);
-        asset.getTrees().forEach([&](const Panda::TreeInstance &tree) {
-            for (size_t i = 0; i < flora.trees.size(); i++) {
-                if (flora.trees[i].id == tree.layer) { counts[i]++; }
-            }
-        });
+    // ------------------------------------------------------------------ Trees
+
+    void buildTreesPage(View &container, const Form &form) {
+        addPath(container, form.host, {{"Terrain", TerrainPage::Root}}, "Trees");
+        const Panda::FloraSettings &flora = *form.flora;
+        const std::vector<size_t> counts = pointCounts(*form.asset, Panda::FloraList::Trees, flora.trees);
         for (size_t i = 0; i < flora.trees.size(); i++) {
             const Panda::TreeLayer &layer = flora.trees[i];
-            const uint32_t layerId = layer.id;
-            section->addContent(std::make_shared<LayerRow>(
-                layer.canopyDensity > 0.f ? Ic::FloraTree : Ic::FloraRock, layer.name,
-                std::to_string(counts[i]) + (counts[i] == 1 ? " tree" : " trees"), layer.enabled,
-                state->selectedTree == layerId,
-                [state, layerId, rebuild = host.rebuild] {
-                    state->selectedTree = layerId; // also the Trees brush target (bindBrush)
-                    rebuild();
-                },
-                [editing, i, rebuild = host.rebuild](bool enabled) {
-                    editing.data->trees[i].enabled = enabled;
-                    editing.emit();
-                    rebuild();
-                }
-            ));
+            auto row = std::make_shared<FormPageRow>(
+                layer.canopyDensity > 0.f ? Ic::FloraTree : Ic::FloraRock, layer.name, counted(counts[i], "tree", "trees"),
+                go(form.host, TerrainPage::TreeLayer, layer.id)
+            );
+            row->setAccessory(makeLayerSwitch(form, &Panda::FloraSettings::trees, i, layer.enabled));
+            row->setDimmed(!layer.enabled);
+            container.addSubview(row);
         }
         if (flora.trees.empty()) {
-            section->addContent(makeFormHint("No layers. Trees are placed point by point: by the Trees brush or Scatter."));
+            container.addSubview(makeFormHint("No layers. The trees of a layer stand where its brush or Scatter put them."));
         }
         auto add = makeFormButton("Add Layer…", ButtonStyle::AccentOutline, nullptr);
-        add->setOnClick([editing, state, rebuild = host.rebuild](Button &button) {
-            showAddTreeLayerDialog(button.getContext(), [editing, state, rebuild](Panda::TreeLayer layer) {
-                uint32_t maxId = 0;
-                for (const Panda::TreeLayer &existing : editing.data->trees) { maxId = std::max(maxId, existing.id); }
-                layer.id = maxId + 1;
-                state->selectedTree = layer.id; // new layer opens right away
-                editing.data->trees.push_back(std::move(layer));
-                editing.emit();
-                rebuild();
+        add->setOnClick([flora = form.flora, emit = form.emit, host = form.host](Button &button) {
+            showAddTreeLayerDialog(button.getContext(), [flora, emit, host](Panda::TreeLayer layer) {
+                layer.id = nextLayerId(flora->trees);
+                const uint32_t id = layer.id;
+                flora->trees.push_back(std::move(layer));
+                emit();
+                go(host, TerrainPage::TreeLayer, id)(); // a new layer is there to be set up
             });
         });
-        section->addContent(makeFormButtonRow({add}));
-        container.addSubview(section);
+        container.addSubview(makeFormButtonRow({add}));
     }
 
-    void buildTreeLayerSection(
-        View &container, uint32_t assetId, const TerrainFormHost &host, const Editing<Panda::FloraSettings> &editing
-    ) {
-        size_t i = editing.data->trees.size();
-        for (size_t k = 0; k < editing.data->trees.size(); k++) {
-            if (editing.data->trees[k].id == host.state->selectedTree) { i = k; }
-        }
-        if (i == editing.data->trees.size()) { return; }
-        const Panda::TreeLayer &layer = editing.data->trees[i];
+    void buildTreeLayerPage(View &container, const Form &form, size_t i) {
+        const Panda::TreeLayer &layer = form.flora->trees[i];
+        addPath(
+            container, form.host, {{"Terrain", TerrainPage::Root}, {"Trees", TerrainPage::Trees}},
+            layer.name.empty() ? "Layer" : layer.name
+        );
+        const TerrainFormHost host = form.host;
+        const Panda::AssetId id = form.id;
+        const std::shared_ptr<Panda::FloraSettings> flora = form.flora;
+        const std::function<void()> emit = form.emit;
         const uint32_t layerId = layer.id;
-        auto section = makeFormSection("TREE LAYER · " + layer.name);
-        const auto number = [&](const char *title, float min, float max, float value, void (*apply)(Panda::TreeLayer &, float)) {
-            addNumber<Panda::FloraSettings>(
-                *section, editing, title, min, max, value,
-                [i, apply](Panda::FloraSettings &flora, float v) { apply(flora.trees[i], v); }
-            );
+        const auto number = [&](CollapsibleSection &section, const char *title, float min, float max, float value,
+                                void (*apply)(Panda::TreeLayer &, float)) {
+            return addNumberRow(section, title, min, max, value, [flora, emit, i, apply](float v) {
+                apply(flora->trees[i], v);
+                emit();
+            });
         };
 
+        // ---- What a tree is: a prefab — its meshes where they stand under its root, and its
+        // colliders for the physics of the terrain — or one imported mesh.
+        auto what = makeFormSection("LAYER");
         auto nameField = std::make_shared<TextField>();
         nameField->setText(layer.name);
-        nameField->setOnSubmit([editing, i, rebuild = host.rebuild](TextField &f) {
-            editing.data->trees[i].name = f.getText();
-            editing.emit();
-            rebuild();
+        nameField->setOnSubmit([flora, emit, i, rebuild = host.rebuild](TextField &f) {
+            flora->trees[i].name = f.getText();
+            emit();
+            rebuild(); // the path of the page says the name
         });
-        section->addContent(std::make_shared<PropertyRow>("Name", nameField));
-
-        // What a tree is: a prefab — its meshes where they stand under its root, and its
-        // colliders for the physics of the terrain — or one imported mesh.
-        addAssetRow(*section, "Prefab", "prefab", static_cast<uint32_t>(layer.prefab.getId()),
-            [editing, i, rebuild = host.rebuild](uint32_t id) {
-                editing.data->trees[i].prefab = assetRefOf(id);
-                editing.emit();
-                rebuild();
+        what->addContent(std::make_shared<PropertyRow>("Name", nameField));
+        addAssetRow(*what, "Prefab", "prefab", static_cast<uint32_t>(layer.prefab.getId()),
+            [flora, emit, i, rebuild = host.rebuild](uint32_t asset) {
+                flora->trees[i].prefab = assetRefOf(asset);
+                emit();
+                rebuild(); // a prefab leaves no place for a mesh
             }
         )->setHelp("The meshes and the colliders of the prefab");
         if (layer.prefab.getId() == 0) {
-            addAssetRow(*section, "Mesh", "mesh", static_cast<uint32_t>(layer.mesh.getId()), [editing, i](uint32_t id) {
-                editing.data->trees[i].mesh = assetRefOf(id);
-                editing.emit();
+            addAssetRow(*what, "Mesh", "mesh", static_cast<uint32_t>(layer.mesh.getId()), [flora, emit, i](uint32_t asset) {
+                flora->trees[i].mesh = assetRefOf(asset);
+                emit();
             });
-            addAssetRow(*section, "Material Override", "material", static_cast<uint32_t>(layer.meshMaterial.getId()),
-                [editing, i](uint32_t id) {
-                    editing.data->trees[i].meshMaterial = assetRefOf(id);
-                    editing.emit();
+            addAssetRow(*what, "Material Override", "material", static_cast<uint32_t>(layer.meshMaterial.getId()),
+                [flora, emit, i](uint32_t asset) {
+                    flora->trees[i].meshMaterial = assetRefOf(asset);
+                    emit();
                 }
             );
         }
-        // Beyond Tree Distance (Settings → Flora) — a billboard with a baked atlas (color+normals, auto).
-        addToggle<Panda::FloraSettings>(*section, editing, "Imposter", layer.imposter, [i](Panda::FloraSettings &flora, bool v) {
-            flora.trees[i].imposter = v;
-        });
-        // Crown density for the occlusion volume (0 — does not occlude).
-        number("Canopy Density", 0.f, 1.f, layer.canopyDensity, [](Panda::TreeLayer &l, float v) { l.canopyDensity = v; });
-        // Scale spread of new trees (brush, Scatter); standing trees do not change.
-        number("Scale Min", 0.05f, 5.f, layer.scaleMin, [](Panda::TreeLayer &l, float v) { l.scaleMin = v; });
-        number("Scale Max", 0.05f, 5.f, layer.scaleMax, [](Panda::TreeLayer &l, float v) { l.scaleMax = v; });
+        addToggleRow(*what, "Imposter", layer.imposter, [flora, emit, i](bool on) {
+            flora->trees[i].imposter = on;
+            emit();
+        })->setHelp("A billboard past the Tree Distance of the project");
+        number(*what, "Canopy Density", 0.f, 1.f, layer.canopyDensity, [](Panda::TreeLayer &l, float v) { l.canopyDensity = v; })
+            ->setHelp("How much of the sky a crown hides; 0 — none");
+        // The spread of the size of new trees (the brush, Scatter); the trees that stand do not change.
+        number(*what, "Scale Min", 0.05f, 5.f, layer.scaleMin, [](Panda::TreeLayer &l, float v) { l.scaleMin = v; });
+        number(*what, "Scale Max", 0.05f, 5.f, layer.scaleMax, [](Panda::TreeLayer &l, float v) { l.scaleMax = v; });
+        container.addSubview(what);
 
+        // ---- The trees of the layer: how many stand, many at once by rules, all of them away.
+        auto trees = makeFormSection("TREES");
+        const size_t count = pointCounts(*form.asset, Panda::FloraList::Trees, form.flora->trees)[i];
+        addValueRow(*trees, "Standing", formatCount(count));
         const std::string layerName = layer.name;
         auto scatter = makeFormButton("Scatter…", ButtonStyle::Neutral, nullptr);
-        scatter->setOnClick([host, assetId, layerId, layerName](Button &button) {
+        scatter->setOnClick([host, id, layerId, layerName](Button &button) {
             showScatterTreesDialog(
                 button.getContext(), layerName,
-                [host, assetId, layerId](const Panda::TreeScatterRules &rules, bool replaceExisting) {
-                    scatterTrees(host, Panda::AssetId(assetId), layerId, rules, replaceExisting);
+                [host, id, layerId](const Panda::TreeScatterRules &rules, bool replaceExisting) {
+                    scatterTrees(host, id, layerId, rules, replaceExisting);
                 }
             );
         });
-        auto clear = makeFormButton("Clear Trees", ButtonStyle::Neutral, [host, assetId, layerId] {
-            clearTrees(host, Panda::AssetId(assetId), layerId);
+        auto clear = makeFormButton("Clear Trees", ButtonStyle::Neutral, [host, id, layerId] {
+            clearPoints(host, id, Panda::FloraList::Trees, layerId);
         });
-        section->addContent(makeFormButtonRow({scatter, clear}));
+        clear->setEnabled(count > 0);
+        trees->addContent(makeFormButtonRow({scatter, clear}));
+        container.addSubview(trees);
 
-        TerrainEditorState *state = host.state;
-        auto remove = makeFormButton("Delete Layer", ButtonStyle::Neutral, [editing, state, i, rebuild = host.rebuild] {
-            // The layer's points are taken along by editFlora — in one undo command with the layer.
-            editing.data->trees.erase(editing.data->trees.begin() + static_cast<std::ptrdiff_t>(i));
-            state->selectedTree = 0;
-            editing.emit();
-            rebuild();
+        // ---- The brush of the layer: a tree at a time.
+        auto section = makeBrushSection(form, Panda::TerrainToolKind::Trees, [layerId](Panda::TerrainBrushSettings &settings) {
+            settings.treeLayer = layerId;
         });
-        section->addContent(makeFormButtonRow({remove}));
+        Panda::TerrainTool *tool = host.tool;
+        const Panda::TerrainBrushSettings &brush = tool->settings();
+        addBrushModes(*section, "Mode", {"Plant", "Erase"}, brush.treeErase ? 1 : 0, [tool, rebuild = host.rebuild](int chosen) {
+            tool->settings().treeErase = chosen == 1;
+            tool->settingsChanged();
+            rebuild(); // planting and erasing have rows of their own
+        });
+        addBrushRadius(*section, host);
+        if (!brush.treeErase) {
+            addSlider(*section, "Spacing (m)", 1.f, 40.f, brush.treeSpacing, [tool](float value) {
+                tool->settings().treeSpacing = value;
+                tool->settingsChanged();
+            });
+            addSlider(*section, "Rate (1/s)", 1.f, 60.f, brush.treeRate, [tool](float value) {
+                tool->settings().treeRate = value;
+                tool->settingsChanged();
+            });
+        } else {
+            addToggleRow(*section, "All Layers", brush.treeEraseAll, [tool](bool on) {
+                tool->settings().treeEraseAll = on;
+                tool->settingsChanged();
+            })->setHelp("Erase the trees of every layer");
+        }
         container.addSubview(section);
+
+        auto remove = makeFormButton("Delete Layer", ButtonStyle::Neutral, [flora, emit, i, host] {
+            // The trees of the layer are taken along by editFlora — in one undo command with it.
+            flora->trees.erase(flora->trees.begin() + static_cast<std::ptrdiff_t>(i));
+            emit();
+            go(host, TerrainPage::Trees)();
+        });
+        container.addSubview(makeFormButtonRow({remove}));
     }
 
-    // The terrain's grass palette: the ONLY input of the far-view grain mosaic and the color of the
-    // Tuft blades.
-    void buildGrainSection(View &container, const Editing<Panda::FloraSettings> &editing) {
-        auto section = makeFormSection("GRASS PALETTE");
-        const Panda::GrassGrain &grain = editing.data->grain;
-        section->addContent(makeFormHint(
-            "Colors of Tuft blades and of the far grain mosaic that replaces grass at a distance. "
-            "Nothing else affects the mosaic: grains over Soil on splat layer 1. Colors are albedo; "
-            "set the meadow darkness with Brightness, not with dark colors."
-        ));
-        addColor<Panda::FloraSettings>(*section, editing, "Color Root", grain.root, [](Panda::FloraSettings &f, const Panda::Color &c) { f.grain.root = c; });
-        addColor<Panda::FloraSettings>(*section, editing, "Color Tip", grain.tip, [](Panda::FloraSettings &f, const Panda::Color &c) { f.grain.tip = c; });
-        // The third color: "dry" plants break up the uniformity.
-        addColor<Panda::FloraSettings>(*section, editing, "Color Extra", grain.extra, [](Panda::FloraSettings &f, const Panda::Color &c) { f.grain.extra = c; });
-        // Soil between the grains: the remainder of the mosaic coverage.
-        addColor<Panda::FloraSettings>(*section, editing, "Color Soil", grain.soil, [](Panda::FloraSettings &f, const Panda::Color &c) { f.grain.soil = c; });
-        addNumber<Panda::FloraSettings>(*section, editing, "Extra Share", 0.f, 1.f, grain.extraShare, [](Panda::FloraSettings &f, float v) { f.grain.extraShare = v; });
-        addNumber<Panda::FloraSettings>(*section, editing, "Grain Coverage", 0.f, 1.f, grain.coverage, [](Panda::FloraSettings &f, float v) { f.grain.coverage = v; });
-        // Meadow brightness — a multiplier of the palette albedo (linear): the colors keep the hue,
-        // a dark meadow is set here, not with black colors.
-        addNumber<Panda::FloraSettings>(*section, editing, "Brightness", 0.f, 1.f, grain.brightness, [](Panda::FloraSettings &f, float v) { f.grain.brightness = v; });
-        container.addSubview(section);
-    }
-
-    // Binding the brush to the tab: the target is ITS asset and the layers selected in ITS lists.
-    // The canonical brush state is shared across the editor (it may have come from another tab) —
-    // a mismatch is fixed and reported.
-    void bindBrush(Panda::AssetId id, const TerrainFormHost &host, bool voxels) {
-        TerrainEditorState &state = *host.state;
-        if (state.assetId != id) { state = TerrainEditorState{id}; }
-        Panda::TerrainBrushSettings &brush = host.tool->settings();
-        Panda::TerrainToolKind tool = brush.tool;
-        // A voxel terrain has a single tool — relief.
-        if (voxels && tool != Panda::TerrainToolKind::None) { tool = Panda::TerrainToolKind::Sculpt; }
-        const bool changed = brush.tool != tool || brush.grassLayer != state.selectedGrass ||
-                             brush.treeLayer != state.selectedTree;
-        brush.assetId = static_cast<uint32_t>(id); // the emit of any form edit will carry the target
-        brush.tool = tool;
-        brush.grassLayer = state.selectedGrass;
-        brush.treeLayer = state.selectedTree;
-        if (changed && brush.tool != Panda::TerrainToolKind::None) { host.tool->settingsChanged(); }
+    // The page of the state, when its layer is still there: a layer that is gone (deleted, an
+    // undo of its making) leaves the form at the list it was in.
+    void settlePage(TerrainEditorState &state, const Panda::FloraSettings &flora) {
+        if (state.page == TerrainPage::GrassLayer && indexOfLayer(flora.grass, state.grassLayer) == flora.grass.size()) {
+            state.page = TerrainPage::Grass;
+        }
+        if (state.page == TerrainPage::TreeLayer && indexOfLayer(flora.trees, state.treeLayer) == flora.trees.size()) {
+            state.page = TerrainPage::Trees;
+        }
     }
 
 } // namespace
 
-void buildTerrainEditor2D(View &container, Panda::AssetId id, const TerrainFormHost &host) {
-    Panda::AssetRef<Panda::Terrain2DAsset> asset{id};
+void buildTerrainEditor(View &container, Panda::AssetId id, const TerrainFormHost &host) {
+    Panda::AssetRef<Panda::TerrainAsset> asset{id};
     if (!asset.isValid() || !asset->getData().isValid()) { return; }
-    const uint32_t assetId = static_cast<uint32_t>(id);
-    bindBrush(id, host, false);
-    // A copy of the vegetation settings: edits are sent as a whole (editFlora puts them into the
-    // asset with an undo command).
-    Editing<Panda::FloraSettings> editing;
-    editing.data = std::make_shared<Panda::FloraSettings>(asset->getFloraSettings());
-    editing.emit = [host, id, data = editing.data] { editFlora(host, id, *data); };
+    TerrainEditorState &state = *host.state;
+    if (state.assetId != id) { state = TerrainEditorState{id}; }
 
-    buildTerrainSection2D(container, assetId, host);
-    buildToolSection(container, host, editing.data.get(), false);
-    buildGrassList(container, host, editing);
-    buildGrassLayerSection(container, assetId, host, editing);
-    buildTreeList(container, *asset.get(), host, editing);
-    buildTreeLayerSection(container, assetId, host, editing);
-    buildGrainSection(container, editing);
+    Form form;
+    form.id = id;
+    form.host = host;
+    form.asset = asset.get();
+    form.flora = std::make_shared<Panda::FloraSettings>(asset->getFloraSettings());
+    form.emit = [host, id, data = form.flora] { editFlora(host, id, *data); };
+    settlePage(state, *form.flora);
+    bindBrush(form);
+
+    switch (state.page) {
+        case TerrainPage::Root: buildRootPage(container, form); break;
+        case TerrainPage::Relief: buildReliefPage(container, form); break;
+        case TerrainPage::Ground: buildGroundPage(container, form); break;
+        case TerrainPage::Grass: buildGrassPage(container, form); break;
+        case TerrainPage::GrassLayer:
+            buildGrassLayerPage(container, form, indexOfLayer(form.flora->grass, state.grassLayer));
+            break;
+        case TerrainPage::Trees: buildTreesPage(container, form); break;
+        case TerrainPage::TreeLayer:
+            buildTreeLayerPage(container, form, indexOfLayer(form.flora->trees, state.treeLayer));
+            break;
+    }
 }
 
-void buildTerrainEditor3D(View &container, Panda::AssetId id, const TerrainFormHost &host) {
-    Panda::AssetRef<Panda::Terrain3DAsset> asset{id};
-    if (!asset.isValid() || !asset->getData().isValid()) { return; }
-    const uint32_t assetId = static_cast<uint32_t>(id);
-    bindBrush(id, host, true);
-
-    auto section = makeFormSection("TERRAIN");
-    const Panda::TerrainData3D &data = asset->getData();
-    char size[128];
-    std::snprintf(size, sizeof(size), "%u × %u × %u voxels · %g m", data.cellsX, data.cellsY, data.cellsZ, data.cellSize);
-    auto sizeLabel = std::make_shared<Label>(size);
-    sizeLabel->setFont(Typo::Value);
-    sizeLabel->setTextRole(TextRole::Secondary);
-    section->addContent(std::make_shared<PropertyRow>("Size", sizeLabel, false));
-    const uint32_t cellsX = data.cellsX;
-    const uint32_t cellsY = data.cellsY;
-    const uint32_t cellsZ = data.cellsZ;
-    auto resize = makeFormButton("Resize…", ButtonStyle::Neutral, nullptr);
-    resize->setOnClick([host, assetId, cellsX, cellsY, cellsZ](Button &button) {
-        showResizeTerrain3DDialog(
-            button.getContext(), cellsX, cellsY, cellsZ, [host, assetId](uint32_t x, uint32_t y, uint32_t z) {
-                resizeTerrain3D(host, Panda::AssetId(assetId), x, y, z);
-            }
-        );
-    });
-    section->addContent(makeFormButtonRow({resize}));
-    container.addSubview(section);
-
-    buildToolSection(container, host, nullptr, true);
-}
-
-TerrainAssetEditor::TerrainAssetEditor(const Editor::AssetEditorContext &context, bool voxels)
-    : m_context(context)
-    , m_voxels(voxels) {}
+TerrainAssetEditor::TerrainAssetEditor(const Editor::AssetEditorContext &context)
+    : m_context(context) {}
 
 void TerrainAssetEditor::build(View &container) {
     TerrainFormHost host;
     host.tool = &terrainTool();
     host.state = &m_state;
     host.rebuild = m_context.rebuild;
-    if (m_voxels) {
-        buildTerrainEditor3D(container, m_context.asset, host);
-    } else {
-        buildTerrainEditor2D(container, m_context.asset, host);
+    buildTerrainEditor(container, m_context.asset, host);
+}
+
+std::string TerrainAssetEditor::page() const {
+    switch (m_state.page) {
+        case TerrainPage::Root: return "terrain";
+        case TerrainPage::Relief: return "relief";
+        case TerrainPage::Ground: return "ground";
+        case TerrainPage::Grass: return "grass";
+        case TerrainPage::GrassLayer: return "grass/" + std::to_string(m_state.grassLayer);
+        case TerrainPage::Trees: return "trees";
+        case TerrainPage::TreeLayer: return "trees/" + std::to_string(m_state.treeLayer);
     }
+    return {};
 }
 
 } // namespace TerrainEditor

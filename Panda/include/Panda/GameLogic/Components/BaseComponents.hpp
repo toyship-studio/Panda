@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Panda/Renderer/AtmosphereSettings.hpp"
 #include "Panda/Renderer/FogSettings.hpp"
 #include "Panda/Renderer/Tonemap.hpp"
 #include "Panda/Base/Base.hpp"
@@ -232,15 +233,17 @@ struct ScriptListComponent final {
 // against black.
 struct SkyComponent final {
     bool isMain = true;
-    // The material of the sky; empty — the default sky: the environment map, or the built-in
-    // gradient without one.
+    // The material of the sky; empty — the default sky: it shows the environment map.
     AssetRef<Asset> material;
     // The environment map (an equirectangular texture, LDR or .hdr): distributed as the system
     // texture environmentMap — the default sky shows it, PBR reflects it, and the light of it is
-    // baked for the lit shaders. Empty — the built-in gradient. Intensity — the exposure of the
-    // map (the sky and its light together: a night dims it).
+    // baked for the lit shaders. Empty — the sky of the air: the engine draws the map from the
+    // sun of the world (the main directional light) scattered by `atmosphere`, the sun takes
+    // its color from the way through that air, and both follow the sun as it moves. Intensity —
+    // the exposure of the map (the sky and its light together: a night dims it).
     AssetRef<Asset> environmentMap;
     float environmentIntensity = 1.f;
+    AtmosphereSettings atmosphere; // the air of a sky without a map
     // A flat light from everywhere, added to the light of the sky.
     Color ambientColor = Color(1.f, 1.f, 1.f, 1.f);
     float ambientIntensity = 0.12f;

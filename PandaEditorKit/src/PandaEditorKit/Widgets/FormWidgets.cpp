@@ -239,4 +239,146 @@ void showMixed(PropertyRow &row, bool mixed, glm::bvec3 axes) {
     }
 }
 
+/* ------------------------------ the pages of a form ------------------------------ */
+
+FormPageRow::FormPageRow(
+    const std::string &icon, const std::string &title, const std::string &caption, std::function<void()> open
+)
+    : m_title(title)
+    , m_open(std::move(open)) {
+    setCursor(Cursor::PointingHand);
+    layout().setFlexDirection(FlexDirection::Row);
+    layout().setAlignItems(Align::Center);
+    layout().setGap(10.f);
+    layout().setPadding(Edge::Horizontal, 8.f);
+    layout().setPadding(Edge::Vertical, 6.f);
+    surface().setCornerRadius(Radius::md);
+
+    m_icon = makeIcon(icon, 26.f);
+    m_icon->setUserInteractionEnabled(false);
+    m_icon->layout().setFlexShrink(0.f);
+    addSubview(m_icon);
+
+    auto texts = std::make_shared<Panel>();
+    texts->setBackgroundColor(Color(0x00000000));
+    texts->setUserInteractionEnabled(false);
+    texts->layout().setFlexDirection(FlexDirection::Column);
+    texts->layout().setFlexGrow(1.f);
+    texts->layout().setFlexShrink(1.f);
+    texts->layout().setFlexBasis(0.f);
+    m_titleLabel = std::make_shared<Label>(title);
+    m_titleLabel->setFont(Typo::Body);
+    texts->addSubview(m_titleLabel);
+    if (!caption.empty()) {
+        auto captionLabel = std::make_shared<Label>(caption);
+        captionLabel->setFont(Typo::Caption);
+        captionLabel->setTextRole(TextRole::Dim);
+        texts->addSubview(captionLabel);
+    }
+    addSubview(texts);
+
+    m_accessories = std::make_shared<Panel>();
+    m_accessories->setBackgroundColor(Color(0x00000000));
+    m_accessories->layout().setFlexDirection(FlexDirection::Row);
+    m_accessories->layout().setAlignItems(Align::Center);
+    m_accessories->layout().setFlexShrink(0.f);
+    addSubview(m_accessories);
+
+    m_chevron = makeIcon(Ic::ChevronRight, Ic::RowSize);
+    m_chevron->setUserInteractionEnabled(false);
+    m_chevron->layout().setFlexShrink(0.f);
+    addSubview(m_chevron);
+    applyStyle();
+}
+
+void FormPageRow::setAccessory(std::shared_ptr<View> accessory) {
+    accessory->layout().setFlexShrink(0.f);
+    m_accessories->addSubview(std::move(accessory));
+}
+
+void FormPageRow::setDimmed(bool dimmed) {
+    m_dimmed = dimmed;
+    applyStyle();
+}
+
+void FormPageRow::describeAccessibility(Accessibility &accessibility) const {
+    accessibility.role = "row";
+    accessibility.label = m_title;
+}
+
+void FormPageRow::performPrimaryAction() {
+    // A copy: entering rebuilds the form this row is a part of.
+    if (const std::function<void()> open = m_open) { open(); }
+}
+
+void FormPageRow::controlStateChanged(ControlState, ControlState) {
+    applyStyle();
+}
+
+void FormPageRow::themeChanged() {
+    applyStyle();
+}
+
+void FormPageRow::applyStyle() {
+    const Theme &theme = Theme::current();
+    m_icon->setTintColor(m_dimmed ? theme.textDisabled : theme.textMuted);
+    m_titleLabel->setTextRole(m_dimmed ? TextRole::Disabled : TextRole::Primary);
+    m_chevron->setTintColor(theme.textDim);
+    setBackgroundColor(hasControlState(ControlState::Hovered) ? theme.rowHover : Color(0x00000000));
+}
+
+std::shared_ptr<View> makeFormPath(std::vector<FormPathStep> steps) {
+    auto path = std::make_shared<Panel>();
+    path->setBackgroundColor(Color(0x00000000));
+    path->layout().setFlexDirection(FlexDirection::Column);
+    path->layout().setGap(2.f);
+    path->layout().setMargin(Edge::Bottom, 4.f);
+    path->setAccessibilityId("path");
+    if (steps.empty()) { return path; }
+
+    // The pages above: the arrow goes one page up, a name goes to its page.
+    if (steps.size() > 1) {
+        auto above = std::make_shared<Panel>();
+        above->setBackgroundColor(Color(0x00000000));
+        above->layout().setFlexDirection(FlexDirection::Row);
+        above->layout().setAlignItems(Align::Center);
+        above->layout().setFlexWrap(Wrap::Wrap); // a narrow dock: the names go on in the next line
+        above->layout().setGap(2.f);
+        above->layout().setMargin(Edge::Left, -4.f); // the arrow stands on the edge of the text under it
+
+        const std::function<void()> up = steps[steps.size() - 2].open;
+        auto back = std::make_shared<IconButton>(Ic::ChevronLeft, Ic::RowSize, 22.f);
+        back->setTooltip("Back to " + steps[steps.size() - 2].title);
+        back->setAccessibilityId("back");
+        back->setOnClick([up] {
+            if (up) { up(); }
+        });
+        above->addSubview(back);
+        for (size_t index = 0; index + 1 < steps.size(); index++) {
+            if (index > 0) {
+                auto separator = makeIcon(Ic::ChevronRight, 12.f, ThemeColor::textDim);
+                separator->setUserInteractionEnabled(false);
+                above->addSubview(separator);
+            }
+            auto ancestor = std::make_shared<Button>(steps[index].title);
+            ancestor->setSize(ButtonSize::Small);
+            ancestor->setStyle(ButtonStyle::Link);
+            ancestor->layout().setPadding(Edge::Horizontal, 3.f);
+            ancestor->setOnClick([open = std::move(steps[index].open)](Button &) {
+                if (open) { open(); }
+            });
+            above->addSubview(ancestor);
+        }
+        path->addSubview(above);
+    }
+
+    // The page itself.
+    auto title = std::make_shared<Label>(steps.back().title);
+    title->setFont(Typo::DialogTitle);
+    title->setNumberOfLines(0);
+    title->setAccessibilityId("title");
+    path->addSubview(title);
+    return path;
+}
+
 } // namespace Editor

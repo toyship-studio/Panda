@@ -103,6 +103,7 @@ void AssetEditorView::setAsset(Panda::AssetId asset) {
     if (m_editor && asset != m_editorAsset) {
         m_editor.reset();
         m_editorAsset = 0;
+        m_page.clear();
     }
     // The large preview belongs to the form: every tab has its own.
     m_preview->setAsset(asset);
@@ -203,6 +204,11 @@ void AssetEditorView::rebuildProperties() {
         m_editorAsset = id;
     }
     m_editor->build(*m_props);
+    // Another page of the form starts at its top, not where the page before it was scrolled to.
+    if (const std::string page = m_editor->page(); page != m_page) {
+        m_page = page;
+        m_body->setContentOffset(Point(0.f, 0.f));
+    }
     setNeedsLayout();
 }
 

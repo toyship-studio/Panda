@@ -114,10 +114,15 @@ struct AssetInfo : public Rain::Codable {
     };
 
     struct MeshSettings : public Rain::Codable {
+        // The mark of the content of the model file these settings and the materials of the
+        // model were made from (AssetImporterBase::gltfContentHash). The editor imports the
+        // model again when its file says something else; empty — nothing was imported yet.
+        std::string sourceHash;
         std::vector<GltfMaterial> materials;
         std::vector<GltfPrimitiveMaterial> primitiveMaterials;
 
         RAIN_FIELDS_BEGIN(MeshSettings)
+        RAIN_FIELD(sourceHash)
         RAIN_FIELD(materials)
         RAIN_FIELD(primitiveMaterials)
         RAIN_FIELDS_END

@@ -11,7 +11,9 @@ and background jobs (`PandaAsync`).
 
 - `Foundation`: the bottom layer shared by Fern, Miren and Panda — logging, the editor log
   callback and the log history in memory, asserts, the allocator and the memory blob, the profiler, platform and graphics API
-  detection, the command buffer, a semaphore, thread names, a file reader, SHA-256.
+  detection, the command buffer, a semaphore, thread names, a file reader, SHA-256. A library and
+  a namespace of its own that lives in the folder of the lowest library that needs it,
+  `Fern/Foundation`: it has no mirror, and whoever takes Fern alone takes it along.
 - `Rain`: serialization (coders for JSON, YAML and binary; JSON values, `Rain::Value`).
 - `Fern`: the platform layer: windows, OS events (the input, the focus and the minimizing of a
   window — `WindowFocus` / `WindowLostFocus`, `WindowMinimized` / `WindowRestored`), graphics
@@ -124,8 +126,8 @@ and background jobs (`PandaAsync`).
   Help → UI Gallery.
 - `Vendor`: third-party dependencies of the engine. What one of the libraries that build alone
   needs lives in the folder of that library (`Rain/Vendor`, `PandaUI/Vendor`, `Miren/Vendor`):
-  Foundation, PandaAsync, Fern, Miren, Rain and PandaUI are each a complete project with a
-  read-only mirror (`context/infrastructure.md`, decision 12).
+  PandaAsync, Fern, Miren, Rain and PandaUI are each a complete project with a read-only mirror
+  (`context/infrastructure.md`, decision 12).
 
 ### Dependency direction
 
@@ -285,7 +287,17 @@ The reference implementation is `PandaEditor/src/UI/`. There are three layers:
   project panel of VS Code and Zed); the tabs of the documents in the center; the output of the
   builds (Output, CMake, Statistics, Profiler) in the dock under the center, hidden until it is
   asked for (a build, its button in the strip, ⌘J — `window.toggleBottomPanel`); the right dock
-  empty unless a panel or a tab is moved there. **A world tab is the world** (`WorldEditorView`,
+  for a document that is edited with the world in sight (the form of a terrain: its brushes work
+  in the Scene), there while it holds a tab (⌥⌘J — `window.toggleRightPanel`). **Every kind of
+  window names the dock it opens in** (`Editor::Dock`, `PandaEditorKit/Dock.hpp`): a panel in the
+  layout it is listed with (`EditorController::buildLayout`), the tab of an asset by the kind of
+  the asset (`AssetKindUi::dock`), a document of the registry by its type (`DocumentType::dock`)
+  — the center unless it says otherwise; the worlds live in the center. A command opens a window
+  in that dock (a double click on a file or on a field that names it, a menu, `show` of the MCP
+  server), the "+" of a dock opens a document of the registry in that dock, a tab that is open
+  comes forward where it stands, and the saved layout keeps the place of every open tab — a tab
+  the user moved stays where it was put. Where a kind was moved is not remembered: a kind opens
+  where it is declared to. **A world tab is the world** (`WorldEditorView`,
   `UI/Documents`): its tree (`HierarchyPanelView`) on the left, its World view — or its Game — in the
   middle, the inspector of its selection (`EntityEditorView`) on the right, the document outline
   and the inspector of Interface Builder inside the tab of the file; there is no Hierarchy panel
@@ -299,7 +311,8 @@ The reference implementation is `PandaEditor/src/UI/`. There are three layers:
   layout. **A maximized zone** (the button at the end of a tab bar, ⇧Space —
   `DockManager::maximize`) takes the work area between the toolbar and the strip, which stay:
   Play, Stop and the switch of the world tab are in the toolbar. It hides no dock; a panel of
-  another dock asked for (its button of the strip, a key of the Window menu, `showPanel`) ends it. What the user
+  another dock asked for (its button of the strip, a key of the Window menu, `showPanel`) ends
+  it, and so does a tab opened or brought forward in another dock. What the user
   does goes to the part it belongs to, each the `Output` of its panels and a file of
   `PandaEditor/src/UI`:
   `EntityActions` — the Hierarchy and the inspector (create, duplicate, copy and paste, delete,
@@ -558,14 +571,21 @@ The tab documents:
   `REGISTER_SCRIPT`). The form is read again when the scripts are rebuilt
   (`ProjectLoaderOutput::loaderDidReloadScripts`). The edits dirty the world and go into its
   stack;
-- an **asset tab** (`EditorTabs::AssetDocument`, a tab of the center): the document of the
+- an **asset tab** (`EditorTabs::AssetDocument`, a tab of the dock of its kind — the center
+  unless the kind names another): the document of the
   asset — dirty state, Save and revert through `AssetDocuments`, the undo stack per asset, the
   form of `AssetEditorView` (a column of the width a form reads at, in the middle of a tab of any
   width) with the editor of the kind from `EditorExtensions::assetKinds` (the core kinds —
   texture, material, postprocessing, mesh — register theirs in `CoreAssetEditors` the same way
   as the modules). It opens by a double click on the file (Open in its menu, a double click on a
-  well that names the asset, Go to: `EditorHost::openAsset`); a click only selects. A world or a
-  prefab opens in a world tab, a file the editor has no form for in the external editor;
+  well that names the asset — the tooltip of the well says so —, Go to: `EditorHost::openAsset`);
+  a click only selects. A world or a
+  prefab opens in a world tab, a file the editor has no form for in the external editor. A form
+  with much in it is pages one enters (`FormPageRow`, `makeFormPath` of the Kit): a row per part,
+  the path back over the page; `AssetEditor::page` names the page a build made, and the tab shows
+  another page from its top and the same one where it was scrolled to. A row of a form whose
+  field has a least width (a well of an asset or of an entity) puts the field under its label in
+  a form too narrow for both in a line (`PandaUI::PropertyRow`);
 - the **project settings** (`ProjectSettingsDocument`): `.Panda/project.json` — the sections of
   the project scope, its own undo stack, dirty (the flag lives with the file document) until
   Save or the close question, revert rereads the file; a saved change of the shader features recompiles the shaders of the project
@@ -695,8 +715,9 @@ with a form in a tab of its own (`EditorTabs::openAsset`), a file without a form
 editor. There are no preview tabs: a tab is a document that was asked for. A world tab is
 dragged to another place of its bar, not to another dock (`TabDrag::WithinBar`): what a world
 tab shows lives in the center. The documents of `EditorExtensions::documentTypes` (the Plugins
-tab; modules may add theirs) open from the "+" of any dock and from the menu bar, one instance
-per type, and are restored with the layout, as the asset tabs are.
+tab; modules may add theirs) open from the "+" of any dock — in that dock — and from the menu
+bar — in the dock of the type —, one instance per type, and are restored with the layout, as the
+asset tabs are.
 
 **The Settings window.** The editor settings, the project settings and the keymap are not tabs:
 they are the pages of one window over the main one (`SettingsWindowView`, `UI/SettingsWindow`),
@@ -726,7 +747,8 @@ Settings (Cmd+,), Open Project Settings and Open Keymap — the pages — and Op
 Open Project Settings File / Open Keymap File, which open `settings.json`,
 `.Panda/project.json` and `keymap.json` in the external editor (the editor has no text editor
 of its own; a file never written is written first). The Window menu shows and hides the parts
-of the window — Files (⌘0), Hierarchy (⌥⌘1), Inspector (⌥⌘0), Bottom Panel (⌘J) — switches the
+of the window — Files (⌘0), Hierarchy (⌥⌘1), Inspector (⌥⌘0), Bottom Panel (⌘J), Right Panel
+(⌥⌘J) — switches the
 middle of the world tab (World, Game) and opens the Plugins tab. Undo/redo go to the document of
 the tab with the focus — the tree, the World view and the inspector of a world tab mean that
 world; a side dock
@@ -848,8 +870,8 @@ Code: `PandaEditor/src/Preview/` (`AssetPreviews`, `PreviewStage`, `PreviewRende
 `AssetPreview`), the view — `UI/Documents/AssetPreviewView`.
 
 - **A preview is a little world.** A material and a model are shown the same way: a
-  `PreviewStage` — a `World` of its own with the asset in it and a studio light (the built-in sky
-  as the environment, a key light, a little fill) — drawn through a `WorldView`, as the world
+  `PreviewStage` — a `World` of its own with the asset in it and a studio light (a plain daylight
+  map as the environment, a key light, a little fill) — drawn through a `WorldView`, as the world
   of a viewport is. A material stands there as an entity with a primitive (`PrimitiveMeshComponent`:
   a sphere, a cube, a cylinder, a capsule, a plane); a model as the scene of its file
   (`addGltfSceneToWorld`, the same call that puts it into a scene). So a preview shows what a
@@ -893,7 +915,7 @@ Code: `PandaEditor/src/Preview/` (`AssetPreviews`, `PreviewStage`, `PreviewRende
   sizes differ; a view has one frame a Miren frame), so everything is drawn from
   `AssetPreviews::update()`, before the chrome: the visible previews take turns, one a frame,
   and one thumbnail from the queue.
-- The light of the built-in sky is baked once for the process (`EnvironmentLighting` shares the
+- The light of the studio map is baked once for the process (`EnvironmentLighting` shares the
   atlas of a map between the worlds lit by it), so a stage costs a world of a few entities and
   nothing else.
 
@@ -1679,6 +1701,28 @@ result through the MCP server of the editor (the next section).
     editor): a changed file is taken in about a millisecond, news of the tree in about 0.4 s
     (the scan reads every sidecar — an update of the registry by the told paths alone is the
     next step if projects grow that large).
+- **The import of a model follows the content of its file.** What the import makes of a glTF
+  is files of the project — the settings in its sidecar, the `.mat` of its materials, the
+  sidecars of its pictures — so it is made again when the file says something new, whoever was
+  looking. The sidecar keeps the mark of the content the import was made from
+  (`MeshSettings::sourceHash`; `AssetImporterBase::gltfContentHash` — a hash of the bytes
+  without the carriage returns, so a checkout with other line endings is the same content),
+  and `AssetImportPipeline::importModelIfChanged` compares and imports. The registry asks
+  wherever it meets the file: for the models that are not loaded at the end of every scan and
+  in every synchronization that does not scan (`AssetHandlerEditor::importChangedModels` — by
+  the time of the file first, kept in memory since the last comparison, then by the content),
+  and in `reload(id)` for a loaded one — a loaded model is a document, the walk takes the change
+  of its file by its rules about unsaved edits. So a model its tool wrote while the editor was
+  closed, or while nothing used it, arrives like one written under the eyes of the editor; a
+  file that only got another date is not imported, and a value set by hand in a material lasts
+  until the file says something else. An import writes only what it changes: a `.mat` that is
+  the same already — as the editor loads it, with the fields of its shader — stays as it is, and
+  a material on a shader of the project keeps the fields it has (the import adds none). The
+  Reimport command of the Content Browser
+  (`AssetHandlerEditor::reimport`) imports whatever the mark says. Measured on a generated
+  project of 5000 assets, 1000 of them models (release editor): the comparison by content at
+  the opening — 0.14 ms a model; by time — 2.4 µs a model in a scan, 11 µs in a
+  synchronization without one (the scan has just read the folders).
 - What an agent gets: `PandaSDK/docs/*.md` are copied into the SDK; `.Panda/scripts-manifest.json`
   is written on every script bundle load (classes, script fields, field ids, types, `list`); the project
   template `Templates/GameProject` carries `AGENTS.md` (the rules and the file formats for any
@@ -1810,11 +1854,12 @@ second way to do what a text file already does. The user-facing page is
   layout and the settings of the user stay as they are and a comparison of pictures does not
   depend on what the user did in between; a restart carries the flag over.
 - `--unattended` (`EditorLaunch::unattended`) is an editor nobody sits at, for its whole run: a
-  UI test, a script. The mouse and the keyboard of the machine are not its input
-  (`EditorLayer::onEvent` drops the input events of the window — what a test sends goes into
-  the UI context directly), so a hand on the machine cannot reach a test; the window has one
-  size whatever the display and the last session; it starts without taking the keyboard from
-  the application the user works in (`Fern::setStartsInBackground`); a native dialog is never
+  UI test, a script. The mouse and the keyboard of the machine are not its input and it starts
+  without taking the keyboard from the application the user works in — both are
+  `Fern::setUnattended`, the one switch of the platform for an application nobody is at (the
+  input events of the machine and file drops never reach the event queue; what a test sends
+  goes into the UI context directly), so a hand on the machine cannot reach a test; the window
+  has one size whatever the display and the last session; a native dialog is never
   shown (an `Unattended` scope for the life of the layer); it does not look for updates. A
   restart carries the flag over.
 

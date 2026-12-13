@@ -129,11 +129,12 @@ void EditorMenuBar::rebuild() {
 
         auto &windowMenu = menuBar.addMenu("Window");
         // The parts of the window: the files on the left, the tree and the inspector of the world
-        // tab, the output under the center.
+        // tab, the output under the center, the documents at the right of it.
         item(windowMenu, "Files", "window.toggleFiles");
         item(windowMenu, "Hierarchy", "window.toggleHierarchy");
         item(windowMenu, "Inspector", "window.toggleInspector");
         item(windowMenu, "Bottom Panel", "window.toggleBottomPanel");
+        item(windowMenu, "Right Panel", "window.toggleRightPanel");
         windowMenu.addSeparator();
         // The middle of the world tab: the world as the editor shows it, or the frame of the game.
         item(windowMenu, "World", "window.world");

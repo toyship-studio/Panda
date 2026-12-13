@@ -9,20 +9,29 @@
 // Lighting: the normal of EACH leaf is the baked tile normal through the tangent basis of the
 // card PLANE (strength — the regular normalScale) at any distance: damping the per-leaf detail
 // by mip (leafDetail) made distant groves flat — the leaf mottling in the distance is exactly
-// the look of the crown (removing the damping adds no noise, verified). The crown VOLUME normal
-// from the vertices serves only as the normal offset of shadows. Diffuse/specular — Cook-Torrance
-// from the material's metallic/roughness, the per-leaf wind flutter — independently. The impostor
-// bakes the same leaf normal (flora_imposter_normal_crown.frag is a copy of this branch).
+// the look of the crown (removing the damping adds no noise, verified). Diffuse/specular —
+// Cook-Torrance from the material's metallic/roughness, the per-leaf wind flutter —
+// independently. The impostor bakes the same leaf normal (flora_imposter_normal_crown.frag is a
+// copy of this branch).
+// The sun: the crown is a volume of leaves (panda/foliage.hlsli; the box of the drawn mesh is
+// the box of the foliage). The light fades on its way through the crown to the leaf, what the
+// leaves on the way pass on lights the far side, and the shadows of everything else — the
+// neighbors, the land — are read where that way leaves the crown: the tree is one thing to
+// them. The billboard of the tree does the same, so the two do not differ. A material with
+// crownDensity 0, or a mesh without a box, is no volume: its leaves shade one another by the
+// shadow map alone, at the leaf.
 
 #include "panda/fields/veg_crown.hlsli"
 
 #define PANDA_SHADOW_SINGLE_TAP // vegetation: a single compare tap (see panda/shadows.hlsli)
 #include "panda/lighting.hlsli"
 #include "panda/brdf.hlsli"
+#include "panda/coverage.hlsli"
 #if PANDA_FEATURE_WIND
 #include "panda/wind.hlsli"
 #endif
 #include "panda/season.hlsli"
+#include "panda/foliage.hlsli"
 
 Texture2D baseColorTexture;
 SamplerState baseColorTextureSampler;
@@ -44,25 +53,12 @@ struct PSInput {
     float fragGust : TEXCOORD7; // gust energy — from the vertex shader (smooth over the world)
     nointerpolation uint fragCard : TEXCOORD8; // the id of the card (the lots of its leaves)
     nointerpolation float fragYear : TEXCOORD9; // the year of this tree (seasonTreeYear)
+    float3 crownPoint : TEXCOORD3; // the place in the space of the crown (panda/foliage.hlsli)
+    nointerpolation float2 crownRadii : TEXCOORD5; // the radii of the crown, m; zero — no volume
 };
 
 float3 hash3(float n) {
     return frac(sin(float3(n, n + 1.7, n + 2.8)) * float3(43758.5453, 22578.145, 19642.349));
-}
-
-// 1D value noise with a PERIOD of period (in cells): random nodes, smoothstep between them.
-// The spectrum is "wind-like" — smooth but non-periodic: a pure sine reads as "machine-made
-// waves", and a white hash over time reads as jitter (both mistakes have already shown up on
-// grass). The phases are accumulated on the CPU with an fmod 3003 wrap (SceneWind) —
-// periodizing the hash to the wave period makes the wrap seamless and the sin argument small.
-// Layers 1+2 (gust) are computed by the vertex shader (windGustEnergy) and passed as fragGust;
-// here there is only the flutter.
-float windNoise(float t, float period) {
-    const float f = frac(t);
-    const float cell = fmod(floor(t), period);
-    const float a = frac(sin(cell * 12.9898) * 43758.5453);
-    const float b = frac(sin(fmod(cell + 1.0, period) * 12.9898) * 43758.5453);
-    return lerp(a, b, f * f * (3.0 - 2.0 * f));
 }
 
 struct PSOutput {
@@ -83,27 +79,26 @@ float3x3 cotangentFrame(float3 normal, float3 dp1, float3 dp2, float2 duv1, floa
 }
 
 PSOutput main(PSInput input) {
-    // Capture derivatives before cutout; they drive mip selection and view fade.
+    // The derivatives are taken before the discard: they give the mip and the plane of the card.
     const float3 positionDx = ddx(input.worldPos);
     const float3 positionDy = ddy(input.worldPos);
     const float2 uvDx = ddx(input.fragTexCoord);
     const float2 uvDy = ddy(input.fragTexCoord);
     const float4 tile = baseColorTexture.Sample(baseColorTextureSampler, input.fragTexCoord);
-
-    // Mip compensation (Castano): the alpha averaged with the background drops below the
-    // cutoff at a distance — the crown would go bald with distance. The mip comes from the UV
-    // derivatives manually.
     float2 tileTexSize;
     baseColorTexture.GetDimensions(tileTexSize.x, tileTexSize.y);
-    const float2 dx = uvDx * tileTexSize;
-    const float2 dy = uvDy * tileTexSize;
-    const float mip = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1.0));
+    const float mip = textureMip(uvDx, uvDy, tileTexSize);
     // The season: the leaves that have not opened yet or have fallen are not in the coverage.
     const LeafSeason season = leafSeason(
         leafMapTexture, baseColorTexture, input.fragTexCoord, uvDx, uvDy, input.fragCard, input.fragYear
     );
-    const float alpha = tile.a * (1.0 + mip * 0.25) * season.coverage;
-    if (alpha < alphaCutoff) {
+    const float3 viewDirection = normalize(cameraPosition.xyz - input.worldPos);
+    // What of the fragment is there (panda/coverage.hlsli), decided once: the mask at the mip of
+    // the pixel, the leaves the season left of it, and a card seen edge-on dissolves.
+    if (maskAlpha(tile.a, mip) * season.coverage < alphaCutoff ||
+        viewFadeDissolves(
+            viewFade, viewDirection, positionDx, positionDy, baseColorTexture, input.fragTexCoord, uvDx, uvDy
+        )) {
         discard;
     }
 
@@ -111,7 +106,6 @@ PSOutput main(PSInput input) {
     // offset and the fallback for a degenerate plane; the lighting uses the leaf normal (below).
     // Not flipped — a volume has no back side.
     const float3 crownNormal = normalize(input.worldNormal);
-    const float3 viewDirection = normalize(cameraPosition.xyz - input.worldPos);
     // The card PLANE normal comes from derivatives (the vertex one is the CROWN normal, it does
     // not describe the plane); flipped towards the camera: foliage is two-sided, the back side
     // is lit symmetrically.
@@ -119,27 +113,6 @@ PSOutput main(PSInput input) {
     const float faceLength2 = dot(faceCross, faceCross);
     float3 faceNormal = faceLength2 > 1.0e-20 ? faceCross * rsqrt(faceLength2) : crownNormal;
     if (dot(faceNormal, viewDirection) < 0.0) { faceNormal = -faceNormal; }
-    // View fade of edge-on cards: the dissolve is a dither over the tile TEXELS at the current
-    // mip: a cell ≈ a screen pixel at any distance (a fixed 48 cells per tile read as squares
-    // on large cards), the pattern is pinned to the foliage and does not reshuffle when the camera
-    // moves — it is rearranged only at a whole-mip boundary, which is not noticeable inside
-    // the dissolve band; right at the edge — a guaranteed discard. Transparency instead of a
-    // dither is impossible: masked foliage has no sorting, semi-transparent cards read as ghosts.
-    [branch]
-    if (viewFade > 0.001) {
-        const float facing = abs(dot(faceNormal, viewDirection));
-        if (facing < viewFade * 0.25) {
-            discard;
-        }
-        const float fade = smoothstep(viewFade * 0.25, viewFade, facing);
-        const float2 ditherCells = max(tileTexSize * exp2(-floor(mip)), 8.0);
-        const float2 ditherCell = floor(input.fragTexCoord * ditherCells);
-        const float ditherNoise =
-            frac(52.9829189 * frac(dot(ditherCell, float2(0.06711056, 0.00583715))));
-        if (fade < ditherNoise) {
-            discard;
-        }
-    }
 
     // Leaf/needle normal: the normal tile in card space (X along +u, Y is card UP = −v of the
     // texture, Z out of the plane) → world through the tangent basis of the card plane; the
@@ -205,33 +178,49 @@ PSOutput main(PSInput input) {
     if (sunDirectionIntensity.w > 0.0) {
         const float3 lightDirection = normalize(sunDirectionIntensity.xyz);
         const float3 sunRadiance = sunColor.rgb * sunDirectionIntensity.w;
-        // The CSM shadow attenuates the entire sun contribution of the leaf (diffuse and highlight
-        // exist only in light); sampled at the fragment point, the normal offset is the crown
-        // normal.
-        const float sunLit = sunVisibility(input.worldPos, crownNormal, volume.y);
+        // What of the sun comes through the crown to the leaf (x — straight, y — passed on by
+        // the leaves on the way), and what of it the rest of the world lets through to the crown.
+        float2 through = float2(1.0, 0.0);
+        float outside;
+        [branch]
+        if (crownDensity > 0.0 && input.crownRadii.x > 0.0) {
+            const float3 ray = lightDirection / float3(input.crownRadii.x, input.crownRadii.y, input.crownRadii.x);
+            through = crownSun(crownChord(input.crownPoint, ray), crownDensity);
+            // Where the way to the sun leaves the crown: in the open, so only what is not this
+            // tree hides the sun there.
+            const float3 entry = input.worldPos + lightDirection * crownExit(input.crownPoint, ray);
+            outside = sunVisibility(entry, lightDirection, sceneOcclusion(entry).y);
+        } else {
+            // No volume: the shadow map at the leaf — the leaves of the crown shade one another;
+            // the normal offset is the crown normal.
+            outside = sunVisibility(input.worldPos, crownNormal, volume.y);
+        }
+        const float sunLit = through.x * outside;
         lighting += shadeLight(
             leafNormal, viewDirection, lightDirection, sunRadiance, albedo, metallic, roughness, f0
         ) * sunLit;
-        // Leaf translucency: the sun is behind the leaf relative to the camera — a thin blade
-        // transmits light (the translucency share, a warm hue shift), a forward lobe by the
-        // camera–sun angle. Attenuated by the same shadow and transmittance as the diffuse: in
-        // the interior of the crown there is no translucency, the silhouette against the sun and
-        // thin spots glow.
         [branch]
         if (translucency > 0.001) {
+            // Light through the blade itself: the sun is behind the leaf relative to the camera
+            // — a thin blade passes it on with a warm hue, most of it forward. It needs the
+            // straight light: the silhouette against the sun and the thin places of a crown glow.
             const float backLit = saturate(-dot(shadingBasis, lightDirection));
             const float lobe = pow(saturate(dot(viewDirection, -lightDirection)), 3.0);
+            // Light the leaves on the way passed on: the soft light inside a lit crown and on
+            // its far side, whichever way the leaf is turned.
+            const float passedOn = through.y * crownPhase(viewDirection, lightDirection) * outside;
             lighting += sunRadiance * albedo * float3(1.0, 0.95, 0.6) *
-                        (translucency * backLit * (0.3 + 0.7 * lobe) * sunLit);
+                        (translucency * (backLit * (0.3 + 0.7 * lobe) * sunLit + passedOn));
         }
     }
     // The lamps of the world (panda/lighting.hlsli): what of each reaches the point, and from where.
+    float3 lamps = float3(0.0, 0.0, 0.0);
     const int lampCount = localLightCount();
     [loop]
     for (int i = 0; i < lampCount; ++i) {
         float3 lightDirection;
         const float3 lightRadiance = localLight(i, input.worldPos, lightDirection);
-        lighting += shadeLight(
+        lamps += shadeLight(
             leafNormal, viewDirection, lightDirection,
             lightRadiance,
             albedo, metallic, roughness, f0
@@ -239,8 +228,12 @@ PSOutput main(PSInput input) {
     }
 
     // The light of the sky: from the side a leaf faces and, through the blade, from behind it.
+    // The light baked into the vertex is how open the card is to the sky, and to a lamp among
+    // the trees. In a crown that is a volume the sun has its own way through the leaves; in one
+    // that is not, the baked light stands for that too.
     const float3 ambient = foliageAmbientLight(leafNormal, translucency) * albedo * ambientOcclusion(volume);
-    const float3 color = (ambient + lighting) * input.fragLight;
+    const bool isVolume = crownDensity > 0.0 && input.crownRadii.x > 0.0;
+    const float3 color = (ambient + lamps) * input.fragLight + lighting * (isVolume ? 1.0 : input.fragLight);
 
     PSOutput output;
     output.color = float4(color, 1.0);

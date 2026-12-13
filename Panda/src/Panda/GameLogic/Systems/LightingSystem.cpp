@@ -1,7 +1,6 @@
 #include "Panda/GameLogic/Systems/LightingSystem.hpp"
 
 #include "Panda/GameLogic/World.hpp"
-#include "Panda/Assets/StaticResources.hpp"
 #include "Panda/Renderer/PostprocessingPipeline.hpp" // projectSunToScreen
 #include "Panda/Extensions/Extensions.hpp"
 #include "Panda/GameLogic/GameContext.hpp"
@@ -17,6 +16,21 @@ namespace Panda {
 
 namespace {
 
+    // The sun of the world as its component has it: the main directional light, when it is on.
+    // Without one the light stays what it was — dark.
+    void readSun(World &world, DirectionalLightData &sun) {
+        Entity entity = world.findMain<DirectionalLightComponent>();
+        if (!entity.isValid()) { return; }
+        const DirectionalLightComponent &light = entity.getComponent<DirectionalLightComponent>();
+        if (!light.isEnabled || light.intensity <= 0.f) { return; }
+        const glm::mat4 worldTransform = world.getWorldSpaceTransformMatrix(entity);
+        const glm::vec3 forward = glm::normalize(glm::vec3(worldTransform * glm::vec4(0.f, 0.f, -1.f, 0.f)));
+        sun.direction = -forward;
+        sun.color = light.color;
+        sun.intensity = light.intensity;
+        sun.castShadows = light.castShadows;
+    }
+
     // The lights of the frame: the ambient of the main sky (none without a sky); the main sun,
     // when it is on; the lamps (point lights and spots), up to RENDERER_MAX_POINT_LIGHTS of those
     // nearest to the camera (the position and the direction come from the world transform).
@@ -28,18 +42,7 @@ namespace {
         } else {
             lighting.ambientIntensity = 0.f;
         }
-
-        if (Entity sun = world.findMain<DirectionalLightComponent>(); sun.isValid()) {
-            const DirectionalLightComponent &light = sun.getComponent<DirectionalLightComponent>();
-            if (light.isEnabled && light.intensity > 0.f) {
-                const glm::mat4 worldTransform = world.getWorldSpaceTransformMatrix(sun);
-                const glm::vec3 forward = glm::normalize(glm::vec3(worldTransform * glm::vec4(0.f, 0.f, -1.f, 0.f)));
-                lighting.directionalLight.direction = -forward;
-                lighting.directionalLight.color = light.color;
-                lighting.directionalLight.intensity = light.intensity;
-                lighting.directionalLight.castShadows = light.castShadows;
-            }
-        }
+        readSun(world, lighting.directionalLight);
 
         // A project without the `lamps` feature has none: its shaders do not read them.
         if (!withLamps) { return; }
@@ -122,16 +125,43 @@ LightingSystem::update(World &world, const glm::mat4 &viewProj, const glm::vec3 
         m_data.ambientIntensity = 1.f;
     }
     Entity mainSky = world.findMain<SkyComponent>();
+    bool skyOfAir = false;
     if (features.has(ShaderFeature::Environment) && mainSky.isValid()) {
         const SkyComponent &sky = mainSky.getComponent<SkyComponent>();
-        m_data.environment.map = sky.environmentMap.as<TextureAsset>();
-        m_data.environment.intensity = sky.environmentIntensity;
-        // The light of the sky for the lit shaders, baked when the sky gets another map. A sky
-        // without a map has the built-in gradient, and that sky lights the world the same way; a
-        // world without a sky has no light of it.
-        m_environment.update(m_data.environment.map ? m_data.environment.map : StaticResources::defaultSkyTexture);
-        m_data.environment.lighting = m_environment.atlas();
+        EnvironmentData &environment = m_data.environment;
+        environment.map = sky.environmentMap.as<TextureAsset>();
+        environment.intensity = sky.environmentIntensity;
+        uint32_t version = 0;
+        if (!environment.map) {
+            // A sky that names no map is the sky of the air: the sun of the world scattered by
+            // the air of the sky. It is drawn into a map that stands where a named one would, so
+            // everything that shows, reflects or is lit by the environment follows the sun.
+            skyOfAir = true;
+            DirectionalLightData sun; // as its component has it, also in a project without lights
+            readSun(world, sun);
+            const glm::vec3 light = glm::vec3(sun.color.r, sun.color.g, sun.color.b) * sun.intensity;
+            m_atmosphere.update(sky.atmosphere, sun.direction, light);
+            environment.map = m_atmosphere.map();
+            version = m_atmosphere.lightVersion();
+            // The sun arrives through the same air: it takes its color from the way down, and a
+            // sun that has set lights nothing and casts no shadows. The sky shows it as a disc.
+            const glm::vec3 arrives =
+                sun.intensity > 0.f ? Atmosphere::sunThroughAir(sky.atmosphere, sun.direction) : glm::vec3(0.f);
+            DirectionalLightData &frameSun = m_data.directionalLight;
+            frameSun.color = Color(frameSun.color.r * arrives.r, frameSun.color.g * arrives.g, frameSun.color.b * arrives.b, frameSun.color.a);
+            if (std::max({arrives.r, arrives.g, arrives.b}) <= 1.0e-5f) { frameSun.intensity = 0.f; }
+            if (sky.atmosphere.sunSize > 0.f) {
+                environment.sunDirection = sun.direction;
+                environment.sunCosine = std::cos(glm::radians(std::min(sky.atmosphere.sunSize, 90.f) * 0.5f));
+                environment.sunRadiance = light * arrives * Atmosphere::DISC_BRIGHTNESS;
+            }
+        }
+        // The light of the sky for the lit shaders, baked when the sky gets another map and when
+        // the sky of the air has changed. A world without a sky has no light of it.
+        m_environment.update(environment.map, version);
+        environment.lighting = m_environment.atlas();
     }
+    if (!skyOfAir) { m_atmosphere.release(); }
     if (features.has(ShaderFeature::Ssao)) { m_data.ssao = m_screenOcclusion; }
     m_data.cameraPosition = cameraPosition;
     const DirectionalLightData &sun = m_data.directionalLight;

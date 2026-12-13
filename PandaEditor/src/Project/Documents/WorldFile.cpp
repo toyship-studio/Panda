@@ -1,6 +1,7 @@
 #include "Project/Documents/WorldFile.hpp"
 #include "Project/Documents/FileDocuments.hpp"
 
+#include <Panda/Assets/StaticResources.hpp>
 #include <Panda/GameLogic/GameContext.hpp>
 #include <Fern/Files/AtomicWrite.hpp>
 #include <Panda/Prefabs/Prefabs.hpp>
@@ -108,12 +109,13 @@ bool WorldFile::load(const std::string &text, const path_t &path, const path_t &
             );
         }
         prefabRoot();
-        // The prefab is shown alone, under the built-in sky: the light of the sky reaches it, and
-        // it stands before something. The sky is no part of the file — a prefab is written from
-        // its root down — and the Hierarchy shows the tree of the root alone.
+        // The prefab is shown alone, under the sky of a studio (a map: a stage has no sun for
+        // the sky of the air to follow): the light of the sky reaches it, and it stands before
+        // something. The sky is no part of the file — a prefab is written from its root down —
+        // and the Hierarchy shows the tree of the root alone.
         Entity sky = m_world.instantiateEntity();
         sky.setName("Stage Sky");
-        sky.addComponent<SkyComponent>();
+        sky.addComponent<SkyComponent>().environmentMap = AssetRef<Asset>(StaticResources::studioSkyTexture.getId());
     }
     // The script containers follow the loaded script build (classes and fields by its manifest).
     ScriptEngine *scripts = GameContext::getScriptEngine();

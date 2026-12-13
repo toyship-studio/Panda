@@ -44,17 +44,24 @@ to count on. The editor itself never makes two: a component added next to the ma
 spare, and so does a copy — a duplicate, a paste, an instance of a prefab; Main in its section
 makes it the main one and the others spares, in one step of Undo.
 
-- `skyComponent` — `isMain`; `material` (the material of the sky; 0 — the default sky: the
-  environment map, or the built-in gradient); `environmentMap` (the id of a texture asset, an
-  equirectangular `.hdr` or picture: the default sky draws it and the lit shaders take the light
-  of the sky from it; 0 — the built-in gradient), `environmentIntensity` (the exposure of the map:
-  the sky and its light together, 1); `ambientColor`, `ambientIntensity` (a flat light from
+- `skyComponent` — `isMain`; `material` (the material of the sky; 0 — the default sky: it shows
+  the environment map); `environmentMap` (the id of a texture asset, an equirectangular `.hdr`
+  or picture: the default sky draws it and the lit shaders take the light of the sky from it;
+  0 — the sky of the air: the engine draws the sky from the sun of the world, so the sky, its
+  light and the color of the sun follow the sun — blue by day, red at sunset, dark at night);
+  `atmosphere` — the air of a sky without a map: `haze` (the dust and the moisture in the air:
+  1 — a clear day, 4 — a summer day, 10 and more — a hazy one), `ground` (the color the land
+  under the horizon gives back: the lower half of the sky and the light from below), `sunSize`
+  (the disc of the sun across, degrees: 0.53; 0 — none); `environmentIntensity` (the exposure
+  of the sky and its light together, 1); `ambientColor`, `ambientIntensity` (a flat light from
   everywhere added on top, white × 0.12); `fog` — `enabled` (false), `density` (the light a meter
   of air takes away at `baseHeight`: 0.002 — a hazy day, 0.01 — a misty one, 0.1 — a thick fog),
   `heightFalloff` (every this many meters up the density halves; 0 — the same at every height),
   `baseHeight` (m), `startDistance` (m), `maxOpacity` (0–1), `tint` (multiplies the light the fog
   takes from the sky), `sunScatter` (the glow around the sun, 0 — none), `affectSky`.
-- `directionalLightComponent` — `isMain`, `color`, `intensity`, `isEnabled`, `castShadows`,
+- `directionalLightComponent` — `isMain`, `color`, `intensity` (under the sky of the air: the
+  light of the sun at the zenith of a clear day — lower, the air dims and warms it, and a sun
+  under the horizon lights nothing), `isEnabled`, `castShadows`,
   `shadowStrength` (0 — no shadow, 1 — the sun does not reach a shadowed point at all),
   `shadowSoftness` (the angular radius of the sun in degrees: the edge of a shadow widens with the
   distance from its caster; 0 — a fixed filter of a few texels, 1.5).
@@ -119,7 +126,7 @@ Invariants:
 `cameraComponent`, `directionalLightComponent`, `pointLightComponent`,
 `spriteRendererComponent`, `importedSubmeshComponent` (a mesh: `importedMesh` — asset id,
 `overrideMaterial`, `submeshIndex`, `primitiveIndex`), `skyComponent`, `windComponent`,
-`seasonComponent`, `primitiveMeshComponent`, `terrain2dComponent`, `terrain3dComponent`,
+`seasonComponent`, `primitiveMeshComponent`, `terrainComponent`,
 `particleEmitterComponent`, `rigidbody2dComponent`, `boxCollider2dComponent`,
 `rigidbody3dComponent`, `boxCollider3dComponent`, `sphereCollider3dComponent`,
 `capsuleCollider3dComponent`, `meshCollider3dComponent`, `revoluteJoint2dComponent`,
@@ -127,7 +134,7 @@ Invariants:
 `wheelJoint3dComponent`, `weldJoint3dComponent`, `prismaticJoint3dComponent`,
 `distanceJoint3dComponent`, `filterJoint3dComponent`, `motorJoint3dComponent`,
 `audioSourceComponent`, `audioListenerComponent` (the keys from `rigidbody2dComponent` to
-`motorJoint3dComponent` belong to the Physics module, the terrain ones to the Terrain module, the
+`motorJoint3dComponent` belong to the Physics module, `terrainComponent` to the Terrain module, the
 emitter to the Particles module, the audio ones to the Audio module; a key of a module that is
 not in the game is kept as it is).
 
@@ -173,8 +180,8 @@ id of an audio asset, `bus` — "master" / "music" / "sfx" / "ui", `volume`, `pi
 `playOnStart`, `spatial`, `minDistance`, `maxDistance`, `attenuation` — 0 none, 1 inverse,
 2 linear, 3 exponential, `dopplerFactor}`; `audioListenerComponent` is `true`). The reliable practical way: build
 the component you need in the editor once, save the world and use the resulting JSON as a sample.
-A key is the name of a component type in the engine registry (`terrain2dComponent`,
-`terrain3dComponent` — the Terrain module, `particleEmitterComponent` — the Particles module); a
+A key is the name of a component type in the engine registry (`terrainComponent` — the
+Terrain module, `particleEmitterComponent` — the Particles module); a
 key whose type is absent (the module is not loaded) survives load and save as is. A value the
 engine cannot read — a field of another type or shape than the format has: an object where the
 format has an array, as the `gravity` `[x, y, z]` of a particle emitter — leaves the entity

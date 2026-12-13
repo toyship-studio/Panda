@@ -49,6 +49,10 @@ public:
         Miren::VertexLayoutHandle vertexLayout{MIREN_INVALID_HANDLE};
         uint32_t indicesCount = 0;
         AssetRef<MaterialAsset> material;
+        // The box of the mesh in its own space; bounded — it has one.
+        glm::vec3 boundsMin{0.f};
+        glm::vec3 boundsMax{0.f};
+        bool bounded = false;
     };
     // false — the mesh of the part is gone, or holds nothing to draw.
     static bool resolve(const Part &part, Draw &out);
@@ -87,10 +91,13 @@ public:
     static uint64_t stampOfMesh(const AssetRef<Asset> &mesh, const AssetRef<Asset> &material);
     static uint64_t stampOfPrefab(const AssetRef<Asset> &prefab);
     // The meshes that stand at the place, each as `count` instances of the stream (matrices,
-    // StaticResources::instanceMat4Layout; the final transform is model × instance). The scene
-    // and the shadow depth passes; instances are not picked.
+    // StaticResources::instanceMat4Layout; the final transform is model × instance). The stream
+    // begins `offset` bytes into the buffer: a system that keeps its streams passes 0, one that
+    // makes the stream of what is in sight every frame — the place Miren gave it in its
+    // transient buffer. The scene and the shadow depth passes; instances are not picked.
     void submit(
-        Renderer3D &renderer, glm::mat4 &model, uint32_t place, Miren::VertexBufferHandle instances, uint32_t count
+        Renderer3D &renderer, glm::mat4 &model, uint32_t place, Miren::VertexBufferHandle instances, uint32_t count,
+        intptr_t offset = 0
     ) const;
 
 private:

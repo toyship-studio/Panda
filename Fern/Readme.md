@@ -70,9 +70,9 @@ int main() {
 
 ## Building
 
-Fern needs CMake 3.22 or newer and a C++20 compiler. The folder builds on its own; its neighbours
-[Foundation](https://github.com/toyship-studio/Foundation) and
-[PandaAsync](https://github.com/toyship-studio/PandaAsync) are fetched from their mirrors when it is
+Fern needs CMake 3.22 or newer and a C++20 compiler. The folder builds on its own:
+[Foundation](Foundation), the base it stands on, is a folder of it, its neighbour
+[PandaAsync](https://github.com/toyship-studio/PandaAsync) is fetched from its mirror when it is
 configured, and GLFW from its repository on Linux. Linux also needs the development packages of
 X11, OpenGL and libcurl (Debian and Ubuntu: `libx11-dev libxrandr-dev libxinerama-dev
 libxcursor-dev libxi-dev libxext-dev libgl1-mesa-dev libcurl4-openssl-dev`).
@@ -97,7 +97,7 @@ target_link_libraries(MyApp PRIVATE Fern)
 | `FERN_GRAPHICS_API` | The API of the window contexts: `Metal`, `D3D11` or `OpenGL` | the native one: Metal on Apple systems, D3D11 on Windows, OpenGL on Linux |
 | `FERN_BUILD_EXAMPLES` | Builds `Examples/` | on when the folder is the top-level project |
 | `FERN_BUILD_SMOKE` | Builds the smoke tests of `Smoke/` | on when the folder is the top-level project |
-| `PANDA_MIRROR_REF` | The branch or tag of the neighbour mirrors | `main` |
+| `PANDA_MIRROR_REF` | The branch or tag of the neighbour mirror | `main` |
 
 The API is one for the whole build: the target carries it as a compile definition, and
 `Foundation::ACTIVE_GRAPHICS_API` says it to the code built on Fern. A project that already has

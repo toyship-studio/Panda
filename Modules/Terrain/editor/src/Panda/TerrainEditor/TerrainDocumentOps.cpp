@@ -4,8 +4,7 @@
 
 #include <Foundation/Foundation.hpp>
 #include <Panda/Assets/Base/AssetImporterBase.hpp>
-#include <Panda/Terrain/Terrain2DAsset.hpp>
-#include <Panda/Terrain/Terrain3DAsset.hpp>
+#include <Panda/Terrain/TerrainAsset.hpp>
 #include <Panda/Terrain/TerrainCommands.hpp>
 #include <Panda/WorldCommands/CommandHistory.hpp>
 
@@ -25,21 +24,27 @@ namespace {
 } // namespace
 
 void editFlora(const TerrainFormHost &host, Panda::AssetId assetId, const Panda::FloraSettings &flora) {
-    Panda::AssetRef<Panda::Terrain2DAsset> terrain{assetId};
-    Panda::Terrain2DAsset *asset = terrain.get();
+    Panda::AssetRef<Panda::TerrainAsset> terrain{assetId};
+    Panda::TerrainAsset *asset = terrain.get();
     if (!asset) { return; }
-    std::vector<Panda::TreeInstance> orphaned;
-    for (const Panda::TreeLayer &before : asset->getFloraSettings().trees) {
-        const bool kept = std::any_of(flora.trees.begin(), flora.trees.end(), [&](const Panda::TreeLayer &after) {
-            return after.id == before.id;
-        });
-        if (kept) { continue; }
-        asset->getTrees().forEach([&](const Panda::TreeInstance &tree) {
-            if (tree.layer == before.id) { orphaned.push_back(tree); }
-        });
-    }
+    // The points of the layers that are no longer in a list.
+    const auto orphans = [&](Panda::FloraList list, const auto &before, const auto &after) {
+        std::vector<Panda::FloraPoint> orphaned;
+        for (const auto &layer : before) {
+            const bool kept = std::any_of(after.begin(), after.end(), [&](const auto &other) { return other.id == layer.id; });
+            if (kept) { continue; }
+            asset->getPoints(list).forEach([&](const Panda::FloraPoint &point) {
+                if (point.layer == layer.id) { orphaned.push_back(point); }
+            });
+        }
+        return orphaned;
+    };
+    const Panda::FloraSettings &current = asset->getFloraSettings();
     // A series of gesture ticks merges into one step (canMerge); execute applies it (sets changed).
-    Panda::EditTerrainFloraCommand command(assetId, asset->getFloraSettings(), flora, std::move(orphaned));
+    Panda::EditTerrainFloraCommand command(
+        assetId, current, flora, orphans(Panda::FloraList::Trees, current.trees, flora.trees),
+        orphans(Panda::FloraList::Grass, current.grass, flora.grass)
+    );
     editorHost().assetUndoStack(assetId).execute(command);
 }
 
@@ -47,8 +52,8 @@ void scatterTrees(
     const TerrainFormHost &host, Panda::AssetId assetId, uint32_t treeLayerId, const Panda::TreeScatterRules &rules,
     bool replaceExisting
 ) {
-    Panda::AssetRef<Panda::Terrain2DAsset> terrain{assetId};
-    Panda::Terrain2DAsset *asset = terrain.get();
+    Panda::AssetRef<Panda::TerrainAsset> terrain{assetId};
+    Panda::TerrainAsset *asset = terrain.get();
     if (!asset) { return; }
     const Panda::TreeLayer *layer = nullptr;
     for (const Panda::TreeLayer &candidate : asset->getFloraSettings().trees) {
@@ -56,39 +61,39 @@ void scatterTrees(
     }
     if (layer == nullptr) { return; }
     // Distance is kept from the trees that will stay standing: on replace — those of other layers.
-    Panda::TerrainTrees occupied;
-    std::vector<Panda::TreeInstance> removed;
-    asset->getTrees().forEach([&](const Panda::TreeInstance &tree) {
+    Panda::FloraPoints occupied;
+    std::vector<Panda::FloraPoint> removed;
+    asset->getPoints(Panda::FloraList::Trees).forEach([&](const Panda::FloraPoint &tree) {
         if (replaceExisting && tree.layer == treeLayerId) {
             removed.push_back(tree);
         } else {
             occupied.add(tree);
         }
     });
-    std::vector<Panda::TreeInstance> added =
+    std::vector<Panda::FloraPoint> added =
         Panda::TerrainTreeScatter::scatter(asset->getData(), *layer, rules, occupied);
     LOG_INFO_EDITOR("Scattered the trees of %s: %zu added, %zu removed.", layer->name.c_str(), added.size(), removed.size());
-    Panda::EditTerrainTreesCommand command(assetId, std::move(removed), std::move(added));
+    Panda::EditTerrainPointsCommand command(assetId, Panda::FloraList::Trees, std::move(removed), std::move(added));
     editorHost().assetUndoStack(assetId).execute(command);
     rebuild(host); // the layer's tree counter in the form
 }
 
-void clearTrees(const TerrainFormHost &host, Panda::AssetId assetId, uint32_t treeLayerId) {
-    Panda::AssetRef<Panda::Terrain2DAsset> terrain{assetId};
-    Panda::Terrain2DAsset *asset = terrain.get();
+void clearPoints(const TerrainFormHost &host, Panda::AssetId assetId, Panda::FloraList list, uint32_t layerId) {
+    Panda::AssetRef<Panda::TerrainAsset> terrain{assetId};
+    Panda::TerrainAsset *asset = terrain.get();
     if (!asset) { return; }
-    std::vector<Panda::TreeInstance> removed;
-    asset->getTrees().forEach([&](const Panda::TreeInstance &tree) {
-        if (tree.layer == treeLayerId) { removed.push_back(tree); }
+    std::vector<Panda::FloraPoint> removed;
+    asset->getPoints(list).forEach([&](const Panda::FloraPoint &point) {
+        if (point.layer == layerId) { removed.push_back(point); }
     });
     if (removed.empty()) { return; }
-    Panda::EditTerrainTreesCommand command(assetId, std::move(removed), {});
+    Panda::EditTerrainPointsCommand command(assetId, list, std::move(removed), {});
     editorHost().assetUndoStack(assetId).execute(command);
     rebuild(host);
 }
 
-void resizeTerrain2D(const TerrainFormHost &host, Panda::AssetId assetId, uint32_t cellsX, uint32_t cellsZ) {
-    Panda::AssetRef<Panda::Terrain2DAsset> terrain{assetId};
+void resizeTerrain(const TerrainFormHost &host, Panda::AssetId assetId, uint32_t cellsX, uint32_t cellsZ) {
+    Panda::AssetRef<Panda::TerrainAsset> terrain{assetId};
     if (!terrain.get()) { return; }
     terrain->resize(cellsX, cellsZ);
     editorHost().clearAssetUndoStack(assetId);
@@ -96,21 +101,10 @@ void resizeTerrain2D(const TerrainFormHost &host, Panda::AssetId assetId, uint32
     rebuild(host); // the Size row of the form
 }
 
-void resizeTerrain3D(
-    const TerrainFormHost &host, Panda::AssetId assetId, uint32_t cellsX, uint32_t cellsY, uint32_t cellsZ
-) {
-    Panda::AssetRef<Panda::Terrain3DAsset> terrain{assetId};
-    if (!terrain.get()) { return; }
-    terrain->resize(cellsX, cellsY, cellsZ);
-    editorHost().clearAssetUndoStack(assetId);
-    editorHost().refreshFromWorld();
-    rebuild(host);
-}
-
 void importHeightmap(
     const TerrainFormHost &host, Panda::AssetId assetId, const std::string &imagePath, float heightScale
 ) {
-    Panda::AssetRef<Panda::Terrain2DAsset> terrain{assetId};
+    Panda::AssetRef<Panda::TerrainAsset> terrain{assetId};
     if (!terrain.get()) { return; }
     const Panda::path_t path(imagePath);
     std::vector<float> samples;
@@ -131,7 +125,7 @@ void convertFloraMask(
     const TerrainFormHost &host, Panda::AssetId assetId, uint32_t channel, uint32_t fromPlacement,
     uint32_t toPlacement
 ) {
-    Panda::AssetRef<Panda::Terrain2DAsset> terrain{assetId};
+    Panda::AssetRef<Panda::TerrainAsset> terrain{assetId};
     if (!terrain.get()) { return; }
     terrain->convertFloraMaskChannel(
         channel, static_cast<Panda::GrassPlacement>(fromPlacement), static_cast<Panda::GrassPlacement>(toPlacement)

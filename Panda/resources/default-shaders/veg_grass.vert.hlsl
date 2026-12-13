@@ -41,35 +41,9 @@ struct VSOutput {
 };
 
 #if PANDA_FEATURE_WIND
-// 1D value noise with a PERIOD of period (in cells): random nodes, smoothstep between them.
-// The phases are accumulated on the CPU with an fmod 3003 wrap (SceneWind) — periodizing the hash
-// to the wave period makes the wrap seamless and keeps the sin argument small.
-float windNoise(float t, float period) {
-    const float f = frac(t);
-    const float cell = fmod(floor(t), period);
-    const float a = frac(sin(cell * 12.9898) * 43758.5453);
-    const float b = frac(sin(fmod(cell + 1.0, period) * 12.9898) * 43758.5453);
-    return lerp(a, b, f * f * (3.0 - 2.0 * f));
-}
-
-// Layers 1+2 of the scene wind strength at a point: the GLOBAL envelope (the whole scene, periods
-// ~6/15 s) + the LOCAL wave (a gust runs along the flow, lengths 11/21 m — divisors of the
-// 3003 wrap) that deflects the strength around the envelope. Gustiness sets both the depth of
-// the lulls and the range of the local deviations.
-float windGustEnergy(float2 worldXZ) {
-    const float envelope = lerp(0.5, smoothstep(0.15, 0.85,
-        windNoise(sceneWind.w / 13.0, 231.0) * 0.65 +
-        windNoise(sceneWind.w / 33.0 + 7.7, 91.0) * 0.35), windGustiness);
-    const float along = dot(worldXZ, sceneWind.xy) - sceneWind.z;
-    const float wave = windNoise(along / 11.0, 273.0) * 0.6 +
-                       windNoise(along / 21.0 + 61.8, 143.0) * 0.4;
-    const float local = (smoothstep(0.2, 0.9, wave) - 0.5) * (0.4 + 0.6 * windGustiness);
-    return saturate(envelope + local);
-}
-
 // Horizontal displacement of a vertex by the wind (world coordinates).
 float3 grassWindOffset(float3 worldPos, float windWeight) {
-    const float gust = windGustEnergy(worldPos.xz);
+    const float gust = windGustEnergy(worldPos.xz, windGustiness);
     // Layer 3 — per-blade flutter: the phase drifts across the field (the position is unique for
     // each blade), two incommensurate octaves; a gust boosts the amplitude.
     const float flutterPhase = dot(worldPos.xz, float2(1.7, 2.3));

@@ -21,15 +21,12 @@ using namespace PandaUI;
 
 namespace {
 
-    // Floating viewport overlay bar: positioned absolutely (out of the flow, on top of the canvas) and
+    // A bar that floats over the canvas of the viewport (in the strip along its top edge). It
     // CONSUMES clicks on its background — otherwise a click on the bar would go to the viewport's
     // pointerDown and clear the selection.
     class OverlayBar final : public Panel {
     public:
         OverlayBar() {
-            layout().setPositionType(PositionType::Absolute); // absolute: does not affect canvas centering
-            layout().setPosition(Edge::Left, Length::points(12.f));
-            layout().setPosition(Edge::Top, Length::points(12.f));
             layout().setFlexDirection(FlexDirection::Row);
             layout().setAlignItems(Align::Center);
             layout().setGap(3.f);
@@ -192,23 +189,33 @@ void ViewportPanelView::addSubviews() {
     display->setOnClick([this, displayPtr] { m_output->viewportDidRequestDisplayOptions(displayPtr); });
     m_overlay->addSubview(display);
 
-    m_sceneHost->addSubview(m_overlay);
+    // What floats along the top edge of the scene, out of the flow (the canvas fills the panel
+    // under it): the toolbar at the left and, while a session edits in the viewport, its banner —
+    // in the middle of what the toolbar leaves of the edge, and under the toolbar in a viewport
+    // too narrow for both in a line. Beside the bars the pointer goes to the scene under the strip.
+    m_topStrip = std::make_shared<Panel>();
+    m_topStrip->setBackgroundColor(Color(0x00000000));
+    m_topStrip->setPassesPointerThrough(true);
+    m_topStrip->layout().setPositionType(PositionType::Absolute);
+    m_topStrip->layout().setPosition(Edge::Left, Length::points(12.f));
+    m_topStrip->layout().setPosition(Edge::Right, Length::points(12.f));
+    m_topStrip->layout().setPosition(Edge::Top, Length::points(12.f));
+    m_topStrip->layout().setFlexDirection(FlexDirection::Row);
+    m_topStrip->layout().setFlexWrap(Wrap::Wrap);
+    m_topStrip->layout().setAlignItems(Align::Center);
+    m_topStrip->layout().setGap(8.f);
+    m_topStrip->addSubview(m_overlay);
 
-    // Edit mode banner: a full-width centering strip (does not catch input) + the banner itself
-    // (OverlayBar consumes the click — do not clear the selection). Shown by the session.
+    // Edit mode banner: its cell takes what is left of the line (a line of its own when it was
+    // wrapped) and keeps the banner in the middle of it. Shown by the session.
     m_editBannerHost = std::make_shared<Panel>();
     m_editBannerHost->setBackgroundColor(Color(0x00000000));
-    m_editBannerHost->setUserInteractionEnabled(false);
-    m_editBannerHost->layout().setPositionType(PositionType::Absolute);
-    m_editBannerHost->layout().setPosition(Edge::Left, Length::points(0.f));
-    m_editBannerHost->layout().setPosition(Edge::Right, Length::points(0.f));
-    m_editBannerHost->layout().setPosition(Edge::Top, Length::points(12.f));
+    m_editBannerHost->setPassesPointerThrough(true);
+    m_editBannerHost->layout().setFlexGrow(1.f);
     m_editBannerHost->layout().setFlexDirection(FlexDirection::Row);
     m_editBannerHost->layout().setJustifyContent(Justify::Center);
 
     auto banner = std::make_shared<OverlayBar>();
-    // OverlayBar is absolute for the corner toolbar; in the centering strip the banner lives in flow.
-    banner->layout().setPositionType(PositionType::Relative);
     banner->layout().setPadding(Edge::Left, 12.f);
     m_editBannerLabel = std::make_shared<Label>("");
     m_editBannerLabel->setFont(Typo::Caption);
@@ -220,8 +227,9 @@ void ViewportPanelView::addSubviews() {
     banner->addSubview(stop);
     m_editBanner = banner;
     m_editBannerHost->addSubview(m_editBanner);
-    m_editBannerHost->setHidden(true);
-    m_sceneHost->addSubview(m_editBannerHost);
+    m_editBannerHost->setCollapsed(true);
+    m_topStrip->addSubview(m_editBannerHost);
+    m_sceneHost->addSubview(m_topStrip);
 }
 
 void ViewportPanelView::setKeyHints(const Commands &commands) {
@@ -241,7 +249,7 @@ void ViewportPanelView::setEditingSession(bool active, const std::string &title)
     if (m_editActive == active && (!active || m_editBannerLabel->getText() == title)) { return; }
     m_editActive = active;
     m_editBannerLabel->setText(title);
-    m_editBannerHost->setHidden(!active);
+    m_editBannerHost->setCollapsed(!active);
     applyBorder();
 }
 

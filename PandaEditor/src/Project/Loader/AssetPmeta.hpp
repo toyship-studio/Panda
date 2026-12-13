@@ -7,7 +7,7 @@
 
 namespace Panda {
 
-// The format of the X.<ext>.pmeta sidecar (context/asset-files.md): a serialized AssetInfo —
+// The format of the X.<ext>.pmeta sidecar (PandaSDK/docs/assets.md): a serialized AssetInfo —
 // id + type + settings. There are no paths inside at all (their source = the location of the pair
 // on disk), so moving the pair does not change the file content, and sidecars of old formats with
 // paths inside are read as is (unknown keys in Rain-JSON are ignored).

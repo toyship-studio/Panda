@@ -6,6 +6,7 @@
 #include "Base/AssetImporterBase.hpp"
 
 #include <Miren/Miren.hpp>
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 
@@ -37,6 +38,7 @@ public:
         m_type = other.m_type;
         m_size = other.m_size;
         m_format = other.m_format;
+        m_topMip = other.m_topMip;
         other.m_mirenHandle = MIREN_INVALID_HANDLE;
     }
 
@@ -52,6 +54,10 @@ public:
         m_mirenHandle = Miren::createTexture(create);
         m_size = Size(create.m_width, create.m_height);
         m_format = create.m_format;
+        // The levels a texture is created with are 0..m_numMips, cut where the pyramid ends.
+        uint32_t full = 0;
+        for (uint32_t side = std::max(create.m_width, create.m_height); side > 1; side >>= 1) { full++; }
+        m_topMip = create.is3D() ? 0 : std::min<uint32_t>(create.m_numMips, full);
     }
     // Upload of mip 0 as a whole (the memory is handed over to Miren).
     void update(Foundation::Memory pixels) {
@@ -61,9 +67,18 @@ public:
     void updateRegion(uint16_t x, uint16_t y, uint16_t width, uint16_t height, Foundation::Memory pixels) {
         Miren::updateTextureRegion(m_mirenHandle, x, y, width, height, pixels);
     }
+    // The mip chain made again from mip 0 — after an update of a texture created with mips
+    // (the levels follow at the end of the frame).
+    void generateMips() {
+        Miren::generateTextureMipmaps(m_mirenHandle);
+    }
 
     Size getSize() const {
         return m_size;
+    }
+    // The last mip level the texture has (0 — mip 0 alone).
+    uint32_t getTopMip() const {
+        return m_topMip;
     }
 
     inline Miren::TextureHandle getMirenHandle() {
@@ -85,6 +100,7 @@ private:
     Miren::TextureHandle m_mirenHandle;
     Size m_size;
     Miren::TextureFormat m_format = Miren::TextureFormat::RGBA8;
+    uint32_t m_topMip = 0;
 };
 
 } // namespace Panda

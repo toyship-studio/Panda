@@ -5,6 +5,7 @@
 // CROSSFADED between two adjacent tiles (the weight goes to the frag): rotating around the tree
 // does not make the image pop.
 #include "panda/draw.hlsli"
+#include "panda/flora.hlsli"
 
 // Billboard parameters are runtime fields of the material (floraBillboardMaterial), fed by the
 // owner per species before submit. The MATERIAL_FIELDS composition is the same as in the frag
@@ -15,6 +16,8 @@ cbuffer MATERIAL_FIELDS {
     float4 fadeParams;  // x — fade-out start (m), y — end (read by the frag)
     uint doubleSided;   // the quad always faces the camera (culling off) — read by the render state
     float4 surfaceParams; // crown surface (metallic/roughness/translucency) — read by the frag
+    float4 crownCenter; // xyz — the middle of the crown of the species in the space of its model
+    float4 crownShape;  // x — its horizontal radius, y — its vertical one (m); z — its density (frag)
 };
 
 struct VSInput {
@@ -38,11 +41,10 @@ struct VSOutput {
     nointerpolation float2 yawBlend : TEXCOORD3;
     // Per-instance tone jitter (the crown/grass formula) — multiplies the frag's albedo.
     nointerpolation float3 tint : TEXCOORD4;
-    // Crown volume for the frag: axis base (world), quad half-width and height (world, m) —
-    // the frag builds the implied crown ellipsoid from them (self-shadowing, shadow point).
-    nointerpolation float3 worldBase : TEXCOORD5;
-    nointerpolation float2 quadSize : TEXCOORD6;
-    float2 quadUV : TEXCOORD7; // x — across the quad [-1..1], y — height [0..1] from the base
+    // The crown of this tree as a volume (panda/foliage.hlsli): the middle of its ball in the
+    // world and its radii there (x — horizontal, y — vertical, m).
+    nointerpolation float3 crownMiddle : TEXCOORD5;
+    nointerpolation float2 crownRadii : TEXCOORD6;
 };
 
 static const float TWO_PI = 6.28318530718;
@@ -50,21 +52,11 @@ static const float TWO_PI = 6.28318530718;
 // 25% of a sector on each side of the border (the central half is a pure, sharp view).
 static const float BLEND_HALF = 0.25;
 
-// Per-instance tone jitter: the FORMULA OF THE CROWN/GRASS VERTEX SHADERS (a hash of the same
-// world XZ base position) — the billboard tone matches the mesh zone at the transition.
-float3 instanceTint(float2 worldXZ) {
-    // fmod keeps the sin argument small: fast-math sin lies at large coordinates
-    // (the windNoise lesson — "keep the sin argument small").
-    const float angle = fmod(dot(worldXZ, float2(12.9898, 78.233)), 6.2831853);
-    const float h = frac(sin(angle) * 43758.5453);
-    const float h2 = frac(h * 41.317 + 0.137);
-    return (0.86 + 0.28 * h) * lerp(float3(1.08, 1.0, 0.86), float3(0.90, 1.0, 1.10), h2);
-}
-
 VSOutput main(VSInput input) {
     VSOutput output;
     float4x4 instMtx = float4x4(input.iModel0, input.iModel1, input.iModel2, input.iModel3);
-    // Plant base on the ground: the mesh point (0, minY, 0) (pivot compensation in the matrix).
+    // The bottom of the frame on the axis of the plant: the model point (0, minY, 0). The origin
+    // of the model stands on the ground, so the bottom is under it when the model reaches lower.
     float3 base = mul(float4(0.0, sizeParams.z, 0.0, 1.0), instMtx).xyz;
     float scale = length(input.iModel0.xyz); // uniform instance scale
     // rotY: X axis → (cos, 0, -sin) — the yaw is recovered from the first column.
@@ -87,9 +79,8 @@ VSOutput main(VSInput input) {
         output.atlasUV1 = float2(0.0, 0.0);
         output.yawBlend = float2(0.0, 0.0);
         output.tint = float3(1.0, 1.0, 1.0);
-        output.worldBase = float3(0.0, 0.0, 0.0);
-        output.quadSize = float2(1.0, 1.0);
-        output.quadUV = float2(0.0, 0.0);
+        output.crownMiddle = float3(0.0, 0.0, 0.0);
+        output.crownRadii = float2(1.0, 1.0);
         return output;
     }
     // View: rotY(yaw) maps a point's azimuth as a → a−yaw, so an observer
@@ -131,11 +122,12 @@ VSOutput main(VSInput input) {
     // (nearCutoff 0) compares the mesh and the impostor exactly, with no tone shift.
     const float3 worldBase = mul(modelMtx, float4(base, 1.0)).xyz;
     output.tint = cameraLocal.w > 0.0 ? instanceTint(worldBase.xz) : float3(1.0, 1.0, 1.0);
-    output.worldBase = worldBase;
-    output.quadSize = float2(
-        length(mul((float3x3) modelMtx, float3(right.x, 0.0, right.y) * (0.5 * sizeParams.x * scale))),
-        length(mul((float3x3) modelMtx, float3(0.0, sizeParams.y * scale, 0.0)))
+    // The crown stands and turns with the instance; its ball is round about the vertical, so the
+    // turn moves only its middle.
+    output.crownMiddle = mul(modelMtx, float4(mul(float4(crownCenter.xyz, 1.0), instMtx).xyz, 1.0)).xyz;
+    output.crownRadii = float2(
+        length(mul((float3x3) modelMtx, float3(right.x, 0.0, right.y) * (crownShape.x * scale))),
+        length(mul((float3x3) modelMtx, float3(0.0, crownShape.y * scale, 0.0)))
     );
-    output.quadUV = float2(input.corner.x * 2.0, input.corner.y);
     return output;
 }

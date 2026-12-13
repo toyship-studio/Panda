@@ -68,7 +68,15 @@ public:
     // Returns the id of the created root entity (0 — gltf read error).
     static UUID addGltfSceneToWorld(const path_t &path, AssetRef<ImportedMeshAsset> asset, World &world);
     static std::vector<ImportedMeshData> loadGltfMesh(const path_t &path);
-    static AssetInfo::MeshSettings loadGltfMeshMeta(const path_t &gltfPath, const path_t &projectPath);
+    // What a model file says about its materials — the settings of a model asset, with the
+    // mark of the content they were read from (MeshSettings::sourceHash; the slots are not
+    // bound). false — the file cannot be read or is not glTF: `meta` is left as it was.
+    static bool loadGltfMeshMeta(const path_t &gltfPath, const path_t &projectPath, AssetInfo::MeshSettings &meta);
+    // The mark of the content of a model file, to tell whether the file says what an import
+    // was made from: sixteen hex digits of the SHA-256 of its bytes without the carriage
+    // returns (a checkout that changes the line endings of a text file leaves the mark as it
+    // is). Empty — the file cannot be read.
+    static std::string gltfContentHash(const path_t &gltfPath);
     static path_t
     getGltfMaterialAssetPath(const path_t &gltfPath, const std::string &materialName, size_t materialIndex);
 };

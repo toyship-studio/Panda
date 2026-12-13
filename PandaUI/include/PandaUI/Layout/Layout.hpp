@@ -86,6 +86,9 @@ public:
     void setJustifyContent(Justify justify);
     void setAlignItems(Align align);
     void setAlignSelf(Align align);
+    // Where the lines of a wrapping container stand across it when it is larger than they are
+    // (a row with a minimum height): Start by default, Center keeps a single line in the middle.
+    void setAlignContent(Align align);
 
     void setWidth(Length width);
     void setHeight(Length height);
@@ -102,6 +105,9 @@ public:
     void setPosition(Edge edge, Length position);
     void setInsets(EdgeInsets insets);
     void setGap(float gap);
+    // The gap between the lines of a wrapping row (and between the children of a column), when
+    // it differs from the gap along the row.
+    void setRowGap(float gap);
 
     void setFlexGrow(float flexGrow);
     void setFlexBasis(float basis); // base size before free space is distributed (points)

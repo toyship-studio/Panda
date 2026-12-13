@@ -26,7 +26,10 @@ void setSlangcExecutable(const path_t &path);
 /// an include under `#if` behaves as in C. The insertions are surrounded by `#line` (restored
 /// after a branch too), so compiler errors point into the sources. `prelude` — text put in front
 /// of the shader (the feature macros, `panda/features.hlsli`), reported as that file in compiler
-/// errors. nullopt — an error (in the log).
+/// errors. The text of every shader of every backend passes here, so the one rule of the source
+/// that no compiler holds is checked here: a shader drops a fragment at one point — a second
+/// `discard` (or `clip`) is an error (Metal keeps the depth of a fragment a later discard drops).
+/// nullopt — an error (in the log).
 std::optional<std::string>
 expandHlslIncludes(const path_t &input, const std::vector<path_t> &includeRoots, const std::string &prelude = {});
 /// The same into a file; it is written only when the text changes — the cooking chains of the

@@ -1,81 +1,80 @@
-#include "Panda/Terrain/TerrainData2D.hpp"
+#include "Panda/Terrain/TerrainData.hpp"
 
 #include <algorithm>
 #include <cmath>
 
 namespace Panda {
 
-uint16_t TerrainData2D::encodeHeight(float height) {
+uint16_t TerrainData::encodeHeight(float height) {
     const float raw = (height + HEIGHT_BIAS) / HEIGHT_QUANTUM;
     return static_cast<uint16_t>(std::clamp(raw + 0.5f, 0.f, 65535.f));
 }
 
-TerrainData2D TerrainData2D::makeFlat(uint32_t cellsX, uint32_t cellsZ, float cellSize) {
-    TerrainData2D data;
+TerrainData TerrainData::makeFlat(uint32_t cellsX, uint32_t cellsZ, float cellSize) {
+    TerrainData data;
     data.cellsX = cellsX;
     data.cellsZ = cellsZ;
     data.cellSize = cellSize;
     data.heights.assign(static_cast<size_t>(cellsX + 1) * (cellsZ + 1), encodeHeight(0.f));
-    data.layers.assign(
-        static_cast<size_t>(data.layerCountX()) * data.layerCountZ(), 1
-    ); // layer 1 — grass
+    data.layers.assign(static_cast<size_t>(data.layerCountX()) * data.layerCountZ() * LAYER_COUNT, 0);
+    for (size_t node = 0; node < data.layers.size(); node += LAYER_COUNT) { data.layers[node] = 255; } // layer 1
     data.floraMask.assign(
         static_cast<size_t>(data.floraCountX()) * data.floraCountZ() * FLORA_MASK_CHANNELS, 0
     );
     return data;
 }
 
-bool TerrainData2D::isValid() const {
+bool TerrainData::isValid() const {
     const size_t vertexCount = static_cast<size_t>(vertexCountX()) * vertexCountZ();
     const size_t layerCount = static_cast<size_t>(layerCountX()) * layerCountZ();
     const size_t floraCount = static_cast<size_t>(floraCountX()) * floraCountZ();
     return cellsX > 0 && cellsZ > 0 && cellSize > 0.f && layerShift <= MAX_MAP_SHIFT &&
            floraShift <= MAX_MAP_SHIFT && heights.size() == vertexCount &&
-           layers.size() == layerCount &&
+           layers.size() == layerCount * LAYER_COUNT &&
            floraMask.size() == floraCount * FLORA_MASK_CHANNELS;
 }
 
-uint32_t TerrainData2D::chunksX() const {
+uint32_t TerrainData::chunksX() const {
     return (cellsX + CHUNK_CELLS - 1) / CHUNK_CELLS;
 }
 
-uint32_t TerrainData2D::chunksZ() const {
+uint32_t TerrainData::chunksZ() const {
     return (cellsZ + CHUNK_CELLS - 1) / CHUNK_CELLS;
 }
 
-float TerrainData2D::heightAt(uint32_t x, uint32_t z) const {
+float TerrainData::heightAt(uint32_t x, uint32_t z) const {
     x = std::min(x, cellsX);
     z = std::min(z, cellsZ);
     return decodeHeight(heights[static_cast<size_t>(z) * vertexCountX() + x]);
 }
 
-void TerrainData2D::setHeightAt(uint32_t x, uint32_t z, float height) {
+void TerrainData::setHeightAt(uint32_t x, uint32_t z, float height) {
     if (x > cellsX || z > cellsZ) { return; }
     heights[static_cast<size_t>(z) * vertexCountX() + x] = encodeHeight(height);
 }
 
-uint8_t TerrainData2D::layerAt(uint32_t x, uint32_t z) const {
+const uint8_t *TerrainData::layerSharesAt(uint32_t x, uint32_t z) const {
     // Vertex coordinate → node of the coarser layer grid.
     const uint32_t mapX = std::min(std::min(x, cellsX) >> layerShift, layerCountX() - 1);
     const uint32_t mapZ = std::min(std::min(z, cellsZ) >> layerShift, layerCountZ() - 1);
-    return layers[static_cast<size_t>(mapZ) * layerCountX() + mapX];
+    return &layers[(static_cast<size_t>(mapZ) * layerCountX() + mapX) * LAYER_COUNT];
 }
 
-void TerrainData2D::setLayerAt(uint32_t x, uint32_t z, uint8_t layer) {
-    if (x > cellsX || z > cellsZ || layer < 1 || layer > LAYER_COUNT) { return; }
+void TerrainData::setLayerSharesAt(uint32_t x, uint32_t z, const uint8_t *shares) {
+    if (x > cellsX || z > cellsZ) { return; }
     const uint32_t mapX = std::min(x >> layerShift, layerCountX() - 1);
     const uint32_t mapZ = std::min(z >> layerShift, layerCountZ() - 1);
-    layers[static_cast<size_t>(mapZ) * layerCountX() + mapX] = layer;
+    std::copy_n(shares, LAYER_COUNT, &layers[(static_cast<size_t>(mapZ) * layerCountX() + mapX) * LAYER_COUNT]);
 }
 
-uint8_t TerrainData2D::floraMaskAt(uint32_t x, uint32_t z, uint32_t channel) const {
+uint8_t TerrainData::floraMaskAt(uint32_t x, uint32_t z, uint32_t channel) const {
     const uint32_t mapX = std::min(std::min(x, cellsX) >> floraShift, floraCountX() - 1);
     const uint32_t mapZ = std::min(std::min(z, cellsZ) >> floraShift, floraCountZ() - 1);
     channel = std::min(channel, FLORA_MASK_CHANNELS - 1);
     return floraMask[(static_cast<size_t>(mapZ) * floraCountX() + mapX) * FLORA_MASK_CHANNELS + channel];
 }
 
-void TerrainData2D::setFloraMaskAt(uint32_t x, uint32_t z, uint32_t channel, uint8_t value) {
+void TerrainData::setFloraMaskAt(uint32_t x, uint32_t z, uint32_t channel, uint8_t value) {
     if (x > cellsX || z > cellsZ || channel >= FLORA_MASK_CHANNELS) { return; }
     const uint32_t mapX = std::min(x >> floraShift, floraCountX() - 1);
     const uint32_t mapZ = std::min(z >> floraShift, floraCountZ() - 1);
@@ -83,7 +82,7 @@ void TerrainData2D::setFloraMaskAt(uint32_t x, uint32_t z, uint32_t channel, uin
         value;
 }
 
-glm::vec3 TerrainData2D::normalAt(uint32_t x, uint32_t z) const {
+glm::vec3 TerrainData::normalAt(uint32_t x, uint32_t z) const {
     // Central differences; one-sided at the edges (the indices are clamped in heightAt).
     const uint32_t leftX = x > 0 ? x - 1 : 0;
     const uint32_t rightX = std::min(x + 1, cellsX);
@@ -94,7 +93,7 @@ glm::vec3 TerrainData2D::normalAt(uint32_t x, uint32_t z) const {
     return glm::normalize(glm::vec3(-dx, 1.f, -dz));
 }
 
-bool TerrainData2D::raycast(
+bool TerrainData::raycast(
     const glm::vec3 &origin,
     const glm::vec3 &direction,
     float maxDistance,
@@ -146,7 +145,7 @@ bool TerrainData2D::raycast(
     return false;
 }
 
-bool TerrainData2D::sampleSurface(float x, float z, float &outHeight, glm::vec3 &outNormal) const {
+bool TerrainData::sampleSurface(float x, float z, float &outHeight, glm::vec3 &outNormal) const {
     if (!isValid()) { return false; }
     const float gridX = x / cellSize;
     const float gridZ = z / cellSize;

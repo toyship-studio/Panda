@@ -11,6 +11,7 @@
 #include "panda/wind.hlsli"
 #endif
 #include "panda/view.hlsli" // the camera: the per-tuft dissolve by distance
+#include "panda/flora.hlsli"
 
 struct VSInput {
     float3 position : POSITION;
@@ -39,41 +40,8 @@ struct VSOutput {
 };
 
 #if PANDA_FEATURE_WIND
-// Copy of veg_grass.vert (see the comments there).
-float windNoise(float t, float period) {
-    const float f = frac(t);
-    const float cell = fmod(floor(t), period);
-    const float a = frac(sin(cell * 12.9898) * 43758.5453);
-    const float b = frac(sin(fmod(cell + 1.0, period) * 12.9898) * 43758.5453);
-    return lerp(a, b, f * f * (3.0 - 2.0 * f));
-}
-
-float windGustEnergy(float2 worldXZ) {
-    const float envelope = lerp(0.5, smoothstep(0.15, 0.85,
-        windNoise(sceneWind.w / 13.0, 231.0) * 0.65 +
-        windNoise(sceneWind.w / 33.0 + 7.7, 91.0) * 0.35), windGustiness);
-    const float along = dot(worldXZ, sceneWind.xy) - sceneWind.z;
-    const float wave = windNoise(along / 11.0, 273.0) * 0.6 +
-                       windNoise(along / 21.0 + 61.8, 143.0) * 0.4;
-    const float local = (smoothstep(0.2, 0.9, wave) - 0.5) * (0.4 + 0.6 * windGustiness);
-    return saturate(envelope + local);
-}
-#endif
-
-// Per-instance tone jitter (brightness ±14% + a warm-cool shift of the green): a field made of
-// a single tuft does not read as clones. The formula is shared with the crown/billboard.
-float3 instanceTint(float2 worldXZ) {
-    // fmod keeps the sin argument small: fast-math sin gives wrong results at large coordinates
-    // (the windNoise lesson — "keep the sin argument small").
-    const float angle = fmod(dot(worldXZ, float2(12.9898, 78.233)), 6.2831853);
-    const float h = frac(sin(angle) * 43758.5453);
-    const float h2 = frac(h * 41.317 + 0.137);
-    return (0.86 + 0.28 * h) * lerp(float3(1.08, 1.0, 0.86), float3(0.90, 1.0, 1.10), h2);
-}
-
-#if PANDA_FEATURE_WIND
 float3 grassWindOffset(float3 worldPos, float windWeight) {
-    const float gust = windGustEnergy(worldPos.xz);
+    const float gust = windGustEnergy(worldPos.xz, windGustiness);
     const float flutterPhase = dot(worldPos.xz, float2(1.7, 2.3));
     const float flutter =
         (windNoise(sceneWind.w * 2.0 + flutterPhase, 6006.0) * 2.0 - 1.0) +

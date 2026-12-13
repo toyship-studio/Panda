@@ -434,7 +434,7 @@ Nothing the editor sends identifies a person.
     routing, one private repository, client-side rendering, English only) are recorded in
     `panda-portal/docs/architecture.md`.
 11. The engine is licensed under the Panda Engine License 1.0 (`LICENSE.txt`, `NOTICE`), copyright
-    Andreichev Mikhail, except the six libraries of decision 12, which are MIT. The text is derived from the Apache License 2.0, whose steward allows
+    Andreichev Mikhail, except the libraries of decision 12, which are MIT. The text is derived from the Apache License 2.0, whose steward allows
     modified reuse as long as the result is not called Apache, with one added condition: the
     engine, the editor, the SDK and the runtime, original or modified, are not sold or otherwise
     commercialised as a game engine product. Games, extensions, free forks and paid services
@@ -448,16 +448,21 @@ Nothing the editor sends identifies a person.
     `scripts/third_party_notices.py`; it opens with the engine's own notice and license text, so an
     exported game meets the notice conditions without any step of its developer. The GPL tree tool
     of the studio is outside the repository (decision 7).
-12. One repository, no submodules. The libraries that are useful on their own, Foundation,
-    PandaAsync, Fern, Miren, Rain and PandaUI, are licensed under the MIT License (the `LICENSE.txt` of each folder,
+12. One repository, no submodules. The libraries that are useful on their own, PandaAsync, Fern,
+    Miren, Rain and PandaUI, are licensed under the MIT License (the `LICENSE.txt` of each folder,
     one and the same text; `scripts/third_party_notices.py` checks it), decided in October 2026 so
     that they can be used anywhere; the game engine condition stays on the rest of the engine.
+    Foundation is not one of them: nobody would take it for its own sake, so it has no mirror
+    (decided in December 2026). Fern and Miren stand on it, so it lives where they find it — a
+    folder of Fern, `Fern/Foundation`, a library with a target of its own under the license of
+    that folder — and goes wherever Fern goes.
     Each of them builds standalone: `cmake -S <Folder> -B build` on that folder alone, with its
     examples, samples and smoke tests behind options that default to `PROJECT_IS_TOP_LEVEL`. What
     a library folder keeps to:
     - Inside the engine it uses the targets of the engine. Alone, a neighbour library comes
-      through FetchContent of its mirror under `if (NOT TARGET X)`: Fern fetches Foundation and
-      PandaAsync, Miren fetches Fern. The branch or the tag taken is `PANDA_MIRROR_REF` (`main`).
+      through FetchContent of its mirror under `if (NOT TARGET X)`: Fern fetches PandaAsync,
+      Miren fetches Fern (and has Foundation and PandaAsync through it). The branch or the tag
+      taken is `PANDA_MIRROR_REF` (`main`).
     - Third-party code is vendored in the folder of the library (`Rain/Vendor`, `PandaUI/Vendor`,
       `Miren/Vendor`) or fetched from its own repository at a pinned tag (GLM and Yoga for
       PandaUI, GLFW for Fern on Linux and for the PandaUI backend), also only when the target is
@@ -483,9 +488,9 @@ Nothing the editor sends identifies a person.
     when that fine-grained token also covers the mirror repositories (Contents: read and write).
     The repository of a mirror is created right before its first publication; a new mirror is
     added to the list of the script, to the token, to the README of the organization profile and
-    to the page of the library in the portal. Rain is published. Foundation, PandaAsync, Fern,
-    Miren and PandaUI wait for their repositories and for the first run of the workflow, which is
-    also the first build of their folders alone on Windows and Linux.
+    to the page of the library in the portal. Rain is published. PandaAsync, Fern, Miren and
+    PandaUI have their repositories and wait for the first run of the workflow, which is also the
+    first build of their folders alone on Windows and Linux.
 13. PandaUI is complete like Dear ImGui: `backends/` and `examples/` live inside `PandaUI/`; the
     backends and the example applications are compiled only when the folder is the top-level
     project (`PANDAUI_BUILD_BACKENDS`, `PANDAUI_BUILD_EXAMPLES` default to `PROJECT_IS_TOP_LEVEL`).

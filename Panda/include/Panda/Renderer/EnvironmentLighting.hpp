@@ -24,9 +24,11 @@ namespace Panda {
 // seamless at the ±π seam and at the poles. The bake is one fullscreen pass on the GPU (the
 // source is sampled with filtered importance sampling: the mip follows the solid angle of a
 // sample, so the sun of an HDR map smears instead of sparkling); it runs when the map of the
-// world changes. The atlas of a map is baked once for the process and shared by every world
-// that is lit by that map — the world being edited, its playing copy, the little worlds of the
-// editor's previews — and released with the last of them.
+// world changes — another map, or a map that holds something else now: the sky of the air
+// (AtmosphereSky) is drawn again as its sun moves, and says so with a version. The atlas of a
+// map is baked once for the process and shared by every world that is lit by that map — the
+// world being edited, its playing copy, the little worlds of the editor's previews — and
+// released with the last of them.
 class EnvironmentLighting final {
 public:
     static constexpr uint32_t LEVELS = 5;
@@ -35,10 +37,10 @@ public:
     using Tiles = std::array<glm::vec4, TILES>;
 
     // Once per frame, before the scene is submitted: takes the atlas of `map`, baking it when no
-    // world has it yet. An empty map changes nothing: atlas() stays what it was, the caller
-    // does not bind it. The bake view is one, so a second map that needs a bake in the same
-    // frame gets it in the next one (atlas() keeps the previous map until then).
-    void update(const AssetRef<TextureAsset> &map);
+    // world has it yet, and again when the map holds something else — `version` counts the
+    // changes of a map that is drawn by the engine (0 for a map that is a picture). An empty map
+    // changes nothing: atlas() stays what it was, the caller does not bind it.
+    void update(const AssetRef<TextureAsset> &map, uint32_t version = 0);
     // Empty until the first bake.
     const AssetRef<TextureAsset> &atlas() const;
     static const Tiles &tiles();

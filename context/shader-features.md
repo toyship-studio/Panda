@@ -29,7 +29,7 @@ The catalog is `Panda/Renderer/ShaderFeatures.hpp` (a closed enum with a static 
 | `lamps` | the lamp arrays at the end of `PANDA_LIGHTS` | point lights and spots | collecting the nearest of them every frame; the loop over them in every lit pixel | `lights` |
 | `shadows` | `PANDA_SHADOWS`, `shadowMap`, `lampShadowMap` | the cascades of the sun, the tiles of the lamps that cast shadows | the cascade depth passes and the atlas; a depth pass per spot and six per point light that casts | `lights` |
 | `occlusion` | `PANDA_OCCLUSION`, `occlusionVolume` | the volume window | the chunk bakes, the 3D texture | `lights` |
-| `environment` | `PANDA_ENVIRONMENT`, `environmentMap`, `environmentLighting` | exposure, top mip, presence, the tiles of the light atlas | the map of the world, the bake of its light when it changes | |
+| `environment` | `PANDA_ENVIRONMENT`, `environmentMap`, `environmentLighting` | exposure, top mip, presence, the tiles of the light atlas, the disc of the sun | the map of the world — or the sky of the air, drawn again when its sun moves — and the bake of its light when it changes | |
 | `wind` | `PANDA_WIND` | direction, gust travel, flutter phase | the phases, the `windStrength` / `windGustiness` system fields | |
 | `ssao` | `PANDA_SSAO`, `ssaoMap` | the view-projection of the last frame, intensity | two half-resolution passes over the depth of the frame | |
 
@@ -42,7 +42,8 @@ out and keeps the sun with its shadows.
 
 Engine blocks that are not features: `PANDA_FRAME` (the time; bound with the fields of every
 material draw, `MaterialAsset::bindFields`), `PANDA_VIEW` (the camera position; bound with the
-scene blocks), `PANDA_DRAW` (the matrices of a draw), `PANDA_POST` (a postprocessing pass).
+scene blocks), `PANDA_DRAW` (the matrices of a draw and the box of its mesh), `PANDA_POST` (a
+postprocessing pass).
 `MATERIAL_FIELDS` is the material's own block.
 
 ## The names are the contract
@@ -128,9 +129,9 @@ backend, each step by mtime; a changed set changes the expanded text and recompi
 
 ## Open items
 
-- The backends still resolve the view inputs by name and set them for every draw of the view
-  (the app thread writes them once). Skipping the repeat for consecutive draws of one program is
-  a backend optimization for the day the profiler shows it.
+- OpenGL and D3D11 still resolve the view inputs a program declares by name and set them for
+  every draw of the view (the app thread writes them once); Metal resolves a name once and sets
+  a slot only when it holds something else (`context/rendering.md`, "Miren: uniform model").
 - GPU time is measured per frame only (`Miren::getGpuStats`, the status strip of the editor);
   the cost of a feature is read as the difference with the feature off. Per-view GPU timers are
   not built.

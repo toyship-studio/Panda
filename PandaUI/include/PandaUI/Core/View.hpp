@@ -136,9 +136,18 @@ public:
     virtual bool wantsFocusWhenPresented() const {
         return false;
     }
+    // false: the view and everything in it are no targets of the pointer, which goes to what is
+    // behind them — a label or an icon inside a control, a decoration.
     void setUserInteractionEnabled(bool enabled);
     bool isUserInteractionEnabled() const {
         return m_isUserInteractionEnabled;
+    }
+    // true: the view itself is no target of the pointer, its subviews are — a layer that only
+    // places controls over something else (a strip that centers a banner over a viewport). The
+    // pointer between the controls goes to what is behind the layer.
+    void setPassesPointerThrough(bool passes);
+    bool passesPointerThrough() const {
+        return m_passesPointerThrough;
     }
     bool isHovered() const {
         return m_isHovered;
@@ -299,6 +308,7 @@ private:
     bool m_isFocusable;
     bool m_isFocused;
     bool m_isUserInteractionEnabled;
+    bool m_passesPointerThrough;
     bool m_isHovered;
     std::weak_ptr<View> m_lastFocusedInside; // kept by the context: Context::setFocusedView
     Cursor m_cursor;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Panda/Renderer/Atmosphere.hpp"
 #include "Panda/Renderer/CascadedShadowMap.hpp"
 #include "Panda/Renderer/EnvironmentLighting.hpp"
 #include "Panda/Renderer/LampShadowMap.hpp"
@@ -12,9 +13,10 @@ namespace Panda {
 
 class World;
 
-// Frame lighting of the world: ambient and the environment map — from the world's lighting
-// settings, the sun and point lights — from components, shadow cascades and the occlusion volume —
-// fitted to the frame's camera and sun. Owns CascadedShadowMap, LampShadowMap, OcclusionVolume and
+// Frame lighting of the world: ambient and the environment map — from the sky of the world, the
+// sun and point lights — from components, shadow cascades and the occlusion volume — fitted to
+// the frame's camera and sun. Owns CascadedShadowMap, LampShadowMap, OcclusionVolume, the sky of
+// the air of a sky without a map (AtmosphereSky: it draws the map and gives the sun its color) and
 // the light atlas of the environment map, EnvironmentLighting (state between frames). A WorldView
 // calls update once per frame, before the passes of the frame, and draws the depth passes through
 // shadowMap() and lampShadowMap(). Occlusion volume occluders are collected from the world
@@ -47,6 +49,7 @@ private:
     CascadedShadowMap m_shadowMap;
     LampShadowMap m_lampShadowMap;
     OcclusionVolume m_occlusion;
+    AtmosphereSky m_atmosphere;
     EnvironmentLighting m_environment;
     WorldLightingData m_data;
     SsaoData m_screenOcclusion;

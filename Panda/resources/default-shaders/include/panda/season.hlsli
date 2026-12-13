@@ -6,6 +6,7 @@
 // laid out as its foliage tile: r — the id of the leaf a texel belongs to (1..255), 0 — wood,
 // which no season touches. A material without a map binds white: the whole card is one leaf, so
 // a tree of plain cutout cards sheds them card by card.
+#include "panda/coverage.hlsli"
 
 // What the season leaves of a pixel of foliage.
 struct LeafSeason {
@@ -31,10 +32,19 @@ float seasonTreeYear(float2 baseXZ) {
     return seasonPhase + (lot - 0.5) * seasonTreeSpread;
 }
 
-// One leaf at `year` (0..1): x — 1 when it is on the tree, y — how far it has turned; `color` — its
-// autumn color. The same leaf of a tile lives on every card that shows the tile and has its own
-// lots on each.
-float2 seasonLeafState(uint id, uint card, float year, out float3 color) {
+// The year of one leaf: when it opens, turns and leaves the tree, and the color it turns into.
+// The times are phases of the year; a leaf may hold on past the end of it (leavesAt above 1).
+struct LeafYear {
+    float opensAt;
+    float turnsAt;    // it begins to turn
+    float turnLength; // and takes this long
+    float leavesAt;   // it falls
+    float3 color;     // its autumn color (linear)
+};
+
+// The year of the leaf `id` of the card `card`: the same leaf of a tile lives on every card that
+// shows the tile and draws its lots anew on each.
+LeafYear seasonLeafYear(uint id, uint card) {
     // Four lots of the leaf, each uniform in 0..1.
     const uint first = seasonHash(id ^ (card * 2654435769u));
     const uint second = seasonHash(first);
@@ -42,16 +52,63 @@ float2 seasonLeafState(uint id, uint card, float year, out float3 color) {
         float(first & 65535u), float(first >> 16u), float(second & 65535u), float(second >> 16u)
     ) / 65535.0;
     const bool colorB = lots.y < seasonColorBShare;
-    const float turnAt = lerp(seasonTurnStart, seasonTurnEnd, lots.x);
-    const float turnLength = max(seasonTurnLength, 1.0e-4);
     const float hold = (colorB ? seasonHoldB : seasonHoldA) * (1.0 + seasonHoldSpread * (lots.z * 2.0 - 1.0));
-    const float fallAt = turnAt + turnLength + max(hold, 0.0);
-    const float openAt = lerp(seasonLeafOutStart, seasonLeafOutEnd, lots.w);
-    color = (colorB ? seasonColorB.rgb : seasonColorA.rgb) * (0.8 + 0.4 * lots.z);
+    LeafYear leaf;
+    leaf.opensAt = lerp(seasonLeafOutStart, seasonLeafOutEnd, lots.w);
+    leaf.turnsAt = lerp(seasonTurnStart, seasonTurnEnd, lots.x);
+    leaf.turnLength = max(seasonTurnLength, 1.0e-4);
+    leaf.leavesAt = leaf.turnsAt + leaf.turnLength + max(hold, 0.0);
+    leaf.color = (colorB ? seasonColorB.rgb : seasonColorA.rgb) * (0.8 + 0.4 * lots.z);
+    return leaf;
+}
+
+// One leaf at `year` (0..1): x — 1 when it is on the tree, y — how far it has turned; `color` — its
+// autumn color.
+float2 seasonLeafState(uint id, uint card, float year, out float3 color) {
+    const LeafYear leaf = seasonLeafYear(id, card);
+    color = leaf.color;
     // The leaf of this year: from the day it opens to the day it falls.
-    if (year >= openAt) { return float2(year < fallAt ? 1.0 : 0.0, saturate((year - turnAt) / turnLength)); }
+    if (year >= leaf.opensAt) {
+        return float2(year < leaf.leavesAt ? 1.0 : 0.0, saturate((year - leaf.turnsAt) / leaf.turnLength));
+    }
     // Before that the leaf of the last year may still hold on, turned; the new one pushes it off.
-    return float2(year + 1.0 < fallAt ? 1.0 : 0.0, 1.0);
+    return float2(year + 1.0 < leaf.leavesAt ? 1.0 : 0.0, 1.0);
+}
+
+// The density at `x` of the sum of two even lots, one over [0, widths.x], the other over
+// [0, widths.y]: a trapezoid.
+float seasonSumDensity(float x, float2 widths) {
+    const float narrow = max(min(widths.x, widths.y), 1.0e-4);
+    const float wide = max(max(widths.x, widths.y), 1.0e-4);
+    return clamp(min(x, narrow + wide - x), 0.0, narrow) / (narrow * wide);
+}
+
+// How fast the crown sheds at `year` (0..1), against the fastest it may: 0 — no leaf leaves it
+// then, 1 — they leave at the bound of the rate. It is the density of the time a leaf falls,
+// from the very lots of seasonLeafYear — the turn even over its stretch, the hold even about
+// the one of the color — over the most it can be; a leaf that holds on past the end of the year
+// falls in the next one. `shareB` — the share of color B among the leaves that fall then.
+// (A hold spread past 1 is taken as 1, and a leaf of the last year is not pushed off by the new
+// one: the rate of a crown whose leaves hold on into the spring is that much off.)
+float seasonShedding(float year, out float shareB) {
+    shareB = 0.0;
+    if (seasonal == 0u) { return 0.0; }
+    const float spread = saturate(seasonHoldSpread);
+    const float start = seasonTurnStart + max(seasonTurnLength, 1.0e-4);
+    const float turnWidth = max(seasonTurnEnd - seasonTurnStart, 0.0);
+    const float2 widthsA = float2(turnWidth, 2.0 * spread * seasonHoldA);
+    const float2 widthsB = float2(turnWidth, 2.0 * spread * seasonHoldB);
+    const float fromA = start + seasonHoldA * (1.0 - spread);
+    const float fromB = start + seasonHoldB * (1.0 - spread);
+    const float rateA = (1.0 - seasonColorBShare) *
+                        (seasonSumDensity(year - fromA, widthsA) + seasonSumDensity(year + 1.0 - fromA, widthsA));
+    const float rateB =
+        seasonColorBShare * (seasonSumDensity(year - fromB, widthsB) + seasonSumDensity(year + 1.0 - fromB, widthsB));
+    // Each trapezoid is never above one over its wider width.
+    const float bound = (1.0 - seasonColorBShare) / max(max(widthsA.x, widthsA.y), 1.0e-4) +
+                        seasonColorBShare / max(max(widthsB.x, widthsB.y), 1.0e-4);
+    shareB = rateB / max(rateA + rateB, 1.0e-6);
+    return saturate((rateA + rateB) / bound);
 }
 
 // colorMap — the color tile of the foliage (the wood between fallen leaves takes its color from
@@ -77,10 +134,7 @@ LeafSeason leafSeason(
     // that is still on the tree.
     float2 mapSize;
     leafMap.GetDimensions(mapSize.x, mapSize.y);
-    const float2 dx = uvDx * mapSize;
-    const float2 dy = uvDy * mapSize;
-    const float mip = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1.0));
-    const float cell = exp2(floor(mip));
+    const float cell = exp2(floor(textureMip(uvDx, uvDy, mapSize)));
     const float2 origin = floor(uv * mapSize / cell) * cell;
     const int tapCount = cell < 2.0 ? 1 : 4;
     float leaves = 0.0;

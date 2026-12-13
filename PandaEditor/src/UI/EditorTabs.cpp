@@ -4,6 +4,7 @@
 #include "Project/Loader/AssetHandlerEditor.hpp"
 #include "Project/System/SystemTools.hpp"
 #include "UI/Documents/AssetEditorView.hpp"
+#include "UI/EditorModelHelper.hpp"
 #include <PandaEditorKit/Widgets/ObjectIcons.hpp>
 
 #include <PandaEditorKit/EditorExtensions.hpp>
@@ -218,6 +219,18 @@ const char *EditorTabs::assetIcon(Panda::AssetId asset) const {
     return Ic::FileGeneric;
 }
 
+Dock EditorTabs::assetDock(Panda::AssetId asset) const {
+    if (Panda::AssetHandlerEditor *handler = Panda::AssetHandlerEditor::current()) {
+        auto it = handler->getRegistry().find(asset);
+        if (it != handler->getRegistry().end()) {
+            if (const AssetKindUi *kind = editorExtensions().assetKinds.find(assetTypeString(it->second.type))) {
+                return kind->dock;
+            }
+        }
+    }
+    return Dock::Center;
+}
+
 void EditorTabs::openEntry(TabEntry entry, Dock dock, bool pinnedToDock) {
     DockPanel panel;
     panel.movable = !pinnedToDock;
@@ -246,8 +259,13 @@ bool EditorTabs::openAsset(Panda::AssetId asset) {
     if (!asset || handler == nullptr || !handler->hasAsset(asset)) { return false; }
     // Open already — in the dock the user moved it to — it comes forward.
     if (m_docks->activateTransientPanel(assetTabId(asset))) { return true; }
-    openAssetTab(asset, Dock::Center);
+    openAssetTab(asset, assetDock(asset));
     return true;
+}
+
+void EditorTabs::openDocumentType(const std::string &typeId) {
+    const DocumentType *type = editorExtensions().documentTypes.find(typeId);
+    if (type != nullptr) { openDocumentType(typeId, type->dock); }
 }
 
 void EditorTabs::openDocumentType(const std::string &typeId, Dock dock) {

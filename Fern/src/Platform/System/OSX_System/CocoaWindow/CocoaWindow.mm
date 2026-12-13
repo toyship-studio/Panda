@@ -287,7 +287,7 @@ CocoaWindow::CocoaWindow(
         [window setHasShadow:YES];
         [parent addChildWindow:window ordered:NSWindowAbove];
     }
-    if (Fern::startsInBackground()) {
+    if (Fern::isUnattended()) {
         // Shown without the keyboard: the application the user works in keeps it.
         [window orderFrontRegardless];
     } else {

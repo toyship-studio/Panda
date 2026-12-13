@@ -32,15 +32,19 @@ public:
     bool ensureTextureIsCooked(
         const path_t &sourceRelPath, const AssetInfo::TextureSettings &settings, bool forceRecook = false
     );
-    // Rebuilds the mesh meta from the gltf (reimport); slot bindings survive BY NAME.
-    bool refreshMeshSettings(AssetId assetId);
-    // Imports the textures of glTF materials with sRGB/linear roles per the spec, and the
-    // pictures the engine's own part of a material names (extras.panda) as exact data.
-    void importTexturesFromGltfMeta(const AssetInfo::MeshSettings &meta);
-    // Generates/updates the .mat files for the materials of the mesh meta; EMPTY slots are bound
-    // to the generated materials (user replacements are not overwritten). A material made before
-    // keeps its shader and values, but for what the file says for the engine itself.
-    size_t createMaterialsFromGltf(AssetId meshAssetId);
+    // The import of a model follows the content of its file. The sidecar keeps the mark of the
+    // content its settings and its materials were made from (MeshSettings::sourceHash), and a
+    // file that says something else is imported again (importModel). The asset database asks
+    // wherever it meets the file — a scan of the project, a change the disk watch told of, a
+    // reload of the asset — so a model written again while nobody watched (the editor was
+    // closed, the model was not loaded) arrives like one written under the eyes of the
+    // editor. true — the model was imported.
+    bool importModelIfChanged(AssetId id);
+    // The import itself, whatever the mark says (a new model; the Reimport command): the
+    // settings are read from the file anew (slot bindings survive BY NAME), the pictures it
+    // names are imported by their roles, its .mat files are made or updated. false — no such
+    // model, or its file cannot be read: what was imported before stays.
+    bool importModel(AssetId id);
 
     // Texture import settings: applied immediately (no document dirty state), persisted
     // into the sidecar and reload the asset.
@@ -67,6 +71,17 @@ private:
     void registerPostprocessingAsset(const path_t &path);
     // A file asset without settings: id and location (world, postfx, plugin kinds).
     void registerPlainAsset(const path_t &path, AssetType type);
+    // The steps of importModel. The settings of the model from its file, with the mark of its
+    // content; slot bindings survive BY NAME. false — the file cannot be read.
+    bool refreshMeshSettings(AssetId assetId);
+    // Imports the textures of glTF materials with sRGB/linear roles per the spec, and the
+    // pictures the engine's own part of a material names (extras.panda) as exact data.
+    void importTexturesFromGltfMeta(const AssetInfo::MeshSettings &meta);
+    // Generates/updates the .mat files for the materials of the mesh meta; EMPTY slots are bound
+    // to the generated materials (user replacements are not overwritten). A material made before
+    // keeps its shader and values, but for what the file says for the engine itself; one the
+    // import changes nothing in is not written.
+    void createMaterialsFromGltf(AssetId meshAssetId);
 
     AssetHandlerEditor &m_handler;
     std::map<path_t, RegisterFunc> m_registerByExtension;

@@ -87,7 +87,7 @@ A shader that reads a scene feature block (`panda/lighting.hlsli`, `panda/wind.h
 the source paths relative to the resources root:
 
 ```cpp
-extensions.sceneShaders.add(shader2D, "terrain-shaders/terrain.vert.hlsl", "terrain-shaders/terrain.frag.hlsl");
+extensions.sceneShaders.add(shader, "terrain-shaders/terrain.vert.hlsl", "terrain-shaders/terrain.frag.hlsl");
 ```
 
 The editor cooks the registered shaders into the project cache when a project opens or its
@@ -107,7 +107,7 @@ A material shader the user may pick for project materials is a `ShaderTemplate`:
 
 ```cpp
 Extensions &extensions = GameContext::getExtensions();
-extensions.shaderTemplates.add({shader2D.getId(), "Terrain", material2D});
+extensions.shaderTemplates.add({shader.getId(), "Terrain", material});
 ```
 
 The template material carries the field set; the editor's shader picker lists the templates

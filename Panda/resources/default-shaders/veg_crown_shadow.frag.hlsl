@@ -4,6 +4,7 @@
 #include "panda/fields/veg_crown.hlsli"
 
 #include "panda/season.hlsli"
+#include "panda/coverage.hlsli"
 
 Texture2D baseColorTexture;
 SamplerState baseColorTextureSampler;
@@ -20,20 +21,15 @@ struct PSInput {
 void main(PSInput input) {
     const float2 uvDx = ddx(input.fragTexCoord);
     const float2 uvDy = ddy(input.fragTexCoord);
-    float alpha = baseColorTexture.Sample(baseColorTextureSampler, input.fragTexCoord).a * baseColorFactor.a;
-    // Mip compensation (Castano, as in veg_crown.frag and shadow_depth_masked): on the coarse
-    // texels of a cascade the sample falls into the deep mips, where the average coverage of a
-    // binary mask is below the cutoff — without the boost the shadow of the crown vanished.
+    const float alpha = baseColorTexture.Sample(baseColorTextureSampler, input.fragTexCoord).a * baseColorFactor.a;
+    // The mask at the mip of the pixel (panda/coverage.hlsli): the texels of a cascade are
+    // coarse, the sample falls into the deep mips.
     float2 texSize;
     baseColorTexture.GetDimensions(texSize.x, texSize.y);
-    const float2 dx = uvDx * texSize;
-    const float2 dy = uvDy * texSize;
-    const float mip = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1.0));
-    alpha *= 1.0 + mip * 0.25;
-    alpha *= leafSeason(
+    const float seasonCoverage = leafSeason(
         leafMapTexture, baseColorTexture, input.fragTexCoord, uvDx, uvDy, input.fragCard, input.fragYear
     ).coverage;
-    if (alpha < alphaCutoff) {
+    if (maskAlpha(alpha, textureMip(uvDx, uvDy, texSize)) * seasonCoverage < alphaCutoff) {
         discard;
     }
 }

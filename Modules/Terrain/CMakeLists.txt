@@ -3,7 +3,7 @@ project(PandaTerrain)
 
 set(CMAKE_CXX_STANDARD 20)
 
-# Terrain (2D heightmap + 3D voxels + flora) — an engine module (context/plugins.md). It is built
+# Terrain (the heightmap terrain and its flora) — an engine module (context/plugins.md). It is built
 # by panda_package() (PandaSDK/cmake/PandaPackage.cmake): the static libraries `PandaTerrain`
 # (the engine part: the editor, the smoke test, the game export from the SDK package sources) and
 # `PandaTerrainEditor` (the editor part on PandaEditorKit: forms, brush, dialogs — only

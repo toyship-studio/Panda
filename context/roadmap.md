@@ -19,7 +19,7 @@ Large directions that are still ahead. Finished work is one line with a pointer 
 - **Vehicles**: a car on wheel joints, a car on rays and an obstacle track in PhysicsTest; the
   fixed physics step with `fixedUpdate` and interpolated poses (`context/physics.md`).
 - **Metal backend**: the default on desktop Apple platforms; D3D11 and OpenGL/GLES exist.
-- **Terrain 2D/3D**, including flora (`context/terrain.md`).
+- **Terrain**, including flora (`context/terrain.md`).
 - **Shadows**: CSM and the Occlusion Volume (`context/lighting.md`).
 - **glTF material import**: materials are created on import (PBR default, shared `<name>.mat`,
   empty slots merged); textures need no manual import.
@@ -74,9 +74,10 @@ Large directions that are still ahead. Finished work is one line with a pointer 
    (frame phases, core systems and physics through the registries, the settings scopes, the
    document model, the module author guide) is done. Later a Bamboo API reference generated from
    the SDK headers, on the documentation site and as help inside the editor.
-2. **Atmosphere and the light of the sky**: one atmosphere model for the color of the sun, the
-   light of the sky and the haze of the distance; foliage as a lit mass to the horizon;
-   volumetric light (`context/atmosphere.md`).
+2. **The look of a landscape**: foliage as a lit mass to the horizon, the air over a distance,
+   volumetric light (`context/atmosphere.md`). The sky of the air — the sun, the sky and its
+   light from one model, following the sun — and the fog lit by it are done
+   (`context/lighting.md`).
 3. **Richer scenes and editor UI polish**: models through `scripts/fbx_to_gltf.sh`, vegetation
    assets.
 4. **Sound** (in progress, `context/audio.md`): the Audio module on miniaudio — clips as assets,

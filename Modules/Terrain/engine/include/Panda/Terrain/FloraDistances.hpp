@@ -8,7 +8,7 @@ namespace Panda {
 // `.Panda/project.json`, read through GameContext::getProjectSettings; the FLORA section of the
 // project settings), not of a layer: the frame cost and the quality are the same for every
 // terrain of the game. The range is determined by the
-// list: grass and bushes (GrassLayer) or trees (TreeLayer). Terrain2DAsset::render puts them into
+// list: grass and bushes (GrassLayer) or trees (TreeLayer). TerrainAsset::render puts them into
 // the flora before each pass.
 struct FloraDistances final : public Rain::Codable {
     float grass = 80.f;        // grass and bushes: life range and end of the crossfade into far grains (m)

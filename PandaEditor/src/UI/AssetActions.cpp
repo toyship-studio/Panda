@@ -339,7 +339,7 @@ void AssetActions::contentDidRequestImport(const std::vector<Panda::AssetId> &as
         }
         // A prefab: its open document the same way, and — below — the prefab its instances are made of.
         if (handler->getInfo(id).type == Panda::AssetType::PREFAB) { m_app.documentActions().reloadWorldAsset(id); }
-        handler->reload(id);
+        handler->reimport(id);
         // The pictures of the asset are of what it was: its thumbnail and its open previews.
         if (auto *previews = Panda::AssetPreviews::shared()) { previews->invalidate(id); }
     }

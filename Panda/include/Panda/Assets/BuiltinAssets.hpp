@@ -68,6 +68,7 @@ namespace BuiltinAsset {
     inline constexpr uint32_t OCCLUSION_FALLBACK_TEXTURE = 69;
     inline constexpr uint32_t VEG_CROWN_SHADOW_SHADER = 70;
     inline constexpr uint32_t INSTANCED_VEG_CROWN_SHADOW_SHADER = 71;
+    inline constexpr uint32_t VEG_LEAF_FALL_SHADER = 72;
 } // namespace BuiltinAsset
 
 } // namespace Panda

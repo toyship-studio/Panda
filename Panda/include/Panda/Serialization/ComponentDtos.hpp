@@ -211,6 +211,7 @@ struct SkyComponentDto : public Rain::Codable {
     UUID material = 0;
     UUID environmentMap = 0;
     float environmentIntensity = 1.f;
+    AtmosphereSettings atmosphere;
     Color ambientColor = Color(1.f, 1.f, 1.f, 1.f);
     float ambientIntensity = 0.12f;
     FogSettings fog;
@@ -220,6 +221,7 @@ struct SkyComponentDto : public Rain::Codable {
     RAIN_FIELD(material)
     RAIN_FIELD(environmentMap)
     RAIN_FIELD(environmentIntensity)
+    RAIN_FIELD(atmosphere)
     RAIN_FIELD(ambientColor)
     RAIN_FIELD(ambientIntensity)
     RAIN_FIELD(fog)

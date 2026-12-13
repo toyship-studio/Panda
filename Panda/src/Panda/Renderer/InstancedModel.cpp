@@ -51,6 +51,7 @@ bool InstancedModel::resolve(const Part &part, Draw &out) {
         out.indexBuffer = mesh.m_indexBufferHandle;
         out.vertexLayout = mesh.m_bufferLayoutHandle;
         out.indicesCount = mesh.m_indicesCount;
+        out.bounded = mesh.getLocalBounds(out.boundsMin, out.boundsMax);
         return out.vertexBuffer.isValid() && out.indexBuffer.isValid();
     }
     const ImportedMeshAsset *mesh = part.imported.get();
@@ -62,6 +63,9 @@ bool InstancedModel::resolve(const Part &part, Draw &out) {
     out.indexBuffer = primitive.indexBufferHandle;
     out.vertexLayout = primitive.bufferLayoutHandle;
     out.indicesCount = primitive.indicesCount;
+    out.boundsMin = primitive.boundsMin;
+    out.boundsMax = primitive.boundsMax;
+    out.bounded = primitive.hasBounds;
     if (!out.material) { out.material = mesh->materialForPrimitive(part.submeshIndex, part.primitiveIndex).as<MaterialAsset>(); }
     return out.vertexBuffer.isValid() && out.indexBuffer.isValid();
 }
@@ -155,11 +159,12 @@ InstancedModel InstancedModel::ofPrefab(const AssetRef<Asset> &prefabRef) {
 }
 
 void InstancedModel::submit(
-    Renderer3D &renderer, glm::mat4 &model, uint32_t place, Miren::VertexBufferHandle instances, uint32_t count
+    Renderer3D &renderer, glm::mat4 &model, uint32_t place, Miren::VertexBufferHandle instances, uint32_t count,
+    intptr_t offset
 ) const {
     for (const Part &part : m_parts) {
         if (part.place != place) { continue; }
-        renderer.submitInstanced(model, part, instances, StaticResources::instanceMat4Layout, count);
+        renderer.submitInstanced(model, part, instances, StaticResources::instanceMat4Layout, count, offset);
     }
 }
 

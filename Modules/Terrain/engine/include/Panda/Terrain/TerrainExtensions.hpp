@@ -13,12 +13,12 @@ namespace Terrain {
     extern const char *const MODULE_ID;
     extern const char *const MODULE_VERSION;
 
-    // Terrain asset kinds: the ids are persisted in .pmeta and the runtime registry — do not change.
-    inline const AssetType TYPE_2D{9};
-    inline const AssetType TYPE_3D{10};
+    // The terrain asset kind: the id is persisted in .pmeta and the runtime registry — do not
+    // change.
+    inline const AssetType ASSET_TYPE{9};
 
-    // Contributions of the terrain to the engine registries: the Terrain2D/3D component types, the
-    // .terrain asset kinds (one format for the editor and the runtime) and a world system (the
+    // Contributions of the terrain to the engine registries: the terrain component type, the
+    // .terrain asset kind (one format for the editor and the runtime) and a world system (the
     // terrains' frame, crowns for the occlusion volume, static physics bodies). The terrain is an
     // in-tree plugin (context/plugins.md, stage 0): called by the application at startup, before
     // the first world.

@@ -15,18 +15,21 @@ contract fixed for every version of the engine: a block only grows at its end, n
 
 | Include | Block | What it holds |
 |---|---|---|
-| `panda/draw.hlsli` | `PANDA_DRAW` | `projViewMtx`, `modelMtx` of the draw (every vertex shader) |
+| `panda/draw.hlsli` | `PANDA_DRAW` | `projViewMtx`, `modelMtx` of the draw (every vertex shader); `meshBoxCenter`, `meshBoxHalf` — the box of the drawn mesh in its own space (the middle and the half of the size; `meshBoxHalf.w` is 1 when the mesh has a box, and both are zero for a draw that is no mesh): what a shader needs to know where in the mesh a vertex is |
 | `panda/frame.hlsli` | `PANDA_FRAME` | `frameTime.x` — seconds since the application started (every material draw, postprocessing included) |
 | `panda/view.hlsli` | `PANDA_VIEW` | `cameraPosition.xyz` — the camera (the scene pass, not postprocessing) |
 | `panda/lights.hlsli` | `PANDA_LIGHTS` | `ambientColorIntensity`, the sun (`sunDirectionIntensity` — xyz toward the light, w intensity; `sunColor`), and the lamps (point lights and spots): `localLightCount()` and `localLight(index, worldPos, out direction)` — the light of a lamp that reaches a point, with its falloff and its cone; colors are linear |
 | `panda/shadows.hlsli` | `PANDA_SHADOWS` + `shadowMap`, `lampShadowMap` | the cascaded sun shadows with a soft edge, `sampleShadow(pos, normal, out csmWeight)`; the shadows of the lamps that cast them, `sampleLampShadow(index, pos, normal)` |
 | `panda/occlusion.hlsli` | `PANDA_OCCLUSION` + `occlusionVolume` | the Occlusion Volume; `volumeOcclusion(pos)` → (sky visibility, sun transmittance) |
-| `panda/environment.hlsli` | `PANDA_ENVIRONMENT` + `environmentMap`, `environmentLighting` | the environment map of the world (equirect) and its light: `environmentDiffuse(normal)` — the light of the sky on a matte surface, `environmentSpecular(reflected, roughness)` — the light a surface of that roughness reflects; both black when the world has no map |
+| `panda/environment.hlsli` | `PANDA_ENVIRONMENT` + `environmentMap`, `environmentLighting` | the sky of the world as an equirectangular map — a picture, or the sky of the air — and its light: `environmentDiffuse(normal)` — the light of the sky on a matte surface, `environmentSpecular(reflected, roughness)` — the light a surface of that roughness reflects; both black when the world has no sky. A sky shader of your own draws the disc of the sun of the sky of the air from `environmentSunDirection` (xyz — toward the sun, w — the cosine of half the disc; above 1 — no disc) and `environmentSunRadiance` |
 | `panda/ssao.hlsli` | `PANDA_SSAO` + `ssaoMap` | the screen-space ambient occlusion; `sampleScreenOcclusion(pos)` |
-| `panda/wind.hlsli` | `PANDA_WIND` | `sceneWind`: xy direction (XZ), z gust wave travel (m), w flutter phase |
+| `panda/wind.hlsli` | `PANDA_WIND` | `sceneWind`: xy direction (XZ), z gust wave travel (m), w flutter phase; `windGustEnergy(worldXZ, gustiness)` — the energy of the gusts at a place (0..1), `windNoise(t, period)` — the value noise they are made of |
 | `panda/post.hlsli` | `PANDA_POST` | the data of a postprocessing pass: `resolutionTime`, `cameraNearFar`, `sunScreen`, `tonemapParams` (x — the tonemap curve of the camera, y — its exposure multiplier) |
 | `panda/lighting.hlsli` | — | the umbrella of a lit shader: `view` + `lights` + whatever of shadows, occlusion, ssao and environment the project has; `ambientLight(normal)`, `foliageAmbientLight(normal, through)` — the same for a thin leaf, with the light that comes through it from behind, `screenOcclusion(pos)`, `sunVisibility(pos, normal, T)`, `lampLight(index, pos, normal, out direction)` — a lamp with its shadow, `sceneOcclusion(pos)`, `ambientOcclusion(occlusion)`, `occlusionSurfaceOffset()` |
 | `panda/brdf.hlsli` | — | the surface model: `shadeLight(...)` — one light on a Cook-Torrance GGX surface, `shadeAmbient(...)` — the light of the surroundings on it, `environmentBrdf`, `specularOcclusion`, `filterRoughness` |
+| `panda/coverage.hlsli` | — | what a cutout surface (foliage, a masked shadow caster) decides about a fragment by: `textureMip(uvDx, uvDy, texSize)`, `maskAlpha(alpha, mip)` — the alpha of a mask as its cutoff has to see it at that mip, `viewFadeDissolves(...)` — a card seen edge-on dissolves |
+| `panda/flora.hlsli` | — | `instanceTint(worldXZ)` — the tone of a plant by the place it stands at, the one the engine's flora takes |
+| `panda/foliage.hlsli` | — | a crown as a volume of leaves, for a foliage shader of your own: `crownRadiiOf(meshBoxHalf, axes)` and `crownPlace(pos, center, radii)` in the vertex shader, `crownSun(crownChord(place, ray), density)` — what of the sun comes through the crown to the leaf (straight, and passed on by the leaves on the way), `crownExit(place, ray)` — how far towards the sun the crown ends, where the shadows of everything else are read, `crownPhase(view, light)` |
 
 The system textures (`shadowMap`, `occlusionVolume`, `environmentMap`, `environmentLighting`,
 `ssaoMap`) are bound by the engine and are not material fields.
@@ -56,8 +59,26 @@ display with `exposure`.
 The intensity of a light is what a white matte surface facing it sends back: a sun of 1 lights
 such a surface to 1, and the ambient and the light of the sky are in the same unit. A shader with
 a physical surface model multiplies the intensity by π before `shadeLight` and passes
-`albedo / PI` as the diffuse albedo (`default_pbr` does). A world without an environment map is
-lit by the built-in gradient sky it shows.
+`albedo / PI` as the diffuse albedo (`default_pbr` does). A sky that names no environment map
+is the sky of the air: the engine draws it from the sun of the world, it lights the world as a
+map does, and the sun arrives through it — the intensity of a sun is the one it has at the
+zenith of a clear day.
+
+## Dropping a fragment
+
+A shader drops a fragment at one point: gather every reason into one condition and write one
+`discard` (or one `clip`), before the shading. A second one in the text of a shader and its
+includes is a compile error, whatever `#if` it stands under. Metal keeps the depth of a fragment
+that a later discard drops, so what is behind it disappears with it — a dissolving leaf card
+showed the sky through the whole tree. With one decision a shader means the same on every API,
+and the GPU skips the shading of what is not there.
+
+```hlsl
+const float mip = textureMip(ddx(uv), ddy(uv), texSize);
+if (maskAlpha(color.a, mip) < alphaCutoff || dissolved) {
+    discard;
+}
+```
 
 ## Shader features
 
@@ -83,7 +104,7 @@ intensity of the lights) is world data.
 | `lamps` | 8 lamps — point lights and spots (the lamp arrays of `PANDA_LIGHTS`, `localLightCount()`, `localLight()`) | collecting the nearest lamps every frame, a loop over them in every lit pixel | the world is lit by the sun and the sky alone, or the game bakes its lamps itself (a voxel game with light in its vertices) |
 | `shadows` | cascaded sun shadows and, with `lamps`, the shadows of the lamps that cast them (`PANDA_SHADOWS`, `shadowMap`, `lampShadowMap`) | the scene drawn once more per cascade (and per spot, six times per point light that casts), the atlases, the filtering in every lit pixel | no sun and no lamp casts, or shadows do not matter for the look |
 | `occlusion` | the Occlusion Volume: sky visibility and sun transmittance (`PANDA_OCCLUSION`, `occlusionVolume`) | chunk bakes on the CPU, a 3D texture, a sample per lit pixel | the world has no caves, interiors or dense canopy |
-| `environment` | the environment map of the world and its light (`PANDA_ENVIRONMENT`, `environmentMap`, `environmentLighting`) | the map in memory, one small atlas baked when the map changes, two or three samples per lit pixel, the HDR sky | the sky is a gradient and a flat ambient color is enough |
+| `environment` | the sky of the world — a map, or the sky of the air that follows the sun — and its light (`PANDA_ENVIRONMENT`, `environmentMap`, `environmentLighting`) | the map in memory, one small atlas baked when the sky changes (and three small passes when the sun of the sky of the air moves), two or three samples per lit pixel, the HDR sky | the sky is a gradient and a flat ambient color is enough |
 | `ssao` | the screen-space ambient occlusion (`PANDA_SSAO`, `ssaoMap`) | two half-resolution passes over the depth every frame, a sample per lit pixel | the game is 2D, or flat ambient light is the look |
 | `wind` | the scene wind (`PANDA_WIND`, the `windStrength` / `windGustiness` fields) | the sway code in the vegetation vertex shaders | nothing sways |
 

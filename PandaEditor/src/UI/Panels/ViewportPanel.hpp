@@ -119,8 +119,9 @@ private:
     std::shared_ptr<ViewportView> m_scene;            // scene surface (camera/picking input)
     std::shared_ptr<class HelperLinesOverlay> m_helperLines; // wireframe helpers (colliders) above the scene
     std::shared_ptr<GizmoOverlayView> m_gizmoOverlay; // the gizmo drawn over the frame
+    std::shared_ptr<PandaUI::Panel> m_topStrip;       // what floats along the top edge: the toolbar, the banner
     std::shared_ptr<PandaUI::Panel> m_overlay;        // floating toolbar (the style is updated in setupStyle)
-    std::shared_ptr<PandaUI::Panel> m_editBannerHost; // centering strip of the banner (does not catch input)
+    std::shared_ptr<PandaUI::Panel> m_editBannerHost; // the cell of the banner in the strip (does not catch input)
     std::shared_ptr<PandaUI::Panel> m_editBanner;     // edit mode banner
     std::shared_ptr<PandaUI::Label> m_editBannerLabel;
     std::vector<std::shared_ptr<IconButton>> m_gizmoButtons; // Move/Rotate/Scale — radio group

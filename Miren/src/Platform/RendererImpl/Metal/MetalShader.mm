@@ -150,6 +150,7 @@ void MetalShader::terminate() {
     m_buffers.clear();
     m_textures.clear();
     m_samplers.clear();
+    m_inputs.clear();
     m_reflected = false;
     if (m_fragmentFunction) {
         [(id)m_fragmentFunction release];
@@ -324,12 +325,19 @@ MetalShader::findSlots(const std::unordered_map<std::string, StageSlots> &map, c
     return it != map.end() ? &it->second : nullptr;
 }
 
-const MetalShader::StageSlots *MetalShader::findBuffer(const char *name) {
-    return findSlots(m_buffers, name);
-}
-
-const MetalShader::StageSlots *MetalShader::findTexture(const char *name) {
-    return findSlots(m_textures, name);
+const MetalShader::InputSlots &MetalShader::inputSlots(uint64_t key, const char *name, bool texture) {
+    const auto found = m_inputs.find(key);
+    if (found != m_inputs.end()) { return found->second; }
+    InputSlots slots;
+    if (const StageSlots *resource = findSlots(texture ? m_textures : m_buffers, name)) {
+        slots.resource = *resource;
+        slots.declared = true;
+        if (const StageSlots *sampler = texture ? findSamplerForTexture(name) : nullptr) {
+            slots.sampler = *sampler;
+            slots.hasSampler = true;
+        }
+    }
+    return m_inputs.emplace(key, slots).first->second;
 }
 
 const MetalShader::StageSlots *MetalShader::findSamplerForTexture(const char *textureName) {

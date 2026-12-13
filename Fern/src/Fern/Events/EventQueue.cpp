@@ -4,6 +4,7 @@
 #include "Fern/Events/MouseEvents.hpp"
 #include "Fern/Events/TouchEvents.hpp"
 #include "Fern/Events/WindowEvents.hpp"
+#include "Fern/Fern.hpp"
 
 namespace Fern {
 
@@ -16,6 +17,7 @@ void EventQueue::reset() {
 }
 
 void EventQueue::postFilesDroppedEvent(std::vector<std::string> paths, float x, float y, Window *window) {
+    if (isUnattended()) { return; }
     if (paths.empty()) { return; }
     m_droppedFiles.push_back(std::move(paths));
     FilesDroppedEvent event(static_cast<uint32_t>(m_droppedFiles.size() - 1), x, y, window);
@@ -32,6 +34,7 @@ Event *EventQueue::poll() {
 }
 
 void EventQueue::postMouseButtonEvent(MouseButton button, bool pressed, Window *window, Modifiers modifiers) {
+    if (isUnattended()) { return; }
     MouseKeyEvent event(button, pressed, window, modifiers);
     m_events.write(event);
 }
@@ -42,6 +45,7 @@ void EventQueue::postSizeEvent(uint32_t width, uint32_t height, Window *window) 
 }
 
 void EventQueue::postKeyEvent(Key key, bool down, Window *window, bool isRepeat, Modifiers modifiers) {
+    if (isUnattended()) { return; }
     if (down) {
         KeyPressedEvent event(key, window, isRepeat, modifiers);
         m_events.write(event);
@@ -52,11 +56,13 @@ void EventQueue::postKeyEvent(Key key, bool down, Window *window, bool isRepeat,
 }
 
 void EventQueue::postCharEvent(uint32_t c, Window *window) {
+    if (isUnattended()) { return; }
     CharacterInputEvent event(c, window);
     m_events.write(event);
 }
 
 void EventQueue::postMouseEvent(double x, double y, double dx, double dy, Window *window, Modifiers modifiers) {
+    if (isUnattended()) { return; }
     MouseMovedEvent event(x, y, dx, dy, window, modifiers);
     m_events.write(event);
 }
@@ -65,11 +71,13 @@ void EventQueue::postScrollEvent(
     double xoffset, double yoffset, bool isTrackpad, bool isMomentum, bool isGestureEnded, Window *window,
     Modifiers modifiers
 ) {
+    if (isUnattended()) { return; }
     MouseScrolledEvent event(xoffset, yoffset, isTrackpad, isMomentum, isGestureEnded, window, modifiers);
     m_events.write(event);
 }
 
 void EventQueue::postMagnifyEvent(double magnification, bool isGestureEnded, Window *window, Modifiers modifiers) {
+    if (isUnattended()) { return; }
     MouseScrolledEvent event(0.0, 0.0, true, false, isGestureEnded, window, modifiers);
     event.magnification = magnification;
     m_events.write(event);
@@ -96,16 +104,19 @@ void EventQueue::postAppQuitRequest() {
 }
 
 void EventQueue::postTouchBeganEvent(int id, float x, float y, Window *window) {
+    if (isUnattended()) { return; }
     TouchBeganEvent event(id, x, y, window);
     m_events.write(event);
 }
 
 void EventQueue::postTouchMovedEvent(int id, float x, float y, Window *window) {
+    if (isUnattended()) { return; }
     TouchMovedEvent event(id, x, y, window);
     m_events.write(event);
 }
 
 void EventQueue::postTouchEndedEvent(int id, Window *window) {
+    if (isUnattended()) { return; }
     TouchEndedEvent event(id, window);
     m_events.write(event);
 }

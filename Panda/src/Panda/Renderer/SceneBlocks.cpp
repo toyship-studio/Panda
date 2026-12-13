@@ -57,12 +57,12 @@ void SceneBlocks::bindBlocks(Miren::ViewId view) const {
 void SceneBlocks::bind(Miren::ViewId view) const {
     bindBlocks(view);
     // Without an atlas — a depth placeholder (a depth2d slot, the shader does not reach the sample);
-    // without a volume — a white one (no occlusion); without a map — the built-in sky gradient
-    // and a black atlas (no light of the map).
+    // without a volume — a white one (no occlusion); without a map (a world without a sky) — a
+    // black one and a black atlas (nothing to reflect, no light of the sky).
     bindTexture(view, ShaderFeature::Shadows, 0, m_shadowAtlas, StaticResources::shadowFallbackTexture);
     bindTexture(view, ShaderFeature::Shadows, 1, m_lampShadowAtlas, StaticResources::shadowFallbackTexture);
     bindTexture(view, ShaderFeature::Occlusion, 0, m_occlusionVolume, StaticResources::occlusionFallbackTexture);
-    bindTexture(view, ShaderFeature::Environment, 0, m_environmentMap, StaticResources::defaultSkyTexture);
+    bindTexture(view, ShaderFeature::Environment, 0, m_environmentMap, StaticResources::blackTexture);
     bindTexture(view, ShaderFeature::Environment, 1, m_environmentLighting, StaticResources::blackTexture);
     // Without a map of the last frame — a white one (the block says "no occlusion" as well).
     Miren::TextureHandle ssaoMap = m_ssaoMap;

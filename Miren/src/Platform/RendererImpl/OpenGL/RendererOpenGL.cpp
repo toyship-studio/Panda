@@ -4,6 +4,7 @@
 #include <Foundation/Assert.hpp>
 #include <Foundation/Allocator.hpp>
 #include <Foundation/Logger.hpp>
+#include <Foundation/Profile.hpp>
 
 #include <algorithm>
 #include <vector>
@@ -193,27 +194,26 @@ void RendererOpenGL::readTexture(Miren::TextureHandle handle, void *data) {
     m_textures[handle.id].readPixels(data);
 }
 
-void RendererOpenGL::addInput(ProgramHandle program, const PassInput &input) {
+bool RendererOpenGL::addInput(ProgramHandle program, const PassInput &input) {
     // The draw call's program is already bound by the calling submit(RenderPass*).
     switch (input.type) {
         case RenderPassInputType::UniformBuffer: {
             MIREN_LOG("ADD UBO INPUT %s", input.name.data());
-            m_shaders[program.id].setUbo(input.name.data(), input.data, input.size);
-            return;
+            return m_shaders[program.id].setUbo(input.name.data(), input.data, input.size);
         }
         case RenderPassInputType::ImageSampler2D:
         case RenderPassInputType::ImageSamplerCube: {
             MIREN_LOG("ADD TEXTURE INPUT %s", input.name.data());
             TextureHandle textureHandle = *static_cast<TextureHandle *>(input.data);
             OpenGLTexture &texture = m_textures[textureHandle.id];
-            m_shaders[program.id].setTexture(input.name.data(), texture.getId(), texture.getTarget());
-            return;
+            return m_shaders[program.id].setTexture(input.name.data(), texture.getId(), texture.getTarget());
         }
         case RenderPassInputType::Count: {
-            return;
+            return true;
         }
     }
     LOG_ERROR("OPENGL: A view input of an unknown type is ignored");
+    return true;
 }
 
 void RendererOpenGL::submit(Frame *frame) {
@@ -236,16 +236,20 @@ void RendererOpenGL::submit(Frame *frame) {
     }
     std::vector<Fern::GraphicsContext *> swapContexts;
 
-    ViewId viewId = -1;
-    for (int i = 0; i < frame->m_drawCallsCount; i++) {
-        RenderPass &draw = frame->m_drawCalls[i];
-        if (!draw.m_isSubmitted) { continue; }
-        if (draw.m_viewId != viewId) {
-            viewId = draw.m_viewId;
-            viewChanged(frame->m_views[viewId]);
-            addUniqueContext(swapContexts, m_ctx);
+    {
+        // What the draws of a frame cost this thread; the swap that follows waits for the display.
+        PANDA_PROFILE_SCOPE_N("Miren: draws");
+        ViewId viewId = -1;
+        for (int i = 0; i < frame->m_drawCallsCount; i++) {
+            RenderPass &draw = frame->m_drawCalls[i];
+            if (!draw.m_isSubmitted) { continue; }
+            if (draw.m_viewId != viewId) {
+                viewId = draw.m_viewId;
+                viewChanged(frame->m_views[viewId]);
+                addUniqueContext(swapContexts, m_ctx);
+            }
+            submit(&draw, frame->m_viewInputs[draw.m_viewId]);
         }
-        submit(&draw, frame->m_viewInputs[draw.m_viewId]);
     }
     for (Fern::GraphicsContext *ctx : swapContexts) {
         ctx->setCurrent();

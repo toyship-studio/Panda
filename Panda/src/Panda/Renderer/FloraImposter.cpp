@@ -109,6 +109,15 @@ FloraImposter::~FloraImposter() {
     // The atlases are assets: the cascade cleanup frees them when the refs of the entries die.
 }
 
+void FloraImposter::View::applyTo(MaterialAsset &billboard) const {
+    billboard.setRuntimeField("imposterColorTexture", colorAtlas.asBaseAsset());
+    billboard.setRuntimeField("imposterNormalTexture", normalAtlas.asBaseAsset());
+    billboard.setRuntimeField("sizeParams", Vec4(width, height, minY, static_cast<float>(TILES)));
+    billboard.setRuntimeField("surfaceParams", Vec4(crownMetallic, crownRoughness, crownTranslucency, 0.f));
+    billboard.setRuntimeField("crownCenter", Vec4(crown.center.x, crown.center.y, crown.center.z, 0.f));
+    billboard.setRuntimeField("crownShape", Vec4(crown.radius, crown.halfHeight, crown.density, 0.f));
+}
+
 FloraImposter::View FloraImposter::ensure(AssetRef<ImportedMeshAsset> mesh, AssetRef<MaterialAsset> overrideMaterial) {
     return ensure(InstancedModel::ofMesh(mesh.asBaseAsset(), overrideMaterial.asBaseAsset()));
 }
@@ -139,8 +148,8 @@ FloraImposter::View FloraImposter::ensure(const InstancedModel &model) {
         created->stamp = model.stamp();
         created->materialIds = std::move(materialIds);
         created->model = model;
-        // The atlas frame must match the billboard quad and the pivot baked into the
-        // instance matrices — the bounds of the same model that built the instances.
+        // The atlas frame must match the billboard quad: the bounds of the same model that
+        // built the instances, about its origin.
         if (!model.bounds(created->boundsMin, created->boundsMax)) {
             created->boundsMin = glm::vec3(-0.5f, 0.f, -0.5f);
             created->boundsMax = glm::vec3(0.5f, 1.f, 0.5f);
@@ -171,6 +180,7 @@ FloraImposter::View FloraImposter::ensure(const InstancedModel &model) {
             season.holdSpread = material->getFloatFieldValue("seasonHoldSpread", 0.f);
             break;
         }
+        created->crown = FloraCrown::of(model);
         created->seasonLook = seasonLookOf(*created, SceneSeason::yearPhase());
         beginBake(*created);
         m_entries.push_back(std::move(created));
@@ -194,6 +204,7 @@ FloraImposter::View FloraImposter::ensure(const InstancedModel &model) {
     view.crownMetallic = entry->crownMetallic;
     view.crownRoughness = entry->crownRoughness;
     view.crownTranslucency = entry->crownTranslucency;
+    view.crown = entry->crown;
     view.ready = entry->colorAtlas.isValid();
     return view;
 }
@@ -308,7 +319,9 @@ void FloraImposter::bakeTile(Entry &entry, int tile) {
         if (!InstancedModel::resolve(part, primitive)) { continue; } // its mesh is gone: the tile is baked without it
         AssetRef<MaterialAsset> material = partMaterial(primitive);
         // A mesh of the model stands at its place in it.
-        const DrawUbo vertUbo{frame.viewProj, entry.model.places()[part.place]};
+        const DrawUbo vertUbo = DrawUbo::of(
+            frame.viewProj, entry.model.places()[part.place], primitive.boundsMin, primitive.boundsMax, primitive.bounded
+        );
 
         // The view fade of the foliage is muted for the duration of the bake: the dither of the
         // edge-on cards would bake holes into the atlas forever — each of the 8 ortho view
@@ -330,6 +343,11 @@ void FloraImposter::bakeTile(Entry &entry, int tile) {
         // the scene, not the one whose lot the origin happens to draw.
         const float savedTreeSpread = material->getFloatFieldValue("seasonTreeSpread", 0.f);
         if (savedTreeSpread != 0.f) { material->setFieldValue("seasonTreeSpread", 0.f); }
+        // And the light a leaf passes on from behind it: under the even light of the bake it
+        // would go into the atlas as a brighter, warmer leaf, and the billboard — which adds
+        // that light itself — would be lighter than the mesh by the share of the translucency.
+        const float savedTranslucency = material->getFloatFieldValue("translucency", 0.f);
+        if (savedTranslucency != 0.f) { material->setFieldValue("translucency", 0.f); }
 
         // Color: the primitive's material as is (textures/cutoff/fields), ambient light.
         Miren::ProgramHandle colorShader = material->getShaderAsset()->getMirenHandle();
@@ -391,6 +409,7 @@ void FloraImposter::bakeTile(Entry &entry, int tile) {
         if (savedViewFade != 0.f) { material->setFieldValue("viewFade", savedViewFade); }
         if (savedWind != 0.f) { MaterialSystemValues::set("windStrength", savedWind); }
         if (savedTreeSpread != 0.f) { material->setFieldValue("seasonTreeSpread", savedTreeSpread); }
+        if (savedTranslucency != 0.f) { material->setFieldValue("translucency", savedTranslucency); }
     }
 }
 

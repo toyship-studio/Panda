@@ -21,10 +21,7 @@ struct AssetKind final {
     AssetType type;                      // numeric id (persisted)
     std::string displayName;             // "Material"
     std::string folder;                  // "Materials": default folder in the project and export
-    std::vector<std::string> extensions; // ".mat"; kinds may share an extension — see detect
-    // Kinds with a shared extension: whether the file is of this kind (by header).
-    // null — the extension is enough.
-    bool (*detect)(const path_t &absolutePath) = nullptr;
+    std::vector<std::string> extensions; // ".mat": an extension names one kind
     // File asset: read (null — the file is unreadable), a placeholder instead of an unreadable
     // one, write the document to a file. null for built-in kinds with a cook. A loader opens its
     // file through GameFiles (Panda/Runtime/GameFiles.hpp), not the file system: in a game the
@@ -54,7 +51,7 @@ public:
     const AssetKind *find(AssetType type) const;
     const AssetKind *find(std::string_view name) const;
     bool hasExtension(std::string_view extension) const;
-    // Kind of a file: by extension; among kinds sharing it — the first one confirmed by detect.
+    // Kind of a file: by its extension.
     const AssetKind *kindOfFile(const path_t &absolutePath) const;
 
 private:

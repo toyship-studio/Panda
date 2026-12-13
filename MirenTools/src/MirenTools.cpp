@@ -116,6 +116,40 @@ namespace {
         return line.substr(i, end - i);
     }
 
+    // Whether a line of HLSL drops the fragment: it has a `discard` or a call of `clip` outside
+    // the comments. inBlockComment carries a /* */ comment over the lines of a file.
+    bool dropsFragment(const std::string &line, bool &inBlockComment) {
+        const auto isWord = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+        bool drops = false;
+        size_t i = 0;
+        while (i < line.size()) {
+            if (inBlockComment) {
+                const size_t end = line.find("*/", i);
+                if (end == std::string::npos) { break; }
+                inBlockComment = false;
+                i = end + 2;
+            } else if (line.compare(i, 2, "//") == 0) {
+                break;
+            } else if (line.compare(i, 2, "/*") == 0) {
+                inBlockComment = true;
+                i += 2;
+            } else if (isWord(line[i])) {
+                size_t end = i;
+                while (end < line.size() && isWord(line[end])) { end++; }
+                const size_t next = line.find_first_not_of(" \t", end);
+                if (line.compare(i, end - i, "discard") == 0) {
+                    drops = true;
+                } else if (line.compare(i, end - i, "clip") == 0 && next != std::string::npos && line[next] == '(') {
+                    drops = true;
+                }
+                i = end;
+            } else {
+                i++;
+            }
+        }
+        return drops;
+    }
+
     class IncludeExpander {
     public:
         explicit IncludeExpander(const std::vector<path_t> &roots)
@@ -138,7 +172,32 @@ namespace {
             return std::move(m_output);
         }
 
+        // A shader drops a fragment at one point: a second `discard` (or `clip`) in its text is an
+        // error. Seen on Apple GPUs (Metal): after a discard at the top level of a function, a
+        // discard nested in a later branch drops the color of the fragment and leaves its depth
+        // written — what is behind the dropped fragment is lost with it (a card of foliage that
+        // dissolved showed the sky through the whole tree). One condition with every reason in it
+        // and one discard mean the same on every backend. Macros are not evaluated here: the
+        // statements of the text are counted, whatever branch of an #if they stand in.
+        bool dropsOnce() const {
+            if (m_drops.size() < 2) { return true; }
+            LOG_ERROR_EDITOR(
+                "%s:%u: a second discard (the first one is at %s:%u). A shader drops a fragment at one point: "
+                "gather the conditions and discard once. On Metal a discard that follows another one keeps "
+                "the depth of the fragment it drops",
+                m_drops[1].name.c_str(), m_drops[1].line, m_drops[0].name.c_str(), m_drops[0].line
+            );
+            return false;
+        }
+
     private:
+        // A place of the text that drops the fragment.
+        struct Drop {
+            path_t file;
+            uint32_t line;
+            std::string name; // the file as the compiler names it
+        };
+
         bool expand(const path_t &file, const std::string &displayName) {
             const std::optional<std::string> text = readTextFile(file);
             if (!text) {
@@ -149,12 +208,14 @@ namespace {
             std::istringstream lines(*text);
             std::string line;
             uint32_t lineNumber = 0;
+            bool inBlockComment = false;
             while (std::getline(lines, line)) {
                 lineNumber++;
                 if (!line.empty() && line.back() == '\r') { line.pop_back(); }
                 const std::string directive = directiveOf(line);
                 const std::string spec = directive == "include" ? includeSpec(line) : std::string();
                 if (spec.empty()) {
+                    if (dropsFragment(line, inBlockComment)) { noteDrop(file, lineNumber, displayName); }
                     m_output += line;
                     m_output += '\n';
                     // The compiler skips the #line of an include together with a false branch around
@@ -192,6 +253,15 @@ namespace {
             return expanded;
         }
 
+        // A file goes in at every #include of it: its line is one place however many times it is read.
+        void noteDrop(const path_t &file, uint32_t line, const std::string &displayName) {
+            const path_t key = canonical(file);
+            for (const Drop &drop : m_drops) {
+                if (drop.line == line && drop.file == key) { return; }
+            }
+            m_drops.push_back({key, line, displayName});
+        }
+
         static path_t canonical(const path_t &file) {
             std::error_code error;
             return std::filesystem::weakly_canonical(file, error);
@@ -214,6 +284,7 @@ namespace {
         const std::vector<path_t> &m_roots;
         std::vector<path_t> m_files; // the included files of the translation: the index names the guard
         std::vector<path_t> m_stack; // the files being expanded right now
+        std::vector<Drop> m_drops;   // where the text drops the fragment
         std::string m_output;
     };
 
@@ -240,7 +311,7 @@ std::optional<std::string>
 expandHlslIncludes(const path_t &input, const std::vector<path_t> &includeRoots, const std::string &prelude) {
     IncludeExpander expander(includeRoots);
     if (!prelude.empty()) { expander.prepend(prelude, "panda/features.hlsli"); }
-    if (!expander.expandRoot(input)) { return std::nullopt; }
+    if (!expander.expandRoot(input) || !expander.dropsOnce()) { return std::nullopt; }
     return expander.take();
 }
 

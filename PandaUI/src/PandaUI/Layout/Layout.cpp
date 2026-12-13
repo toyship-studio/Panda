@@ -260,6 +260,13 @@ void Layout::setAlignSelf(Align align) {
     markDirty();
 }
 
+void Layout::setAlignContent(Align align) {
+    YGNodeRef node = nodeFor(internal());
+    if (!node) { return; }
+    YGNodeStyleSetAlignContent(node, toYGAlign(align));
+    markDirty();
+}
+
 void Layout::setWidth(Length width) {
     YGNodeRef node = nodeFor(internal());
     if (!node) { return; }
@@ -353,6 +360,13 @@ void Layout::setGap(float gap) {
     YGNodeRef node = nodeFor(internal());
     if (!node) { return; }
     YGNodeStyleSetGap(node, YGGutterAll, gap);
+    markDirty();
+}
+
+void Layout::setRowGap(float gap) {
+    YGNodeRef node = nodeFor(internal());
+    if (!node) { return; }
+    YGNodeStyleSetGap(node, YGGutterRow, gap);
     markDirty();
 }
 
