@@ -30,8 +30,10 @@ public:
 };
 
 // The navigation of the editor camera collected by the Scene surface since the last take: the
-// held WASD (while the surface has the focus), the rotation of a right-button drag or a trackpad
-// gesture, the zoom of the wheel.
+// held WASD (while the surface has the focus), the turn of a right-button drag or a trackpad
+// gesture, the zoom of the wheel. A turn is made the way the camera is controlled — where it
+// stands, or round a pivot (Panda::CameraController) — and the other way while Alt is held; a
+// drag of the left button with Alt goes round the pivot in either, as in other editors.
 struct SceneNavigation {
     bool forward = false;
     bool backward = false;
@@ -39,6 +41,8 @@ struct SceneNavigation {
     bool right = false;
     bool blocked = false; // Shift or Control is held: the keys belong to a shortcut
     PandaUI::Point rotate;
+    bool otherWay = false; // Alt was held during the turn
+    PandaUI::Point orbit;  // the drag of the left button with Alt
     float zoom = 0.f;
 };
 
@@ -85,7 +89,7 @@ public:
     }
 
 protected:
-    bool pointerDown(PandaUI::PointerEvent &event) override; // focus; LMB — rect-select / gizmo / tool, RMB — rotation
+    bool pointerDown(PandaUI::PointerEvent &event) override; // focus; LMB — rect-select / gizmo / tool / orbit, RMB — rotation
     bool pointerMove(PandaUI::PointerEvent &event) override; // the pointer, the rectangle, the rotation
     bool pointerUp(PandaUI::PointerEvent &event) override;   // release → rect-select commit
     bool scroll(PandaUI::ScrollEvent &event) override;       // trackpad — rotation, wheel — zoom
@@ -117,7 +121,10 @@ private:
     bool m_shiftHeld = false, m_controlHeld = false;
     bool m_primaryHeld = false; // ⌘ on macOS, Ctrl elsewhere: the steps of the gizmo (ScenePointer::snap)
     bool m_rightDown = false; // a right-button drag rotates the camera
+    bool m_orbitDown = false; // a left-button drag that began with Alt takes the camera round its pivot
+    bool m_altHeld = false;   // at the last turn: it is made the other way
     PandaUI::Point m_rotate;
+    PandaUI::Point m_orbit;
     float m_zoom = 0.f;
     PandaUI::Point m_pointer;
     bool m_leftDown = false;

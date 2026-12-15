@@ -177,7 +177,8 @@ and background jobs (`PandaAsync`).
   and writes that part alone into the struct as the store has it then (`fieldCopy`, `writeField`,
   the Kit's `editSettings`), so one form never writes back what another changed. The state
   of the last session (`ProjectSession`: the worlds that were open, in tab order, with the pose
-  of the editor camera in each, the one that was active, and what the Export window was last
+  of the editor camera in each and the way it is controlled there, the one that was active, where
+  Play starts the game, and what the Export window was last
   set to) is `.Panda/session.json`, outside version control. A project opens the worlds of its
   session and nothing else: a session that names none — the last tab was closed — or no session
   at all (a fresh checkout) opens the editor with no world. A new project comes with a session
@@ -363,11 +364,17 @@ The reference implementation is `PandaEditor/src/UI/`. There are three layers:
   What a part does by itself is in the part, not in the layer: the layer starts and stops the
   parts, gives each frame and each event of the window to the one it belongs to, and keeps what
   is between them.
-  - `PlaySession` — the game inside the editor: the playing copy of the active world, the UI of
+  - `PlaySession` — the game inside the editor: the playing copy of a world, the UI of
     the game over the Game surface, the input of the window while the Game has it, the world a
     script asks for, a script that quits. It knows the game and the viewports, not the editor
     around them: `EditorLayer::play` and `stop` put the editor's own steps (the selection, the
     World view, the panels, the Game in the middle of the world tab) around `begin` / `run` / `end`.
+    The copy is made of the world on screen (`begin(World &)`) or of a world of the project by
+    its asset (`begin(AssetId)`: the start world, "Where Play starts" below). Every world the
+    game gets by its asset — that one, and a world a script goes to — comes through one reader
+    the layer hands in (`PlaySession::WorldReader` → `FileDocuments::copyWorld`): the open
+    document of the file with its unsaved edits, else the file, read the way a document reads
+    it, so the worlds placed in it are there. `worldAsset()` names the world the game is in.
   - `DocumentActions` — Save, Save All, the reload from disk, the revert and the
     unsaved-changes gate, written once over `FileDocument` (below).
   - `DiskWatch` — the files the editor works on, followed: what changes on disk is taken by
@@ -424,7 +431,8 @@ A file document exists without a tab (a loaded texture, the settings with their 
 **The open worlds.** A project has any number of worlds open, each a `WorldFile` — or none: a
 world is a document like any other, and its tab closes like any other. At most one is
 **active** (`FileDocuments::activeWorld`, null when no world is open): the editor shows and
-edits it and Play plays its copy (the export does not look at it: it cooks the start world of
+edits it and Play plays its copy — or, asked to, a copy of the start world in the same tab
+("Where Play starts") — (the export does not look at it: it cooks the start world of
 the project from its file). Opening a world (`openWorld`) adds it next
 to the open ones and drops nothing, so there is no unsaved-changes question. `newWorld` adds a
 world with the starter content (not an edit: the world is clean until it is touched);
@@ -665,6 +673,21 @@ foot that counts what they show: a count nobody asked for is not drawn. The asse
 anywhere — a reference field, Go to, an import — are highlighted where the browser shows them
 (`ContentBrowserView::showSelectedAssets`).
 
+**The icon of a world file says what the world is**, in the Content Browser, on the tab of the
+world and in a field that names a world: the start world of the project (`Ic::AssetWorldStart`,
+the globe with the sign of Play), a world with a main camera (`Ic::AssetWorld`, the globe: a
+world a game can be in), a world without one (`Ic::Instance`, the cube of an instance: a part
+of other worlds). One rule in one place — `EditorHost::assetIcon`, the icon of an asset where
+its kind alone does not say enough, which the editor parts of modules ask as well. Whether a
+world has a main camera is read from the text of its file (`Instances::summarize`: a camera of
+its own entities, an `isMain` an instance sets, the worlds it places — a level whose camera
+comes with the player placed in it counts), kept per file by its disk stamp
+(`AssetHandlerEditor::worldHasMainCamera`) and asked for the rows on screen only; the rows and
+the tabs look again when a world is written or changes on disk
+(`AssetHandlerEditor::worldFilesVersion`) and when the start world is another one. A picker of
+assets shows every world alike: its rows are made for the whole project at once, and reading
+every world file to open a list does not scale.
+
 Files of the file manager dropped onto the window (Fern `FilesDropped` on the three desktops →
 `EditorLayer::dropFiles`) go into the folder under the point — a folder cell of the grid, a
 folder row of a tree, the folder of a file under it — or into the folder the Content Browser
@@ -852,6 +875,27 @@ the switch is that world as the editor shows it. In the code the two are `Viewpo
   `EditorViewports::beginFrame`; `takePointer` → the gizmo's `InputState` and
   `ViewportToolFrame::pointerPosition` / `pointerDown` of the tools). The camera therefore reads
   no input of its own, and the editor keeps no flags about whose input it is.
+- **The editor camera is controlled in one of two ways** (`CameraController::setOrbiting`), the
+  two every editor has. *Flying*, the default: a turn turns the camera where it stands and the
+  wheel moves it by a fixed step — a camera that walks through a level. *Orbiting*: a turn
+  takes the camera round a pivot, which keeps its place in the frame (a thing that is not in
+  the middle does not jump into it), and the wheel goes a part of the way to the pivot per
+  notch — a camera that looks at a thing from every side. The pivot is the middle of the box
+  around the selection (`EditorLayer::selectionBounds`, what Focus Selection frames) while that
+  middle is in the frame — found when a gesture begins and again when the selection changes or
+  moves, not every frame of it. With nothing selected, or a selection the camera does not see
+  (chosen in the tree, left behind: the camera would swing round a point nobody looks at), it
+  is the point the camera looks at, as far away as the thing it last framed
+  or went round. The keys fly in both. **Alt makes a turn the other way of the two while it is
+  held, and Alt with the left button goes round the pivot in either** — what Unity, Unreal and
+  Maya do, so the hand needs no setting for one look from the side. (On Windows an Alt released
+  alone goes to the menu of the window; one that was held for a press of the mouse or a turn of
+  the wheel does not — `Win32_Window` refuses that `SC_KEYMENU` — so the keyboard stays in the
+  viewport after the gesture.) The way is the button next
+  to Home in the bar of the viewport (it swaps its icon like the space of the gizmo; id
+  `cameraWay`) and the command `camera.toggleOrbit`; it stays with the world like the place of
+  the camera (`EditorCameraSettings::orbit`, in the session): a level is flown through, a part
+  is looked at from every side. A world shown for the first time is flown in.
   The pointer carries the primary key (`ScenePointer::snap`: ⌘ on macOS, Ctrl elsewhere): while
   it is held a drag of the gizmo goes by steps counted from where the drag began — Unity's
   increment snap — 0.25 m, 15° and a tenth of the scale by default (`snapMove`, `snapRotate`,
@@ -1050,6 +1094,21 @@ popup and modal" in `context/pandaui.md`). The rule for choosing one in the edit
   is done, as an IDE builds before it runs (`EditorLayer::buildBeforePlay`); the CMake panel shows
   the build. A build that fails starts nothing: the user is asked whether the last build will do
   (Play Last Build, what Visual Studio asks), an agent gets the error with the log.
+- **Where Play starts.** Play is one button with a menu next to it (the chevron of the capsule,
+  id `playFrom`; Visual Studio's and Xcode's run button): **Play This World** — a copy of the
+  world on screen, the default — and **Play from Start World** — a copy of the start world of
+  the project, the game the export builds (`PlayFrom`; `EditorLayer::play(PlayFrom)`). Picking
+  an item starts the game there and is remembered (`ProjectSession::playStartWorld`): the button,
+  F5 and `world.play` repeat the pick, the tick of the menu and the tooltip of the button say
+  which; `world.playWorld` and `world.playStartWorld` are the two items as commands. The game of
+  the start world plays **in the tab that was on screen** — no tab opens or comes in front: the
+  tree and the inspector show the playing copy, the tab keeps its own world, selection and camera
+  aside and gets them back with Stop, as it does for its own world. The start world is played as
+  the editor holds it (its open document with the unsaved edits, else its file); while it is
+  the world on screen the two items are the same Play. A project whose start world is missing
+  says so and offers to play the world on screen. **A world placed in the world of the game
+  follows its file** (`context/instances.md`): Play names in the log the open worlds placed in
+  it whose unsaved edits the game therefore does not show.
 - **The start screen** lists the recent projects in a scroll (any number fits the window) and
   marks a project whose folder is gone instead of failing on the click.
 
@@ -1783,7 +1842,11 @@ second way to do what a text file already does. The user-facing page is
   (`settings` or `export` for the second window) it is how an agent looks at the editor's own UI.
   `command` lists the commands of the registry, runs one by id and rebinds its keys: what the
   editor can be asked to do is asked by name, and a new ability of the editor an agent needs
-  becomes a command or a tool — pressed keys and clicks are for testing the UI itself. A
+  becomes a command or a tool — pressed keys and clicks are for testing the UI itself.
+  `play` starts the game in the world on screen, or with `from: "startWorld"` in the start
+  world of the project (it does not change what the Play button remembers); while the game
+  plays, `status` names the world it is in (`playing`: not always the active one — the start
+  world, a world a script went to). A
   tool acts as the user does, through the same functions of the application (`EditorLayer::play`,
   `restartEditor`; `DocumentActions::reloadFromDisk`, `saveAll`), at the start of a frame, before
   the frame is built.
@@ -1820,7 +1883,8 @@ second way to do what a text file already does. The user-facing page is
   (`contentBrowser`, `output`), the parts of a world tab theirs (`worldEditor`, `hierarchy`,
   `viewport`, `game`, `inspector`), its sections the names of their components, a field of a
   script the name of the field in the class, the buttons of the toolbar what they do (`play`,
-  `undo`, the switch `view`), the buttons of the strip `show.<id>`, the two of a world tab
+  `playFrom` — its menu —, `undo`, the switch `view`), the bar of the viewport its tools (`move`,
+  `rotate`, `scale`, `cameraWay`), the buttons of the strip `show.<id>`, the two of a world tab
   `showHierarchy` and `showInspector`.
 - A UI test of the editor is a client of these three tools and nothing more — the editor has no
   test code in it. A test starts the editor on a copy of a project (`--unattended`, `--user-data`

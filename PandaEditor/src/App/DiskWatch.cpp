@@ -100,7 +100,11 @@ void DiskWatch::note(const Fern::FileWatcher::Changes &changes) {
             case AssetHandlerEditor::DiskChange::Content: any = true; break;
             case AssetHandlerEditor::DiskChange::Tree: any = newFiles = true; break;
         }
+        // What a list shows of a world — a world of its own, a part of others — is what its file
+        // says: the lists look again, whether a document takes the change or not.
+        if (assets != nullptr && path.extension() == ".world") { assets->worldFilesChanged(); }
     }
+    if (changes.everything && assets != nullptr) { assets->worldFilesChanged(); }
     if (!any) { return; }
     if (!m_waiting) { m_sinceFirst = 0.0; }
     m_waiting = true;

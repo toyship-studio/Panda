@@ -74,6 +74,9 @@ public:
     void setRootEntity(Panda::UUID entity);
     void setSelectedEntities(const std::vector<Panda::UUID> &entityIds); // programmatic highlight of the selection
     void expandEntity(Panda::UUID entityId, bool expanded);
+    // The entities without a parent open: the tree of a game in a world the tab did not show
+    // starts the way the tab of that world does, with the root of the world open.
+    void openRoots();
     // The entity comes into view: its ancestors are expanded and the tree scrolls to its row when
     // it is outside the window (an entity picked in the viewport is found in the hierarchy).
     void revealEntity(Panda::UUID entityId);

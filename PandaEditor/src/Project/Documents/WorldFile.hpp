@@ -63,6 +63,10 @@ public:
     }
     // How a question names the document of a file: `world "Forest"`.
     static std::string titleOf(const path_t &path);
+    // The world of a file as a document holds it, into a world that is no document's — the copy
+    // the game plays. false — the file is not there or is not a world: the log says so and the
+    // world is untouched.
+    static bool readInto(World &world, const path_t &path);
     // The file was moved or renamed (the Content Browser): the document follows it, unsaved edits
     // and all — it is the same file under another name, so the stamp is of the new path.
     void fileMoved(const path_t &path) {

@@ -10,10 +10,7 @@ YamlEncoder::YamlEncoder(bool encodeOptionalAsNull)
 
 void YamlEncoder::encode(std::ostream &ostream, void *data, TypeInfo info) {
     YAML::Emitter e;
-#pragma clang diagnostic push
-#pragma ide diagnostic ignored "LocalValueEscapesScope"
-    out = &e;
-#pragma clang diagnostic pop
+    out = &e; // for this call alone: taken back below, before the emitter goes
     *out << YAML::BeginDoc;
     info.encoderFunc(nullptr, this, info, data);
     *out << YAML::EndDoc;

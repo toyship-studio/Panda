@@ -2,6 +2,7 @@
 
 #include "App/EditorLayer.hpp"
 #include "Project/Documents/WorldFile.hpp"
+#include "Project/Loader/AssetHandlerEditor.hpp"
 
 #include <PandaEditorKit/EditorHost.hpp>
 #include <PandaEditorKit/Widgets/Icons.hpp>
@@ -62,8 +63,7 @@ public:
         return file ? file->name() : "World";
     }
     std::string icon() override {
-        // The file the tab edits: the icon it has in the Content Browser.
-        return Ic::AssetWorld;
+        return m_tabs.iconOf(m_tabs.worldFile(m_worldId));
     }
     std::shared_ptr<PandaUI::View> view() override {
         return m_host;
@@ -138,6 +138,17 @@ Document *WorldTabs::activeDocument() {
 
 void WorldTabs::showActive() {
     m_docks.showPanel(tabIdOf(activeWorldId()));
+}
+
+void WorldTabs::showIcons() {
+    for (uint32_t worldId : m_worlds) { m_docks.setPanelIcon(tabIdOf(worldId), iconOf(worldFile(worldId))); }
+}
+
+std::string WorldTabs::iconOf(const Panda::WorldFile *world) const {
+    Panda::AssetHandlerEditor *handler = Panda::AssetHandlerEditor::current();
+    const bool hasFile = world != nullptr && handler != nullptr && !world->path().empty();
+    const char *icon = hasFile ? editorHost().assetIcon(Panda::AssetId(handler->getAssetId(world->path()))) : nullptr;
+    return icon != nullptr ? icon : Ic::AssetWorld;
 }
 
 void WorldTabs::keepActiveState(WorldTabState state) {

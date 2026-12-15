@@ -26,6 +26,7 @@ public:
     ) = 0;
     virtual void viewportDidPickGizmo(int mode) = 0;        // 0 — Move, 1 — Rotate, 2 — Scale
     virtual void viewportDidResetCamera() = 0;              // scene camera reset
+    virtual void viewportDidPickCameraWay(bool orbit) = 0;  // the camera: round the selection (true) / flying
     virtual void viewportDidPickSpace(bool worldSpace) = 0; // gizmo: world (true) / local space
     // Assets (models, worlds) dropped into the world from the Content Browser: placed in it.
     virtual void viewportDidDropAssets(const std::vector<std::uint32_t> &assetIds, const std::string &kind) = 0;
@@ -36,7 +37,7 @@ public:
 };
 
 // VIEW: viewport panel — the scene surface (ViewportView) + a floating overlay toolbar (gizmo, camera
-// reset, the display options). It has no header of its own — it is the middle of the world tab.
+// reset and way, the display options). It has no header of its own — it is the middle of the world tab.
 // Implements ViewportViewOutput: bridges the scene input (picking/gizmo keys/focus) to its own
 // ViewportPanelOutput.
 class Commands;
@@ -87,6 +88,9 @@ public:
     void setGizmoMode(int mode) {
         applyGizmoMode(mode);
     }
+    // The way the camera of the world on screen is controlled, as its button shows it: the owner
+    // of the state is the world (the coordinator tells it every frame).
+    void setCameraOrbiting(bool orbiting);
     // Helper lines (collider outlines etc.), recomputed by the engine once per frame; a redraw happens
     // only when the set actually changes (the comparison is inside). The order is the importance:
     // the overlay draws the head of the list that fits into its share of the UI draw list.
@@ -109,6 +113,7 @@ private:
         PandaUI::Point start, PandaUI::Point current, bool additive, RectSelectPhase phase
     ) override;
 
+    void showCameraWay();            // the icon and the tooltip of the camera button
     void selectGizmo(int mode);      // highlight the active tool in the group (radio)
     void applyGizmoMode(int mode);   // highlight + outward intent (the toolbar buttons, the commands)
     void setDropActive(bool active); // canvas highlight on drag-over of a compatible asset
@@ -127,6 +132,9 @@ private:
     std::vector<std::shared_ptr<IconButton>> m_gizmoButtons; // Move/Rotate/Scale — radio group
     std::shared_ptr<IconButton> m_spaceButton;               // Local/World toggle (swaps the icon)
     bool m_worldSpace = true;
+    std::shared_ptr<IconButton> m_cameraButton; // Fly/Orbit toggle (swaps the icon)
+    bool m_orbiting = false;
+    std::string m_flyHint, m_orbitHint; // its tooltips, with the key of the keymap
     bool m_dropActive = false; // the cursor is dragging a compatible asset over the canvas
     bool m_editActive = false; // the edit mode is in progress (border + banner)
 };

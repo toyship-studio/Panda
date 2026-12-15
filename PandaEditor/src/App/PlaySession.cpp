@@ -1,6 +1,5 @@
 #include "App/PlaySession.hpp"
 
-#include "Project/Loader/AssetHandlerEditor.hpp"
 #include "Viewport/EditorViewports.hpp"
 
 #include <Fern/Events/MouseEvents.hpp>
@@ -11,10 +10,8 @@
 #include <Panda/GameLogic/GameContext.hpp>
 #include <Panda/GameLogic/Input.hpp>
 #include <Panda/GameLogic/Systems/ScriptSystem.hpp>
-#include <Panda/Serialization/WorldMapper.hpp>
-#include <Rain/Coders/JsonDecoder.hpp>
 
-#include <fstream>
+#include <utility>
 
 namespace Panda {
 
@@ -23,7 +20,8 @@ PlaySession::PlaySession(Fern::Window *window, EditorViewports &viewports)
     , m_viewports(viewports)
     , m_gameUI(window) {}
 
-void PlaySession::initialize() {
+void PlaySession::initialize(WorldReader reader) {
+    m_readWorld = std::move(reader);
     GameContext::setQuitRequestHandler([this] { m_quitRequested = true; });
 }
 
@@ -34,8 +32,19 @@ void PlaySession::shutdown() {
 }
 
 void PlaySession::begin(World &source) {
-    m_playing = true;
     m_world = source;
+    began(AssetId(0));
+}
+
+bool PlaySession::begin(AssetId world) {
+    if (!m_readWorld || !m_readWorld(world, m_world)) { return false; }
+    began(world);
+    return true;
+}
+
+void PlaySession::began(AssetId world) {
+    m_playing = true;
+    m_worldAsset = world;
     GameContext::setWorldLoadRequestHandler([this](AssetId worldAsset) { m_requestedWorld = worldAsset; });
     m_requestedWorld = AssetId(0);
     m_inputActive = false; // updateInput hands the input to the game when its tab renders and has the focus
@@ -64,6 +73,7 @@ void PlaySession::end() {
     Input::setFocused(false);
     Input::releaseAll(); // what the game still held: its releases go to the editor now
     m_requestedWorld = AssetId(0);
+    m_worldAsset = AssetId(0);
     GameContext::setWorldLoadRequestHandler(nullptr);
 }
 
@@ -193,30 +203,20 @@ void PlaySession::loadRequestedWorld() {
     if (!loadWorld(worldAsset)) { LOG_ERROR_EDITOR("Failed to load requested world %u", (uint32_t)worldAsset); }
 }
 
+// The world a script goes to is read as the editor holds it — its instances as entities, the
+// unsaved edits of its open tab — the way the world the game began in was. A world that cannot be
+// read leaves the game in the world it is in.
 bool PlaySession::loadWorld(AssetId worldAsset) {
-    AssetHandlerEditor *assetHandler = AssetHandlerEditor::current();
-    const path_t worldPath = assetHandler != nullptr ? assetHandler->worldFilePath(worldAsset) : path_t();
-    if (worldPath.empty()) { return false; }
-    std::ifstream file(worldPath);
-    if (!file.is_open()) {
-        LOG_ERROR_EDITOR("World file not found: %s", worldPath.string().c_str());
-        return false;
-    }
-
+    if (!m_readWorld) { return false; }
     const bool wasRunning = m_world.isRunning();
     if (wasRunning) { m_world.finishRunning(); }
-    Rain::JsonDecoder decoder;
-    const bool loaded = WorldMapper::load(m_world, decoder, file);
-    file.close();
-    if (!loaded) {
-        LOG_ERROR_EDITOR("Failed to decode world: %s", worldPath.string().c_str());
-        if (wasRunning) { m_world.startRunning(); }
-        return false;
+    const bool loaded = m_readWorld(worldAsset, m_world);
+    if (loaded) {
+        m_worldAsset = worldAsset;
+        m_viewports.scene().setWorld(&m_world);
     }
-    m_world.updateScriptsAndFields();
-    m_viewports.scene().setWorld(&m_world);
     if (wasRunning) { m_world.startRunning(); }
-    return true;
+    return loaded;
 }
 
 } // namespace Panda

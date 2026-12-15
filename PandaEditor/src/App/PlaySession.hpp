@@ -16,16 +16,31 @@ namespace Panda {
 
 class EditorViewports;
 
-// The game inside the editor (Play). It runs in a copy of the world being edited — its physics,
-// its scripts — draws its UI over the Game surface and owns the input of the window while the
-// Game has it; Stop drops what the copy became. The session is the game alone: what the
-// editor shows of it — the selection, the panels, the tabs — is the application's
-// (EditorLayer::play, stop).
+// Where Play starts the game (the Play menu of the toolbar).
+enum class PlayFrom {
+    World,      // in the world on screen
+    StartWorld, // in the start world of the project, as the game the export builds does
+};
+
+// The game inside the editor (Play). It runs in a copy of a world the editor holds — the world
+// being edited, or a world of the project by its asset: the start world, a world a script goes
+// to — with its physics and its scripts, draws its UI over the Game surface and owns the input
+// of the window while the Game has it; Stop drops what the copy became. The session is the game
+// alone: what the editor shows of it — the selection, the panels, the tabs — is the
+// application's (EditorLayer::play, stop).
 class PlaySession final {
 public:
+    // A world of the project as the editor holds it, by its asset, into `world`: the open document
+    // of its file with the unsaved edits, else the file — read the way a document reads it (the
+    // worlds it places become entities). false — it could not be read: the log says why and
+    // `world` is untouched.
+    using WorldReader = std::function<bool(AssetId asset, World &world)>;
+
     PlaySession(Fern::Window *window, EditorViewports &viewports);
 
-    void initialize(); // a script that quits the application stops the game instead
+    // A script that quits the application stops the game instead; the worlds the game asks for by
+    // their assets come from `reader`.
+    void initialize(WorldReader reader);
     void shutdown();
 
     bool isPlaying() const {
@@ -35,11 +50,20 @@ public:
     World &world() {
         return m_world;
     }
+    // The world of the project the game is in: the one it began in by its asset, or the last one
+    // a script went to. 0 — the copy of the world it began with (begin(World &)).
+    AssetId worldAsset() const {
+        return m_worldAsset;
+    }
 
     // ---- Play in two steps, with the editor's own in between: the world tab shows the Game and
     // ---- the viewports take its size before the game starts — its UI and its scripts read them.
-    void begin(World &source); // the copy is made; nothing runs yet and the game has no input
-    void run();                      // the UI of the game is there, then its scripts start
+    // The copy is made — of the world being edited, or of a world of the project (the start
+    // world); nothing runs yet and the game has no input. false — the world of the asset could not
+    // be read: nothing began.
+    void begin(World &source);
+    bool begin(AssetId world);
+    void run(); // the UI of the game is there, then its scripts start
     // Stop: the copy runs no more, the UI and the input of the game are gone.
     void end();
 
@@ -87,15 +111,17 @@ public:
     bool handleEvent(Fern::Event *event);
 
 private:
-    void syncUiFrame(); // the UI of the game follows the Game surface
-    // The game asked for another world (Bamboo): the file is read into the playing copy between
-    // frames.
+    void began(AssetId world); // the copy is there: the game plays from now on
+    void syncUiFrame();        // the UI of the game follows the Game surface
+    // The game asked for another world (Bamboo): it is read into the playing copy between frames.
     void loadRequestedWorld();
     bool loadWorld(AssetId worldAsset);
 
     Fern::Window *m_window;
     EditorViewports &m_viewports;
-    World m_world;   // Play runs in a copy of the edited world
+    WorldReader m_readWorld;
+    World m_world;                    // Play runs in a copy of a world the editor holds
+    AssetId m_worldAsset = AssetId(0); // worldAsset()
     GameUI m_gameUI; // the UI of the game while it plays: drawn into the Game surface
     bool m_playing = false;
     bool m_quitRequested = false;

@@ -545,6 +545,10 @@ void EditorController::setWorldDisplayName(const std::string &name, Panda::UUID 
     }
 }
 
+void EditorController::openWorldRoots() {
+    if (m_hierarchyView) { m_hierarchyView->openRoots(); }
+}
+
 void EditorController::thumbnailDidBecomeReady(Panda::AssetId assetId) {
     m_contentView->thumbnailDidBecomeReady(assetId);
 }
@@ -700,6 +704,24 @@ void EditorController::updateChromeFromState(bool isEditMode) {
     if (canRedo != m_tbCanRedo) { m_tbCanRedo = canRedo; m_toolbarView->setCanRedo(canRedo); }
     if (canPlay != m_tbCanPlay) { m_tbCanPlay = canPlay; m_toolbarView->setCanPlay(canPlay); }
     if (canStop != m_tbCanStop) { m_tbCanStop = canStop; m_toolbarView->setCanStop(canStop); }
+    // Where Play starts the game: the choice of the Play menu and the start world it names.
+    const bool playsStartWorld = m_app.project().projectSession().playStartWorld;
+    const std::string &startWorld = m_app.documents().projectSettings().startWorld;
+    // What the worlds are in the project — the start world, a world with a camera, a part — is
+    // shown by their icons: the lists look again when the start world or a world file changed.
+    Panda::AssetHandlerEditor *handler = Panda::AssetHandlerEditor::current();
+    const uint64_t worldFiles = handler != nullptr ? handler->worldFilesVersion() : 0;
+    if (startWorld != m_tbStartWorld || worldFiles != m_shownWorldFiles) {
+        m_shownWorldFiles = worldFiles;
+        m_contentView->worldIconsDidChange();
+        m_worldTabs->showIcons();
+    }
+    if (playsStartWorld != m_tbPlaysStartWorld || startWorld != m_tbStartWorld) {
+        m_tbPlaysStartWorld = playsStartWorld;
+        m_tbStartWorld = startWorld;
+        m_toolbarView->setPlayChoice(playsStartWorld, m_app.startWorldName());
+    }
+    m_viewportView->setCameraOrbiting(m_app.isCameraOrbiting()); // the way of the camera of the world on screen
     const bool showsGame = m_worldView->isShowingGame();
     const bool canSwitch = m_panelsWorld != nullptr;
     if (showsGame != m_tbShowsGame || canSwitch != m_tbCanSwitchView) {
@@ -904,6 +926,21 @@ void EditorController::selectEntity(Panda::UUID id) {
     if (id) { selectEntities({id}); } // the Hierarchy reveals a single selection itself
 }
 
+const char *EditorController::assetIcon(Panda::AssetId id) {
+    Panda::AssetHandlerEditor *handler = Panda::AssetHandlerEditor::current();
+    if (handler == nullptr) { return nullptr; }
+    const auto info = handler->getRegistry().find(id);
+    if (info == handler->getRegistry().end()) { return nullptr; }
+    if (info->second.type == Panda::AssetType::WORLD) {
+        // One rule for what a world is in the project, the one the editor follows itself: the
+        // game starts in the start world, a world with a main camera can be one, a world without
+        // it is a part of others (the sign of a placed world).
+        if (handler->assetPath(id).generic_string() == m_app.documents().projectSettings().startWorld) { return Ic::AssetWorldStart; }
+        if (!handler->worldHasMainCamera(id)) { return Ic::Instance; }
+    }
+    return assetIconName(info->second.type);
+}
+
 PandaUI::TextureHandle EditorController::assetThumbnail(Panda::AssetId id) {
     auto *thumbnails = Panda::AssetPreviews::shared();
     return thumbnails ? thumbnails->thumbnailFor(id) : PandaUI::TextureHandle{};
@@ -948,6 +985,10 @@ void EditorController::viewportDidResetCamera() {
     m_app.resetCamera(); // camera → origin (through EditorLayer)
 }
 
+void EditorController::viewportDidPickCameraWay(bool orbit) {
+    m_app.setCameraOrbiting(orbit);
+}
+
 void EditorController::viewportDidPickSpace(bool worldSpace) {
     m_app.setGizmoSpace(worldSpace);
 }
@@ -972,6 +1013,18 @@ void EditorController::viewportDidDropAssets(const std::vector<std::uint32_t> &a
 /* ----------------------------- Toolbar output ---------------------------- */
 
 void EditorController::toolbarDidTapPlay() {
+    play(m_app.project().projectSession().playStartWorld ? Panda::PlayFrom::StartWorld : Panda::PlayFrom::World);
+}
+
+// An item of the Play menu: the game starts there, and Play starts it there from now on.
+void EditorController::toolbarDidPickPlay(bool startWorld) {
+    if (m_app.isPlaying()) { return; }
+    m_app.project().setPlayStartWorld(startWorld);
+    play(startWorld ? Panda::PlayFrom::StartWorld : Panda::PlayFrom::World);
+}
+
+void EditorController::play(Panda::PlayFrom from) {
+    if (m_app.isPlaying() || m_panelsWorld == nullptr) { return; }
     // The game is the world plus the scripts of the project: without their build there is
     // nothing to play. The CMake panel is where they are built.
     Panda::ScriptEngine *engine = Panda::GameContext::getScriptEngine();
@@ -994,8 +1047,22 @@ void EditorController::toolbarDidTapPlay() {
         }
         return;
     }
-    if (m_app.buildBeforePlay(/*ask*/ true)) { return; } // the scripts changed: Play follows their build
-    m_app.play();
+    // The start world is not there to start in: the world on screen is what can be played, and
+    // the answer makes it the choice of the Play menu.
+    if (const std::string problem = from == Panda::PlayFrom::StartWorld ? m_app.startWorldProblem() : std::string();
+        !problem.empty()) {
+        LOG_WARN_EDITOR("%s", problem.c_str());
+        if (Context *context = m_root ? m_root->getContext() : nullptr) {
+            showConfirmDialog(
+                context, "No start world to play",
+                problem + " Choose one in the Content Browser: Set as Start World in the menu of a world.",
+                "Play This World", /*destructive*/ false, [this] { toolbarDidPickPlay(false); }
+            );
+        }
+        return;
+    }
+    if (m_app.buildBeforePlay(/*ask*/ true, from)) { return; } // the scripts changed: Play follows their build
+    m_app.play(from);
 }
 
 void EditorController::toolbarDidTapStop() {
@@ -1325,6 +1392,9 @@ void EditorController::registerCommands() {
     action("help.uiGallery", "Help", "UI Gallery", [this] { openUiGallery(); });
     action("camera.focusSelection", "View", "Focus Selection", [this] { m_app.focusSelection(); });
     action("camera.reset", "View", "Reset Camera", [this] { m_app.resetCamera(); });
+    action("camera.toggleOrbit", "View", "Toggle Orbit Camera", [this] {
+        m_app.setCameraOrbiting(!m_app.isCameraOrbiting());
+    });
 
     entityCommand("entity.delete", "Delete", [this] {
         const std::vector<Panda::UUID> ids = m_entityActions->targetIds();
@@ -1452,6 +1522,8 @@ void EditorController::registerCommands() {
     }
 
     action("world.play", "World", "Play", [this] { toolbarDidTapPlay(); });
+    action("world.playWorld", "World", "Play This World", [this] { toolbarDidPickPlay(false); });
+    action("world.playStartWorld", "World", "Play from Start World", [this] { toolbarDidPickPlay(true); });
     action("world.stop", "World", "Stop", [this] { toolbarDidTapStop(); });
 
     static const std::pair<const char *, const char *> PANELS[] = {

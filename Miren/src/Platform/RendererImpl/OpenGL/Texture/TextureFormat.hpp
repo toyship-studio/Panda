@@ -53,6 +53,7 @@ static GLint openGLFiltering(TextureFiltering filtering) {
         case LINEAR_MIPMAP_LINEAR:
             return GL_LINEAR_MIPMAP_LINEAR;
     }
+    return GL_LINEAR; // a value outside the enum
 }
 
 } // namespace Miren

@@ -118,6 +118,7 @@ namespace PandaUIFern {
                 out.scroll.isMomentum = scroll->isMomentum;
                 out.scroll.isGestureEnded = scroll->isGestureEnded;
                 out.scroll.magnification = static_cast<float>(scroll->magnification);
+                applyModifiers(out.scroll, scroll->modifiers);
                 return true;
             }
             case Fern::EventType::TouchBegan: {

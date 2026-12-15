@@ -281,7 +281,8 @@ Rain::Value EditorMcp::cameraValue() const {
 void EditorMcp::registerTools() {
     m_server.addTool({
         "status",
-        "The state of the editor: the project, Edit or Play, the open worlds, the unsaved documents, the viewports, "
+        "The state of the editor: the project, Edit or Play (`playing` — the world the game is in), the open worlds, "
+        "the unsaved documents, the viewports, "
         "the editor camera, the frame statistics, the disk (whether the editor is in front and takes what changes "
         "on disk by itself, whether a change waits to be taken), the shader features of the project, the number of "
         "errors in the log. Call it first.",
@@ -350,11 +351,15 @@ void EditorMcp::registerTools() {
     });
     m_server.addTool({
         "play",
-        "Starts the game inside the editor (Play): the scripts and the physics run in a copy of the active world, "
-        "the world tab shows the frame of the Game. When the sources of the scripts changed since their build, they are built "
-        "first and the answer waits for it. Answers with what the start logged.",
-        {},
-        [this](const Rain::Value &) { return play(); },
+        "Starts the game inside the editor (Play): the scripts and the physics run in a copy of a world, the world "
+        "tab shows the frame of the Game. The world is the active one, or with `from` the start world of the project "
+        "(startWorld of project.json) as the editor holds it — its open tab with the unsaved edits, else its file; "
+        "the tab stays the one of the active world and shows that world again after `stop`. When the sources of the "
+        "scripts changed since their build, they are built first and the answer waits for it. Answers with what the "
+        "start logged.",
+        R"({"type":"object","properties":{)"
+        R"("from":{"type":"string","enum":["world","startWorld"],"description":"Where the game starts: the active world (the default) or the start world of the project."}}})",
+        [this](const Rain::Value &arguments) { return play(arguments); },
     });
     m_server.addTool({
         "stop",
@@ -463,7 +468,7 @@ void EditorMcp::registerTools() {
         R"("toX":{"type":"number","description":"drag: where it ends."},"toY":{"type":"number"},)"
         R"("button":{"type":"string","enum":["left","right","middle"],"description":"drag, down, up: the button. Default left."},)"
         R"("dx":{"type":"number","description":"scroll: the wheel, in lines; dy > 0 goes towards the end of the content (what is below comes into view)."},"dy":{"type":"number"},)"
-        R"("trackpad":{"type":"boolean","description":"scroll: a two-finger swipe of the trackpad instead of a wheel (a viewport and a preview orbit by it)."},)"
+        R"("trackpad":{"type":"boolean","description":"scroll: a two-finger swipe of the trackpad instead of a wheel (the camera of a viewport turns by it, a preview orbits)."},)"
         R"("scale":{"type":"number","description":"pinch: the share the fingers move apart by, 0.2 — 20% larger, negative — smaller."},)"
         R"("steps":{"type":"integer","description":"drag: the frames of the movement, default 8. scroll: the events of the swipe, each by dx, dy; default 1."},)"
         R"("of":{"type":"number","description":"The width of the screenshot the coordinates were read from. Default 1280."},)"
@@ -598,6 +603,14 @@ Mcp::PendingResult EditorMcp::status() {
     project.add("path", projectPath.string());
     answer.add("project", std::move(project));
     answer.add("state", m_editor.isPlaying() ? "play" : "edit");
+    // The world the game is in: not always the active one (Play from the start world, a world
+    // a script went to).
+    if (m_editor.isPlaying()) {
+        const path_t playing = m_editor.playingWorldFile();
+        std::error_code error;
+        const path_t relative = playing.empty() ? path_t() : std::filesystem::relative(playing, projectPath, error);
+        answer.add("playing", error ? playing.string() : relative.generic_string());
+    }
 
     Rain::Value worlds = Rain::Value::array();
     for (const std::unique_ptr<WorldFile> &world : m_editor.documents().worlds()) {
@@ -981,20 +994,30 @@ Mcp::PendingResult EditorMcp::focus(const Rain::Value &arguments) {
     };
 }
 
-Mcp::PendingResult EditorMcp::play() {
+Mcp::PendingResult EditorMcp::play(const Rain::Value &arguments) {
     if (!hasProject()) { return Mcp::ready(Mcp::ToolResult::error("No project is open in the editor")); }
     if (m_editor.isPlaying()) { return Mcp::ready(textResult("The game is playing already.")); }
+    const std::string where = Mcp::stringArgument(arguments, "from", "world");
+    if (where != "world" && where != "startWorld") {
+        return Mcp::ready(Mcp::ToolResult::error("Unknown from: " + where + " (world, startWorld)"));
+    }
+    const PlayFrom playFrom = where == "startWorld" ? PlayFrom::StartWorld : PlayFrom::World;
+    if (!m_editor.hasWorld()) { return Mcp::ready(Mcp::ToolResult::error("No world is open: the game is shown in a world tab (open_world).")); }
+    if (playFrom == PlayFrom::StartWorld) {
+        if (const std::string problem = m_editor.startWorldProblem(); !problem.empty()) { return Mcp::ready(Mcp::ToolResult::error(problem)); }
+    }
     const uint64_t from = LogHistory::nextSequence();
     SystemTools::Unattended unattended;
     // The scripts changed since their build: the answer waits for the build and the start.
-    if (m_editor.buildBeforePlay(/*ask*/ false)) {
+    if (m_editor.buildBeforePlay(/*ask*/ false, playFrom)) {
         return [this, from]() -> std::optional<Mcp::ToolResult> {
             if (m_editor.isPlaying()) { return textResult("Built the scripts, playing.\n" + logSince(from)); }
             if (m_editor.isWaitingToPlay()) { return std::nullopt; }
             return Mcp::ToolResult::error("The scripts did not build, so the game did not start.\n" + logSince(from));
         };
     }
-    m_editor.play();
+    m_editor.play(playFrom);
+    if (!m_editor.isPlaying()) { return Mcp::ready(Mcp::ToolResult::error("The game did not start.\n" + logSince(from))); }
     return Mcp::ready(textResult("Playing.\n" + logSince(from)));
 }
 
@@ -1337,6 +1360,10 @@ Mcp::PendingResult EditorMcp::playInput(std::vector<InputStep> steps) {
                 event.delta = step.delta;
                 event.isTrackpad = step.trackpad;
                 event.magnification = step.magnification;
+                event.isShiftDown = step.shift;
+                event.isControlDown = step.control;
+                event.isAltDown = step.alt;
+                event.isSuperDown = step.super;
                 context.handleScroll(event);
                 break;
             }

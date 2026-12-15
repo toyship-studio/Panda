@@ -43,6 +43,11 @@ struct ScrollEvent {
     // 5% larger, negative — smaller); the delta is zero then. What shows something that can be
     // looked at closer (a viewport, a preview) zooms by it; a scroll view has nothing to do with it.
     float magnification = 0.f;
+    // Keyboard modifiers at the moment of the event, as in PointerEvent.
+    bool isShiftDown = false;
+    bool isControlDown = false;
+    bool isAltDown = false;
+    bool isSuperDown = false;
     bool isHandled = false;
 };
 

@@ -843,7 +843,12 @@ void Win32_Window::updateDirectManipulation() {
     if (m_directManipulation) { m_directManipulation->update(); }
 }
 
+void Win32_Window::notePointerGesture() {
+    if (GetKeyState(VK_MENU) & 0x8000) { m_altWithPointer = true; }
+}
+
 void Win32_Window::postDirectManipulationScroll(float dxPixels, float dyPixels, bool isMomentum) {
+    notePointerGesture();
     const float scale = getContentScale();
     // Match the Cocoa backend: precise trackpad deltas are logical points * 0.025.
     const double deltaX = static_cast<double>(dxPixels) / scale * 0.025;
@@ -984,6 +989,7 @@ LRESULT Win32_Window::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) 
         case WM_LBUTTONDOWN:
         case WM_RBUTTONDOWN:
         case WM_MBUTTONDOWN: {
+            notePointerGesture();
             SetCapture(m_windowHandle);
             const MouseButton button = message == WM_LBUTTONDOWN ? MouseButton::LEFT
                                        : message == WM_RBUTTONDOWN ? MouseButton::RIGHT
@@ -1002,6 +1008,7 @@ LRESULT Win32_Window::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) 
             return 0;
         }
         case WM_MOUSEWHEEL: {
+            notePointerGesture();
             const short rawDelta = GET_WHEEL_DELTA_WPARAM(wParam);
             const double delta = static_cast<double>(rawDelta) / WHEEL_DELTA;
             // Precision touchpads report sub-notch deltas; a physical wheel sends
@@ -1011,6 +1018,7 @@ LRESULT Win32_Window::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) 
             return 0;
         }
         case WM_MOUSEHWHEEL: {
+            notePointerGesture();
             const short rawDelta = GET_WHEEL_DELTA_WPARAM(wParam);
             const double delta = static_cast<double>(rawDelta) / WHEEL_DELTA;
             const bool isTrackpad = (rawDelta % WHEEL_DELTA) != 0;
@@ -1023,8 +1031,9 @@ LRESULT Win32_Window::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) 
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN: {
             const Key key = keyFromVirtualKey(wParam, lParam);
+            const bool isRepeat = (lParam & (1ll << 30)) != 0;
+            if (wParam == VK_MENU && !isRepeat) { m_altWithPointer = false; } // a new press of Alt
             if (key != Key::KEY_UNKNOWN) {
-                const bool isRepeat = (lParam & (1ll << 30)) != 0;
                 if (!isRepeat && dispatchMenuShortcut(key)) { return 0; }
                 m_keyDown[static_cast<int>(key)] = true;
                 getEventQueue()->postKeyEvent(key, true, this, isRepeat, inputModifiers());
@@ -1039,9 +1048,22 @@ LRESULT Win32_Window::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) 
                 m_keyDown[static_cast<int>(key)] = false;
                 getEventQueue()->postKeyEvent(key, false, this, false, inputModifiers());
             }
+            if (wParam == VK_MENU) {
+                // The default handling sends the menu its key while it is in here (WM_SYSCOMMAND
+                // below); after it the press of Alt is over, whatever it was used for.
+                const LRESULT result = message == WM_SYSKEYUP ? DefWindowProcW(m_windowHandle, message, wParam, lParam) : 0;
+                m_altWithPointer = false;
+                return result;
+            }
             if (message == WM_SYSKEYUP) { break; }
             return 0;
         }
+        case WM_SYSCOMMAND:
+            // Alt pressed and released alone goes to the menu of the window, which then has the
+            // keyboard. An Alt that was held for a gesture of the mouse — a drag or a turn of the
+            // wheel a view reads with it — was not pressed for the menu: the keyboard stays.
+            if ((wParam & 0xFFF0) == SC_KEYMENU && lParam == 0 && m_altWithPointer) { return 0; }
+            break;
         case WM_CHAR:
         case WM_SYSCHAR: {
             const wchar_t unit = static_cast<wchar_t>(wParam);

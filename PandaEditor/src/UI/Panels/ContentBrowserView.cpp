@@ -1,6 +1,7 @@
 #include "UI/Panels/ContentBrowserView.hpp"
 
 #include <PandaEditorKit/EditorExtensions.hpp>
+#include <PandaEditorKit/EditorHost.hpp>
 
 #include <Foundation/GraphicsAPI.hpp>
 
@@ -87,6 +88,13 @@ namespace {
         return Ic::FileGeneric;
     }
 
+    // The icon of a file: of its asset as the editor shows it everywhere (EditorHost::assetIcon:
+    // a world says what it is in the project), else of its kind.
+    const char *iconForFile(Panda::AssetId asset, const std::string &type) {
+        const char *icon = asset != Panda::AssetId(0) ? editorHost().assetIcon(asset) : nullptr;
+        return icon != nullptr ? icon : iconForType(type, false);
+    }
+
     bool isInside(const Panda::path_t &path, const Panda::path_t &folder) {
         const auto mismatch = std::mismatch(folder.begin(), folder.end(), path.begin(), path.end());
         return mismatch.first == folder.end();
@@ -158,7 +166,7 @@ namespace {
         // an unregistered file gets a gray generic icon and a muted caption.
         // broken — the asset's files are incomplete or unreadable (the Output panel says what is
         // wrong): the frame of the preview turns red.
-        void bind(const std::string &name, const std::string &type, bool folder, bool registered,
+        void bind(const std::string &name, const std::string &type, const char *icon, bool folder, bool registered,
                   TextureHandle thumbnail, bool broken = false) {
             const bool typed = folder || registered;
             if (thumbnail.isValid()) {
@@ -168,7 +176,7 @@ namespace {
                 // The thumbnail is already square (fitted with margins) — it takes the whole slot.
                 m_icon->layout().setSize({PREVIEW_SIDE, PREVIEW_SIDE});
             } else {
-                m_icon->setTexture(icons().get(typed ? iconForType(type, folder) : Ic::FileGeneric));
+                m_icon->setTexture(icons().get(typed ? icon : Ic::FileGeneric));
                 m_icon->setFlipVertical(false);
                 m_icon->setTintColor(typed ? ThemeColor(colorForType(type, folder)) : ThemeColor::textDim);
                 m_icon->layout().setSize(folder ? Size(52.f, 52.f) : Size(46.f, 46.f));
@@ -506,14 +514,16 @@ void ContentBrowserView::configureGrid() {
         // A found entry says where it is: the names alone may repeat across the folders.
         assetCell.setTooltip(m_dataSource.isSearching() ? folderOf(*entry) : std::string());
         if (entry->isFolder) {
-            assetCell.bind(entry->name, "folder", true, true, TextureHandle());
+            assetCell.bind(entry->name, "folder", Ic::Folder, true, true, TextureHandle());
             return;
         }
         const FileEntry &file = static_cast<const FileEntry &>(*entry);
         Panda::AssetHandlerEditor *handler = Panda::AssetHandlerEditor::current();
         const bool broken = file.assetId != 0 && handler && !handler->assetFilesExist(file.assetId);
+        const std::string type = assetTypeOf(file.assetId);
         assetCell.bind(
-            file.name, assetTypeOf(file.assetId), false, file.assetId != 0, m_dataSource.thumbnailFor(index), broken
+            file.name, type, iconForFile(file.assetId, type), false, file.assetId != 0, m_dataSource.thumbnailFor(index),
+            broken
         );
     };
     source.titleForItem = [this](int index) -> std::string {
@@ -591,7 +601,7 @@ void ContentBrowserView::configureList() {
         // tree binds no others).
         const TextureHandle thumbnail =
             m_listRowHeight >= LIST_PICTURES_FROM ? m_dataSource.thumbnailOf(file) : TextureHandle();
-        row.bind(file.name, registered ? iconForType(type, false) : Ic::FileGeneric,
+        row.bind(file.name, registered ? iconForFile(file.assetId, type) : Ic::FileGeneric,
                  registered ? ThemeColor(colorForType(type, false)) : ThemeColor::textDim, registered, broken, detail,
                  m_listRowHeight, thumbnail);
     };
@@ -947,6 +957,23 @@ std::vector<Panda::AssetId> ContentBrowserView::selectedAssets() const {
         for (int index : m_grid->selectedIndices()) { add(m_dataSource.entryAt(index)); }
     }
     return ids;
+}
+
+void ContentBrowserView::worldIconsDidChange() {
+    for (int index = 0; index < m_dataSource.itemCount(); ++index) {
+        const FileEntry *file = m_dataSource.fileAt(index);
+        if (file != nullptr && file->path.extension() == ".world") { m_grid->reconfigureItem(index); }
+    }
+    std::vector<Folder *> pending = {m_dataSource.root()};
+    while (!pending.empty()) {
+        Folder *folder = pending.back();
+        pending.pop_back();
+        if (folder == nullptr) { continue; }
+        for (FileEntry &file : folder->files) {
+            if (file.path.extension() == ".world") { m_list->reconfigureItem(toItem(&file)); }
+        }
+        for (const auto &child : folder->children) { pending.push_back(child.get()); }
+    }
 }
 
 void ContentBrowserView::thumbnailDidBecomeReady(Panda::AssetId assetId) {

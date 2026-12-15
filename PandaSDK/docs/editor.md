@@ -72,7 +72,16 @@ with children first, then by name: there is no order to arrange by hand, and the
 written in the same order.
 
 With the keyboard in the viewport W A S D fly the camera; a drag with the right button (two
-fingers on a trackpad) looks around, the wheel moves forward and back. A click selects the
+fingers on a trackpad) looks around, the wheel moves forward and back. **To look at a thing
+from every side, hold ⌥ (Alt)**: the same drag takes the camera round what is selected — round
+the point it looks at when nothing is, or when the selection is out of the frame — and ⌥ with
+the left button does it too, as in other editors. The button next to Home in the bar of the
+viewport makes that the way of the camera in this world (**Camera: Orbit**; Toggle Orbit Camera
+in the command palette): a drag then goes round the selection, the wheel comes up to it by a
+part of the way, and ⌥ looks around instead. The editor remembers the way with the world — a
+level is flown through, a chair is turned in the hand.
+
+A click selects the
 entity under the pointer; a drag with the left button selects by a rectangle. The inspector of
 the world tab shows what is selected. A file clicked in the Content Browser is selected there
 and leaves the inspector as it is, so a file — or several of them — is dragged from there into
@@ -128,6 +137,12 @@ Play needs the scripts of the project. In a project where they were never built,
 build them; the CMake panel shows the build and the editor loads the result. Build Scripts
 (Cmd/Ctrl+B) builds them at any time; a build that ends while the game plays is loaded when the
 game stops.
+
+**Play starts in the world on screen — or in the start world of the project.** The small arrow
+next to Play opens its menu: **Play This World** and **Play from Start World**. Picking one
+starts the game there, and Play (the button, F5) repeats the pick until you pick the other; the
+tick in the menu says which. The game from the start world plays in the tab you are in — no tab
+opens —, and Stop brings back the world of the tab as you left it: its selection, its camera.
 
 The middle of a world tab is the World view (the editor camera, the selection, the gizmo) or
 the Game (the main camera of the world, the game UI and the game input); the switch **World |

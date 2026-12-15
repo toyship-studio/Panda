@@ -77,7 +77,7 @@ private:
     Mcp::PendingResult reload(const Rain::Value &arguments);
     Mcp::PendingResult focus(const Rain::Value &arguments);
     Mcp::PendingResult save(const Rain::Value &arguments);
-    Mcp::PendingResult play();
+    Mcp::PendingResult play(const Rain::Value &arguments);
     Mcp::PendingResult stop();
     Mcp::PendingResult camera(const Rain::Value &arguments);
     Mcp::PendingResult openWorld(const Rain::Value &arguments);

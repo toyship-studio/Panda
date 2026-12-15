@@ -237,6 +237,15 @@ void DockManager::setPanelTitle(const std::string &id, std::string title) {
     if (tabs && index >= 0) { tabs->setTabTitle(index, std::move(title)); }
 }
 
+void DockManager::setPanelIcon(const std::string &id, const std::string &icon) {
+    DockPanel *panel = findPanel(id);
+    if (!panel || panel->icon == icon) { return; }
+    panel->icon = icon; // a rebuild of the docks keeps it
+    std::shared_ptr<TabView> tabs = dockTabView(panel->dock);
+    const int index = tabIndexOf(id);
+    if (tabs && index >= 0) { tabs->setTabIcon(index, icons().get(icon)); }
+}
+
 /* ------------------------------ transient panels (the tabs of documents) ------------------------------ */
 
 bool DockManager::activateTransientPanel(const std::string &id) {

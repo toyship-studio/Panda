@@ -226,11 +226,11 @@ void MeshList::collect(World &world) {
     std::sort(m_alone.begin(), m_alone.end());
 }
 
-bool MeshList::bounds(glm::vec3 &outMin, glm::vec3 &outMax, const std::vector<UUID> *entities) const {
+bool MeshList::bounds(glm::vec3 &outMin, glm::vec3 &outMax, const std::unordered_set<UUID> *entities) const {
     bool found = false;
     for (const Item &item : m_items) {
         if (!item.bounded) { continue; }
-        if (entities != nullptr && std::find(entities->begin(), entities->end(), item.id) == entities->end()) { continue; }
+        if (entities != nullptr && !entities->contains(item.id)) { continue; }
         glm::vec3 center, extents;
         Math::transformedBox(item.transform, item.boundsMin, item.boundsMax, center, extents);
         if (!found) {

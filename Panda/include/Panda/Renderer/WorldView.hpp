@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <unordered_set>
 #include <vector>
 
 namespace Panda {
@@ -131,7 +132,7 @@ public:
     }
     // The box around the meshes of the last frame — all of them, or those of the given entities:
     // what a camera frames. false — nothing with bounds.
-    bool meshBounds(glm::vec3 &outMin, glm::vec3 &outMax, const std::vector<UUID> *entities = nullptr) const {
+    bool meshBounds(glm::vec3 &outMin, glm::vec3 &outMax, const std::unordered_set<UUID> *entities = nullptr) const {
         return m_meshes.bounds(outMin, outMax, entities);
     }
     // The renderers of the passes: who adds draws of its own to a pass of the frame (the editor:

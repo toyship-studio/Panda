@@ -190,7 +190,10 @@ void AssetWell::refresh() {
         m_preview->setFlipVertical(Foundation::ACTIVE_GRAPHICS_TRAITS.originBottomLeft);
         m_preview->setTintColor(Color(0xFFFFFFFF));
     } else {
-        m_preview->setTexture(icons().get(iconForKind(m_kind)));
+        // The icon the asset has in the Content Browser; of the kind for an empty field and for an
+        // asset the project does not have.
+        const char *icon = m_assetId ? editorHost().assetIcon(Panda::AssetId(m_assetId)) : nullptr;
+        m_preview->setTexture(icons().get(icon != nullptr ? icon : iconForKind(m_kind)));
         m_preview->setFlipVertical(false);
         m_preview->setTintColor(m_assetId ? Theme::current().textPrimary : Theme::current().textMuted);
     }

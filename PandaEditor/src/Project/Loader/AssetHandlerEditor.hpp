@@ -54,6 +54,20 @@ public:
     void setInstanceWorlds(std::function<std::vector<World *>()> worlds) {
         m_instanceWorlds = std::move(worlds);
     }
+    // Whether the game would look through a camera in the world of the asset: its file holds a
+    // main camera, or a world it places has one (a placed world gives its camera to a world
+    // that has none). What tells a world of its own from a part of other worlds in the lists of
+    // the editor. It is what the files say (Instances::summarize), not what a loaded world has:
+    // the text of a file is read once and kept until the file gets another time.
+    bool worldHasMainCamera(AssetId id);
+    // A world file may say something new — the editor wrote it, it changed on disk: a list that
+    // shows worlds looks at them again when the number has grown.
+    void worldFilesChanged() {
+        ++m_worldFilesVersion;
+    }
+    uint64_t worldFilesVersion() const {
+        return m_worldFilesVersion;
+    }
     // The project shaders compile for the shader features of the project: a changed set recompiles
     // the loaded ones in place (the same reload as after an edit of the source).
     void reloadLoadedShaders();
@@ -204,6 +218,15 @@ private:
     // The file of a model as it was when its content was last compared with the mark of the
     // import (followModelFile).
     std::unordered_map<AssetId, DiskStamp> m_modelFiles;
+    // What the file of a world said when it was last read (worldHasMainCamera).
+    struct WorldSummary final {
+        DiskStamp stamp;
+        Instances::FileSummary summary;
+    };
+    const Instances::FileSummary &worldSummary(AssetId id);
+    bool worldHasMainCamera(AssetId id, std::vector<AssetId> &seen);
+    std::unordered_map<AssetId, WorldSummary> m_worldSummaries;
+    uint64_t m_worldFilesVersion = 0;
     // The assets open in tabs, held: see setAssetOpenedInTab.
     std::unordered_map<AssetId, AssetRef<Asset>> m_tabReferences;
     std::unordered_map<AssetId, AssetFileReference> m_assetSources; // id → source (the path is relative)

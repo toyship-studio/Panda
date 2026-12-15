@@ -74,6 +74,9 @@ private:
     void enterFullScreen();
     void exitFullScreen();
     bool dispatchMenuShortcut(Key key);
+    // A button went down or the wheel turned: with Alt held, Alt is the modifier of that gesture
+    // (see WM_SYSCOMMAND in the window procedure).
+    void notePointerGesture();
     void releaseHeldKeys(); // posts the releases of the keys still down (a focus loss swallows them)
     void postMouseMove(double x, double y);
     void postSizeEventFromClient();
@@ -97,6 +100,7 @@ private:
     double m_prevMouseY;
     int m_ignoreMouseEvents;
     wchar_t m_highSurrogate;
+    bool m_altWithPointer = false; // the Alt that is held was used with the mouse: its release opens no menu
     std::string m_title;
     MenuBar m_menuBar;
     HMENU m_nativeMenu;

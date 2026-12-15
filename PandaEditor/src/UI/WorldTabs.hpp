@@ -43,6 +43,9 @@ public:
     // The tab of the dock is the tab of a world (not of a material or of a panel).
     static bool isWorldTab(const std::string &tabId);
     void showActive(); // the tab of the active world comes forward
+    // The tabs show the icons their files have now (EditorHost::assetIcon): what a world is in
+    // the project may have changed.
+    void showIcons();
     // The tab of the active world keeps what it shows of the world while another world is in
     // front, and gives it back when its world is active again (an empty state: a tab shown for
     // the first time).
@@ -63,6 +66,9 @@ private:
     friend class WorldDocument;
     Panda::WorldFile *worldFile(uint32_t worldId) const; // the open world of a tab; nullptr — it is closed
     uint32_t activeWorldId() const;                      // 0 — no world is open
+    // The icon of the tab of a world: the one its file has in the Content Browser; a world
+    // without a file yet is a world.
+    std::string iconOf(const Panda::WorldFile *world) const;
     WorldDocument *document(uint32_t worldId);
 
     Panda::EditorLayer &m_app;

@@ -2,6 +2,10 @@
 
 #include "UI/Commands.hpp"
 
+#include "PandaUI/Elements/Menu.hpp"
+#include "PandaUI/Elements/Popup.hpp"
+#include "PandaUI/Runtime/Context.hpp"
+
 #include <optional>
 
 #include <memory>
@@ -15,6 +19,9 @@ namespace {
     constexpr float ACTION_SIZE = 28.f;    // toolbar icon buttons
     constexpr float TRANSPORT_W = 30.f;
     constexpr float TRANSPORT_H = 28.f;
+    constexpr float PLAY_MENU_W = 14.f; // the arrow of the Play menu: a narrow part of the same capsule
+    constexpr float PLAY_MENU_ICON = 10.f;
+    constexpr float PLAY_MENU_WIDTH = 270.f; // "Play from Start World (name)" in a line
 
     // Vertical 1×20 divider between icon groups.
     std::shared_ptr<Panel> makeDivider() {
@@ -128,6 +135,14 @@ void ToolbarPanelView::addSubviews() {
     m_play->setOnClick([this] { m_output->toolbarDidTapPlay(); });
     capsule->addSubview(m_play);
 
+    // Where the game starts, as the drop-down of a Start button: Play itself stays one icon.
+    m_playMenu = std::make_shared<IconButton>(Ic::ChevronDown, PLAY_MENU_ICON, PLAY_MENU_W);
+    m_playMenu->setButtonSize(PLAY_MENU_W, TRANSPORT_H);
+    m_playMenu->setAccessibilityId("playFrom");
+    m_playMenu->setTooltip("Where Play Starts");
+    m_playMenu->setOnClick([this] { showPlayMenu(); });
+    capsule->addSubview(m_playMenu);
+
     m_stop = makeTransport(Ic::Stop, ThemeColor::danger);
     m_stop->setAccessibilityId("stop");
     m_stop->setOnClick([this] { m_output->toolbarDidTapStop(); });
@@ -158,8 +173,39 @@ void ToolbarPanelView::setKeyHints(const Commands &commands) {
     m_undo->setTooltip(commands.hint("Undo", "edit.undo"));
     m_redo->setTooltip(commands.hint("Redo", "edit.redo"));
     m_save->setTooltip(commands.hint("Save All", "file.saveAll"));
-    m_play->setTooltip(commands.hint("Play", "world.play"));
+    m_playHint = commands.hint("Play", "world.play");
+    m_playStartHint = commands.hint("Play from Start World", "world.play");
+    showPlayTooltip();
     m_stop->setTooltip(commands.hint("Stop", "world.stop"));
+}
+
+void ToolbarPanelView::showPlayTooltip() {
+    m_play->setTooltip(m_playsStartWorld ? m_playStartHint : m_playHint);
+}
+
+void ToolbarPanelView::setPlayChoice(bool startWorld, const std::string &startWorldName) {
+    m_playsStartWorld = startWorld;
+    m_startWorldName = startWorldName;
+    showPlayTooltip();
+}
+
+// The two places a game starts in. Picking one starts the game there, and Play — the button, its
+// key — repeats the pick: the tick says which.
+void ToolbarPanelView::showPlayMenu() {
+    Context *context = getContext();
+    if (context == nullptr) { return; }
+    auto menu = std::make_shared<Menu>();
+    MenuAppearance appearance = menu->appearance();
+    appearance.width = PLAY_MENU_WIDTH;
+    menu->setAppearance(appearance);
+    menu->addItem("Play This World", !m_playsStartWorld, [this] { m_output->toolbarDidPickPlay(false); });
+    menu->addItem(
+        m_startWorldName.empty() ? "Play from Start World" : "Play from Start World (" + m_startWorldName + ")",
+        m_playsStartWorld, [this] { m_output->toolbarDidPickPlay(true); }
+    );
+    auto popup = std::make_shared<Popup>(menu, m_playMenu->getWorldFrame());
+    menu->setOnItemSelected([overlay = popup.get()] { overlay->dismiss(); });
+    context->addOverlay(popup);
 }
 
 void ToolbarPanelView::setUpdateStatus(const UpdateIndicatorModel &model) {
@@ -189,6 +235,7 @@ void ToolbarPanelView::setCanRedo(bool canRedo) {
 
 void ToolbarPanelView::setCanPlay(bool canPlay) {
     if (m_play) { m_play->setEnabled(canPlay); }
+    if (m_playMenu) { m_playMenu->setEnabled(canPlay); }
 }
 
 void ToolbarPanelView::setCanStop(bool canStop) {

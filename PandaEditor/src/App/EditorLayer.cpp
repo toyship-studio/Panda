@@ -17,6 +17,7 @@
 #include <Panda/Renderer/ShaderInterface/ShaderInterface.hpp>
 #include <Panda/GameLogic/GameContext.hpp>
 #include <Panda/GameLogic/Input.hpp>
+#include <Panda/Instances/InstanceComponent.hpp>
 #include <Panda/Serialization/SettingsMapper.hpp>
 #include <Foundation/GraphicsAPI.hpp>
 #include <Panda/Base/Version.hpp>
@@ -36,7 +37,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
+#include <unordered_set>
 #include <utility>
 
 namespace Panda {
@@ -46,6 +49,10 @@ namespace {
     // The window of an unattended editor (--unattended), in points: it fits the screen of a laptop.
     constexpr float UNATTENDED_WINDOW_WIDTH = 1280.f;
     constexpr float UNATTENDED_WINDOW_HEIGHT = 800.f;
+
+    // A gesture that takes the camera round its pivot is one gesture while its turns come closer
+    // to each other than this, in seconds (a swipe of a trackpad does not turn on every frame).
+    constexpr float PIVOT_HOLD = 0.25f;
 
     // The input of the window: EditorLayer::onEvent gives every such event either to the game or
     // to the editor chrome, and nothing else of it reaches Panda::Input.
@@ -122,7 +129,13 @@ void EditorLayer::onAttach() {
     const std::string shiftedFields = StaticResources::checkTemplateFields(AssetImporterBase::getShaderIncludeRoot());
     if (!shiftedFields.empty()) { LOG_ERROR_EDITOR("%s", shiftedFields.c_str()); }
     Editor::selection().setWorld(shownWorld()); // the selection is of the world the editor shows
-    m_play.initialize();
+    // A world the game asks for by its asset — the start world, a world a script goes to — is the
+    // world as the editor holds it: its open tab with the unsaved edits, else its file.
+    m_play.initialize([this](AssetId asset, World &world) {
+        AssetHandlerEditor *assets = AssetHandlerEditor::current();
+        const path_t path = assets != nullptr ? assets->worldFilePath(asset) : path_t();
+        return !path.empty() && m_documents.copyWorld(path, world);
+    });
     m_viewports.init();
     m_viewports.scene().setWorld(shownWorld());
     m_viewports.cameraController().setPosition({0.f, 0.f, 4.f});
@@ -238,6 +251,7 @@ void EditorLayer::onUpdate(double deltaTime) {
     m_updater.tick(deltaTime);
     pushUpdateStatus();
     if (m_play.takeQuitRequest()) { stop(); } // a script quit in the last frame: Stop before the worlds update
+    if (isPlaying() && m_play.worldAsset() != m_namedPlayWorld) { showDocumentName(); } // a script went to another world
     if (m_scriptsBuiltWhilePlaying && !isPlaying()) {
         m_scriptsBuiltWhilePlaying = false;
         if (m_loader.hasOpenedProject()) { m_loader.reloadScriptsDll(); }
@@ -276,6 +290,7 @@ void EditorLayer::onUpdate(double deltaTime) {
         const Editor::SceneNavigation sceneNavigation = m_editorController->takeSceneNavigation();
         m_scenePointer = m_editorController->takeScenePointer();
         CameraController::Navigation navigation;
+        m_pivotHold = std::max(m_pivotHold - static_cast<float>(deltaTime), 0.f);
         if (m_viewports.isSceneLive()) {
             navigation.forward = sceneNavigation.forward;
             navigation.backward = sceneNavigation.backward;
@@ -283,7 +298,11 @@ void EditorLayer::onUpdate(double deltaTime) {
             navigation.right = sceneNavigation.right;
             navigation.blocked = sceneNavigation.blocked;
             navigation.rotate = glm::vec2(sceneNavigation.rotate.x, sceneNavigation.rotate.y);
+            navigation.otherWay = sceneNavigation.otherWay;
+            navigation.orbit = glm::vec2(sceneNavigation.orbit.x, sceneNavigation.orbit.y);
             navigation.zoom = sceneNavigation.zoom;
+            // The camera goes round the middle of the selection: asked on the frames it does.
+            if (m_viewports.cameraController().usesPivot(navigation)) { navigation.pivot = orbitPivot(); }
         } else {
             m_scenePointer = Editor::ScenePointer{};
         }
@@ -594,15 +613,45 @@ void EditorLayer::windowSizeChanged() {
 
 /* ------------------------------ The worlds and the game ------------------------------ */
 
-void EditorLayer::play() {
+void EditorLayer::play(PlayFrom from) {
     if (isPlaying()) { return; }
     if (!hasWorld()) {
         LOG_WARN_EDITOR("Nothing to play: no world is open (File \xE2\x86\x92 New \xE2\x86\x92 World, or open a world file).");
         return;
     }
+    AssetId startWorld = AssetId(0); // the start world when it is another world than the one on screen
+    if (from == PlayFrom::StartWorld) {
+        const std::string problem = startWorldProblem();
+        if (!problem.empty()) {
+            LOG_WARN_EDITOR("%s", problem.c_str());
+            return;
+        }
+        startWorld = startWorldToPlay();
+    }
     // The game code runs in this process: a crash of it must not take the unsaved edits along.
     m_documents.backUp();
-    m_play.begin(editingWorld());
+    const WorldFile *played = m_documents.activeWorld();
+    if (startWorld) {
+        if (!m_play.begin(startWorld)) { return; } // the log said why the world was not read
+        played = m_documents.findWorld(AssetHandlerEditor::current()->worldFilePath(startWorld));
+        // Another world takes the tab until Stop. What the tab shows of its own world — the open
+        // branches, the selection, the place of the camera — is kept for then; the selection is
+        // of one world (ids repeat between worlds), and the Scene of the game is seen from where
+        // the tab of that world left the camera, or from the main camera of the world.
+        m_playLeftWorld = true;
+        m_cameraBeforePlay = documentsEditorCamera();
+        if (m_editorController) { m_editorController->worldWillDeactivate(); }
+        Editor::selection().deselectEntities();
+        if (m_editorController) { m_editorController->worldContextChanged(); }
+        if (played != nullptr && played->hasCamera()) {
+            documentsSetEditorCamera(played->camera());
+        } else {
+            lookFromMainCamera(m_play.world());
+        }
+    } else {
+        m_play.begin(editingWorld());
+    }
+    noteUnsavedPlacedWorlds(played);
     // Nobody is at the screen (--unattended): the game is driven from its first frame — it has
     // the input whatever has the focus, and a cursor it locks is one of its own, never the
     // cursor of the machine somebody else may be working at.
@@ -624,12 +673,19 @@ void EditorLayer::play() {
 void EditorLayer::stop() {
     if (!isPlaying()) { return; }
     m_play.end();
+    // The game began in another world than the one of the tab: nothing of that world stays —
+    // the selection was made in it — and the tab shows its own world as it did before Play.
+    const bool leftWorld = std::exchange(m_playLeftWorld, false);
+    if (leftWorld) { Editor::selection().deselectEntities(); }
     Editor::selection().setWorld(shownWorld()); // what the game created or destroyed leaves the selection
     m_viewports.scene().setWorld(shownWorld());
+    if (leftWorld) { documentsSetEditorCamera(m_cameraBeforePlay); }
     if (m_editorController) {
+        if (leftWorld) { m_editorController->worldContextChanged(); }
         m_editorController->setActiveWorld(panelsWorld()); // panels → the editing world
         m_editorController->showWorldView();                // back to editing: the World view, with its panels
         showDocumentName();
+        if (leftWorld) { m_editorController->worldDidActivate(); }
     }
     // Play is a simulation: its asset mutations (script ABI, e.g. terrain digging) do not
     // survive Stop — the affected assets are reloaded from disk. Unsaved EDITOR edits
@@ -659,16 +715,17 @@ void EditorLayer::scriptsWereBuilt() {
     if (std::exchange(m_playAfterBuild, false)) {
         if (m_editorController) { m_editorController->buildBeforePlayEnded(/*built*/ true); }
         ScriptEngine *scripts = GameContext::getScriptEngine();
-        if (scripts != nullptr && scripts->isLoaded()) { play(); }
+        if (scripts != nullptr && scripts->isLoaded()) { play(m_playAfterBuildFrom); }
     }
 }
 
-bool EditorLayer::buildBeforePlay(bool ask) {
+bool EditorLayer::buildBeforePlay(bool ask, PlayFrom from) {
     if (m_playAfterBuild) { return true; }
     // Another build runs (an export): the game does not wait for what it did not ask.
     if (m_builds.isRunning() || !m_loader.isScriptsBuildBehind()) { return false; }
     m_playAfterBuild = true;
     m_playAfterBuildAsks = ask;
+    m_playAfterBuildFrom = from;
     LOG_INFO_EDITOR("The scripts changed since they were built: the game starts when the build is done.");
     if (m_editorController) { m_editorController->showBuildBeforePlay(); }
     m_builds.start(BuildTargetKind::Scripts, BuildAction::Build);
@@ -688,8 +745,48 @@ void EditorLayer::followBuildBeforePlay() {
     Editor::showConfirmDialog(
         &m_editorUI.context(), "The scripts did not build",
         "The errors are in the CMake panel. The last build of the scripts can play, without the changes since.",
-        "Play Last Build", /*destructive*/ false, [this] { play(); }
+        "Play Last Build", /*destructive*/ false, [this] { play(m_playAfterBuildFrom); }
     );
+}
+
+std::string EditorLayer::startWorldProblem() {
+    const std::string &startWorld = m_documents.projectSettings().startWorld;
+    if (startWorld.empty()) { return "The project has no start world."; }
+    AssetHandlerEditor *assets = AssetHandlerEditor::current();
+    const path_t file = m_loader.getOpenedProjectPath() / startWorld;
+    const AssetId asset = assets != nullptr && std::filesystem::exists(file) ? assets->getAssetId(file) : AssetId(0);
+    if (!asset || assets->getInfo(asset).type != AssetType::WORLD) {
+        return "The start world of the project is not found: " + startWorld + ".";
+    }
+    return {};
+}
+
+std::string EditorLayer::startWorldName() {
+    return path_t(m_documents.projectSettings().startWorld).stem().string();
+}
+
+AssetId EditorLayer::startWorldToPlay() {
+    const path_t file = m_loader.getOpenedProjectPath() / m_documents.projectSettings().startWorld;
+    if (m_documents.findWorld(file) == m_documents.activeWorld()) { return AssetId(0); }
+    AssetHandlerEditor *assets = AssetHandlerEditor::current();
+    return assets != nullptr ? AssetId(assets->getAssetId(file)) : AssetId(0);
+}
+
+void EditorLayer::noteUnsavedPlacedWorlds(const WorldFile *played) {
+    AssetHandlerEditor *assets = AssetHandlerEditor::current();
+    if (assets == nullptr) { return; }
+    std::unordered_set<AssetId> placed;
+    auto links = m_play.world().getAllEntitiesWith<InstanceComponent>();
+    for (auto handle : links) {
+        const AssetId world = links.get<InstanceComponent>(handle).world;
+        if (world) { placed.insert(world); }
+    }
+    if (placed.empty()) { return; }
+    for (const std::unique_ptr<WorldFile> &open : m_documents.worlds()) {
+        if (open.get() == played || !open->isDirty() || open->path().empty()) { continue; }
+        if (!placed.contains(AssetId(assets->getAssetId(open->path())))) { continue; }
+        LOG_WARN_EDITOR("%s has unsaved changes: the game shows it as it was saved.", open->name().c_str());
+    }
 }
 
 void EditorLayer::activateWorld(WorldFile &world) {
@@ -697,7 +794,7 @@ void EditorLayer::activateWorld(WorldFile &world) {
 }
 
 void EditorLayer::closeWorld(WorldFile &world) {
-    // The game plays a copy of the active world: it ends with that world.
+    // The game is shown in the tab of the active world: it ends with that tab.
     if (&world == m_documents.activeWorld()) { stop(); }
     m_documents.closeWorld(world);
 }
@@ -707,7 +804,7 @@ void EditorLayer::openWorldAsset(AssetId worldAssetId) {
     const path_t worldPath = assetHandler != nullptr ? assetHandler->documentFilePath(worldAssetId) : path_t();
     if (worldPath.empty()) { return; }
     // Nothing is dropped: the world opens in a tab of its own next to the open ones. The game
-    // plays a copy of the active world, so it stops before another world takes that place.
+    // is shown in the tab of the active world, so it stops before another world takes that place.
     stop();
     if (m_documents.openWorld(worldPath) == nullptr) {
         LOG_ERROR_EDITOR("Failed to open world: %s", worldPath.string().c_str());
@@ -725,18 +822,34 @@ void EditorLayer::newWorld() {
 
 // What the Hierarchy shows: the tree of the root of the document in front — in Play everything at
 // the top of the playing world, what the game made beside the root too, under the name of the
-// document.
+// world the game is in.
 void EditorLayer::showDocumentName() {
     if (!m_editorController) { return; }
     WorldFile *active = m_documents.activeWorld();
     Entity root = active != nullptr && !isPlaying() ? active->root() : Entity();
+    const AssetId named = std::exchange(m_namedPlayWorld, m_play.worldAsset());
     m_editorController->setWorldDisplayName(worldDisplayName(), root.isValid() ? root.getId() : UUID(0));
+    // The game came into a world the tab did not show — the start world, a world a script went
+    // to —: its tree starts as the tab of that world does, with the root of the world open.
+    if (isPlaying() && m_play.worldAsset() && m_play.worldAsset() != named) { m_editorController->openWorldRoots(); }
 }
 
 std::string EditorLayer::worldDisplayName() {
     if (!hasWorld()) { return {}; }
-    const path_t &worldPath = m_documents.activeWorld()->path();
+    const path_t playing = playingWorldFile();
+    const path_t &worldPath = playing.empty() ? m_documents.activeWorld()->path() : playing;
     return worldPath.empty() ? "Untitled World" : worldPath.filename().stem().string();
+}
+
+path_t EditorLayer::playingWorldFile() {
+    if (!isPlaying()) { return {}; }
+    // A world of the project the game was not copied from on screen: the start world, a world a
+    // script went to.
+    if (m_play.worldAsset()) {
+        AssetHandlerEditor *assets = AssetHandlerEditor::current();
+        return assets != nullptr ? assets->worldFilePath(m_play.worldAsset()) : path_t();
+    }
+    return hasWorld() ? m_documents.activeWorld()->path() : path_t();
 }
 
 void EditorLayer::documentsWillActivateWorld() {
@@ -781,6 +894,7 @@ EditorCameraSettings EditorLayer::documentsEditorCamera() {
     EditorCameraSettings settings;
     settings.position = m_viewports.cameraController().getPosition();
     settings.rotation = m_viewports.cameraController().getRotation();
+    settings.orbit = m_viewports.cameraController().isOrbiting();
     return settings;
 }
 
@@ -788,38 +902,43 @@ EditorCameraSettings EditorLayer::documentsEditorCamera() {
 // it the way the game will, from its main camera. A world without one leaves the camera where
 // it is.
 void EditorLayer::documentsLookAtWorld() {
+    m_viewports.cameraController().setOrbiting(false); // the way of a camera that was not asked for another
     World &world = editingWorld();
+    if (lookFromMainCamera(world)) { return; }
     // A world without a camera of its own to look from — a part of other worlds, as a rule: the
     // editor camera frames its entities.
-    Entity camera = world.findMainCameraEntity();
-    if (!camera.isValid()) {
-        Entity root = m_documents.activeWorld()->root();
-        if (!root.isValid()) { return; }
-        glm::vec3 low(0.f), high(0.f);
-        bool any = false;
-        for (Entity entity : world.subtree(root)) {
-            const glm::vec3 position = glm::vec3(world.getWorldSpaceTransformMatrix(entity)[3]);
-            low = any ? glm::min(low, position) : position;
-            high = any ? glm::max(high, position) : position;
-            any = true;
-        }
-        if (any) {
-            const float radius = std::max(glm::length(high - low) * 0.5f + 1.f, 1.f);
-            m_viewports.cameraController().frame((low + high) * 0.5f, radius, m_viewports.editorCamera().getFieldOfView());
-        }
-        return;
+    Entity root = m_documents.activeWorld()->root();
+    if (!root.isValid()) { return; }
+    glm::vec3 low(0.f), high(0.f);
+    bool any = false;
+    for (Entity entity : world.subtree(root)) {
+        const glm::vec3 position = glm::vec3(world.getWorldSpaceTransformMatrix(entity)[3]);
+        low = any ? glm::min(low, position) : position;
+        high = any ? glm::max(high, position) : position;
+        any = true;
     }
+    if (any) {
+        const float radius = std::max(glm::length(high - low) * 0.5f + 1.f, 1.f);
+        m_viewports.cameraController().frame((low + high) * 0.5f, radius, m_viewports.editorCamera().getFieldOfView());
+    }
+}
+
+bool EditorLayer::lookFromMainCamera(World &world) {
+    Entity camera = world.findMainCameraEntity();
+    if (!camera.isValid()) { return false; }
     const glm::mat4 transform = world.getWorldSpaceTransformMatrix(camera);
     glm::mat3 axes(transform);
     for (int i = 0; i < 3; ++i) { axes[i] = glm::normalize(axes[i]); }
     m_viewports.cameraController().setPosition(glm::vec3(transform[3]));
     m_viewports.cameraController().setRotation(glm::quat_cast(axes));
+    return true;
 }
 
 void EditorLayer::documentsSetEditorCamera(const EditorCameraSettings &camera) {
     EditorCameraSettings pose = camera; // the camera controller takes the glm types of a mutable pose
     m_viewports.cameraController().setPosition(pose.position);
     m_viewports.cameraController().setRotation(pose.rotation);
+    m_viewports.cameraController().setOrbiting(pose.orbit);
 }
 
 /* ------------------------------ The Scene viewport ------------------------------ */
@@ -854,31 +973,74 @@ void EditorLayer::resetCamera() {
     m_viewports.cameraController().frame(glm::vec3(0.f), 1.5f, m_viewports.editorCamera().getFieldOfView());
 }
 
-// The camera flies to where the selection fits the frame: the box around the meshes of the
-// selected entities and of everything under them (a model is selected by its root), or a meter
-// around an entity that draws nothing (a light, an empty).
+void EditorLayer::setCameraOrbiting(bool orbiting) {
+    m_viewports.cameraController().setOrbiting(orbiting);
+}
+
+bool EditorLayer::isCameraOrbiting() {
+    return m_viewports.cameraController().isOrbiting();
+}
+
+// The camera flies to where the selection fits the frame.
 void EditorLayer::focusSelection() {
-    if (!Editor::selection().hasEntities()) { return; }
+    glm::vec3 center;
+    float radius;
+    if (!selectionBounds(center, radius)) { return; }
+    m_viewports.cameraController().frame(center, radius, m_viewports.editorCamera().getFieldOfView());
+}
+
+// Asked on the frames the camera goes round its pivot: the middle of the selection while the
+// camera sees it. A selection out of the frame — chosen in the tree, left behind — is not a
+// pivot: the camera would swing round a point nobody looks at. Found when a gesture begins — the
+// camera did not go round for a moment — and again when the selection is another one or its
+// entities moved: the frames of one gesture do not walk the meshes again, and a gesture keeps
+// the pivot it began with.
+std::optional<glm::vec3> EditorLayer::orbitPivot() {
+    const Editor::Selection &selection = Editor::selection();
+    if (!selection.hasEntities()) { return std::nullopt; }
+    const bool sameGesture = m_pivotHold > 0.f && selection.version() == m_pivotSelection &&
+                             selection.transformVersion() == m_pivotTransforms;
+    m_pivotHold = PIVOT_HOLD;
+    if (!sameGesture) {
+        m_pivotSelection = selection.version();
+        m_pivotTransforms = selection.transformVersion();
+        m_pivot.reset();
+        glm::vec3 center;
+        float radius;
+        if (selectionBounds(center, radius)) {
+            const glm::vec4 clip = m_viewports.editorCamera().getProjection() *
+                                   m_viewports.cameraController().getViewMatrix() * glm::vec4(center, 1.f);
+            if (clip.w > 0.f && std::abs(clip.x) <= clip.w && std::abs(clip.y) <= clip.w) { m_pivot = center; }
+        }
+    }
+    return m_pivot;
+}
+
+// The sphere around the selection: the box around the meshes of the selected entities and of
+// everything under them (a model is selected by its root), or a meter around an entity that
+// draws nothing (a light, an empty). false — nothing is selected.
+bool EditorLayer::selectionBounds(glm::vec3 &center, float &radius) {
+    if (!Editor::selection().hasEntities()) { return false; }
     World &world = *shownWorld();
-    std::vector<UUID> ids;
+    std::unordered_set<UUID> ids;
     std::vector<UUID> pending;
     for (UUID id : Editor::selection().entityIds()) { pending.push_back(id); }
     while (!pending.empty()) {
         const UUID id = pending.back();
         pending.pop_back();
         Entity entity = world.getById(id);
-        if (!entity.isValid()) { continue; }
-        ids.push_back(id);
+        // An entity under two selected ones (a parent and its child are both selected) is walked once.
+        if (!entity.isValid() || !ids.insert(id).second) { continue; }
         for (UUID child : entity.getChildEntities()) { pending.push_back(child); }
     }
-    glm::vec3 center = Editor::selection().medianPosition();
-    float radius = 1.f;
+    center = Editor::selection().medianPosition();
+    radius = 1.f;
     glm::vec3 boundsMin, boundsMax;
     if (m_viewports.worldView().meshBounds(boundsMin, boundsMax, &ids)) {
         center = (boundsMin + boundsMax) * 0.5f;
         radius = std::max(glm::length(boundsMax - boundsMin) * 0.5f, 0.1f);
     }
-    m_viewports.cameraController().frame(center, radius, m_viewports.editorCamera().getFieldOfView());
+    return true;
 }
 
 /* ------------------------------ The settings ------------------------------ */

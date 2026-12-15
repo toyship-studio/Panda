@@ -70,8 +70,11 @@ SceneNavigation ViewportView::takeNavigation() {
     navigation.right = m_heldRight;
     navigation.blocked = m_shiftHeld || m_controlHeld;
     navigation.rotate = m_rotate;
+    navigation.otherWay = m_altHeld;
+    navigation.orbit = m_orbit;
     navigation.zoom = m_zoom;
     m_rotate = Point();
+    m_orbit = Point();
     m_zoom = 0.f;
     return navigation;
 }
@@ -111,6 +114,12 @@ bool ViewportView::pointerDown(PointerEvent &event) {
         return true;
     }
     if (event.button != PointerButton::Left) { return false; }
+    // Alt and the left button go round the pivot, as in other editors: not a press of the gizmo,
+    // of a tool or of the selection (captured: the moves come until the release).
+    if (event.isAltDown && !m_gizmoActive && !m_toolCapture) {
+        m_orbitDown = true;
+        return true;
+    }
     m_leftDown = true;
     m_leftPressed = true;
     if (m_gizmoActive || m_toolCapture) {
@@ -147,6 +156,12 @@ bool ViewportView::pointerMove(PointerEvent &event) {
     if (m_rightDown) {
         m_rotate.x += event.delta.x;
         m_rotate.y += event.delta.y;
+        m_altHeld = event.isAltDown;
+        return true;
+    }
+    if (m_orbitDown) {
+        m_orbit.x += event.delta.x;
+        m_orbit.y += event.delta.y;
         return true;
     }
     if (!m_pressed) { return false; } // a hover: the pointer is recorded for the gizmo and the tools
@@ -171,6 +186,10 @@ bool ViewportView::pointerUp(PointerEvent &event) {
         return true;
     }
     if (event.button != PointerButton::Left) { return false; }
+    if (m_orbitDown) {
+        m_orbitDown = false;
+        return true;
+    }
     m_leftDown = false;
     if (m_pressed && !dropGestureIfFrameChanged()) {
         hideMarquee();
@@ -192,6 +211,7 @@ bool ViewportView::scroll(ScrollEvent &event) {
         // The two-finger gesture rotates (the scale of the former Input path: scroll units × 40).
         m_rotate.x += event.delta.x * 40.f;
         m_rotate.y += event.delta.y * 40.f;
+        m_altHeld = event.isAltDown;
     } else {
         m_zoom += event.delta.y; // the wheel zooms, in notches
     }

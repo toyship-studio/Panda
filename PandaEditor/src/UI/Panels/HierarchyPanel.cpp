@@ -416,6 +416,14 @@ void HierarchyPanelView::expandEntity(Panda::UUID entityId, bool expanded) {
     m_tree->setExpanded(toItem(static_cast<std::uint32_t>(entityId)), expanded);
 }
 
+void HierarchyPanelView::openRoots() {
+    if (!m_world) { return; }
+    // Asked of the world, not of the rows read for the last reload: the world may be another one.
+    for (Panda::UUID root : m_world->orderedChildren(Panda::UUID(0))) {
+        m_tree->setExpanded(toItem(static_cast<std::uint32_t>(root)), true);
+    }
+}
+
 void HierarchyPanelView::revealEntity(Panda::UUID entityId) {
     if (!m_world) { return; }
     Panda::Entity entity = m_world->getById(entityId);

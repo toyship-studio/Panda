@@ -31,6 +31,15 @@ The game itself starts in one world — the start world of the project. The edit
 by itself only a world that has a main camera; to choose another, right-click the world in the
 Content Browser → **Set as Start World** (or use the Start World row of **Export Game**).
 
+**The icon of a world file says what the world is**, in the Content Browser and on its tab: the
+globe with the sign of Play is the start world, the globe a world with a main camera — one a
+game can be in —, the dashed cube of an instance a world without one: a part of other worlds.
+
+**Seeing a part in the game.** The small arrow next to Play opens its menu: **Play from Start
+World** plays the game from its start, in the tab you are in — edit a lamp, save it, look at it
+in the level, press Stop and you are back at the lamp. The game shows the worlds placed in it
+as they were saved: with unsaved edits in an open part the log of Play says which.
+
 **Placing one.** Drag the file from the Content Browser into the viewport, or right-click it →
 **Add to World**. Duplicate (⌘D) and copy and paste of an instance give instances. A world is not
 placed in itself, nor in a world it holds.

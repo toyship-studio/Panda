@@ -7,12 +7,18 @@
 
 namespace Panda {
 
+namespace {
+
+    constexpr float DOLLY_STEP = 0.12f;         // the part of the way to the pivot a notch of the wheel goes
+    constexpr float MIN_PIVOT_DISTANCE = 0.05f; // the camera comes no closer to its pivot
+
+} // namespace
+
 CameraController::CameraController()
     : m_transform()
     , m_front()
     , m_up()
     , m_right()
-    , m_target()
     , m_yaw(0.0f)
     , m_pitch(0.0f)
     , m_mouseSpeed(0.2f)
@@ -30,9 +36,8 @@ void CameraController::update(float deltaTime, const Navigation &navigation) {
             syncAnglesFromRotation(m_transform.getRotation());
             updateVectors();
         } else {
-            static glm::vec3 velocity = glm::vec3(0.0);
             m_transform.setPosition(Math::smoothDamp(
-                m_transform.getPosition(), m_animation.endTransform.getPosition(), velocity, 0.15, deltaTime
+                m_transform.getPosition(), m_animation.endTransform.getPosition(), m_animation.velocity, 0.15, deltaTime
             ));
             float distanceFromStart = m_animation.startTransform.distanceTo(m_transform);
             float progress = distanceFromStart / m_animation.distance;
@@ -49,16 +54,47 @@ void CameraController::update(float deltaTime, const Navigation &navigation) {
     if (navigation.backward) { m_transform.translate(-m_front * speed); }
     if (navigation.left) { m_transform.translate(-m_right * speed); }
     if (navigation.right) { m_transform.translate(m_right * speed); }
-    if (navigation.rotate.x != 0.f || navigation.rotate.y != 0.f) {
-        // The rotation is a mouse offset in real time: it is not scaled by deltaTime (only
-        // game-world actions are).
-        m_pitch += glm::radians(-navigation.rotate.y * m_mouseSpeed);
-        m_yaw += glm::radians(-navigation.rotate.x * m_mouseSpeed);
-        const float maxPitch = glm::radians(89.0f);
-        m_pitch = glm::clamp(m_pitch, -maxPitch, maxPitch);
-        syncRotationFromAngles();
+    // A turn is a mouse offset in real time: it is not scaled by deltaTime (only game-world
+    // actions are). It turns the camera where it stands, or takes it round the pivot.
+    const bool round = m_orbiting != navigation.otherWay;
+    const glm::vec2 look = round ? glm::vec2(0.f) : navigation.rotate;
+    const glm::vec2 orbit = navigation.orbit + (round ? navigation.rotate : glm::vec2(0.f));
+    const float dolly = m_orbiting ? navigation.zoom : 0.f;
+    if (look.x != 0.f || look.y != 0.f) { turn(look); }
+    if (orbit.x != 0.f || orbit.y != 0.f || dolly != 0.f) {
+        m_animation.isActive = false; // the hand takes the camera over from a flight in progress
+        const glm::vec3 position = m_transform.getPosition();
+        const glm::vec3 pivot = navigation.pivot ? *navigation.pivot : position + glm::vec3(m_front) * m_pivotDistance;
+        // The pivot as the camera sees it: it stays there while the camera turns, so a thing
+        // that is not in the middle of the frame does not jump into it.
+        glm::vec3 seen = glm::inverse(m_transform.getRotation()) * (pivot - position);
+        if (glm::length(seen) < MIN_PIVOT_DISTANCE) { seen = glm::vec3(0.f, 0.f, -MIN_PIVOT_DISTANCE); }
+        if (orbit.x != 0.f || orbit.y != 0.f) { turn(orbit); }
+        // The wheel goes a part of the way to the pivot per notch: far away it covers ground, next
+        // to a small thing it comes up to it; it never goes through the pivot.
+        if (dolly != 0.f) {
+            const float distance = glm::length(seen) * std::pow(1.f - DOLLY_STEP, dolly);
+            seen = glm::normalize(seen) * std::max(distance, MIN_PIVOT_DISTANCE);
+        }
+        m_transform.setPosition(pivot - m_transform.getRotation() * seen);
+        m_pivotDistance = glm::length(seen);
+    } else if (navigation.zoom != 0.f) {
+        m_transform.translate(navigation.zoom * 0.5f * m_front);
     }
-    if (navigation.zoom != 0.f) { m_transform.translate(navigation.zoom * 0.5f * m_front); }
+}
+
+bool CameraController::usesPivot(const Navigation &navigation) const {
+    const bool turns = navigation.rotate.x != 0.f || navigation.rotate.y != 0.f;
+    return navigation.orbit.x != 0.f || navigation.orbit.y != 0.f || (turns && m_orbiting != navigation.otherWay) ||
+           (navigation.zoom != 0.f && m_orbiting);
+}
+
+void CameraController::turn(glm::vec2 offset) {
+    m_pitch += glm::radians(-offset.y * m_mouseSpeed);
+    m_yaw += glm::radians(-offset.x * m_mouseSpeed);
+    const float maxPitch = glm::radians(89.0f);
+    m_pitch = glm::clamp(m_pitch, -maxPitch, maxPitch);
+    syncRotationFromAngles();
 }
 
 void CameraController::updateVectors() {
@@ -117,6 +153,7 @@ void CameraController::frame(glm::vec3 center, float radius, float fieldOfView) 
     TransformComponent target;
     target.setRotation(rotation);
     target.setPosition(center - (rotation * glm::vec3(0.f, 0.f, -1.f)) * distance);
+    m_pivotDistance = distance; // with nothing selected the camera goes round what it was shown
     animateTo(target);
 }
 

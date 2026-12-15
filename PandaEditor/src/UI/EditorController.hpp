@@ -33,6 +33,7 @@ class World;
 class CommandHistory;
 class EditorLayer;
 class WorldFile;
+enum class PlayFrom;
 } // namespace Panda
 
 namespace Editor {
@@ -84,6 +85,9 @@ public:
     // The document in front: its name, and `root` — the root entity of its world, the one tree the
     // Hierarchy shows (0 — all of the world under its name: Play).
     void setWorldDisplayName(const std::string &name, Panda::UUID root);
+    // The game is in a world the tab did not show (the start world, a world a script went to):
+    // its tree starts with the root of that world open, as in a tab of its own.
+    void openWorldRoots();
     // Another world, another project or none: the navigation history points at what is gone — it
     // is cleared; a viewport session of the previous world ends.
     void worldContextChanged();
@@ -230,6 +234,7 @@ public:
     void revealAsset(Panda::AssetId id) override;
     void revealEntity(Panda::UUID id) override;
     void selectEntity(Panda::UUID id) override;
+    const char *assetIcon(Panda::AssetId id) override;
     PandaUI::TextureHandle assetThumbnail(Panda::AssetId id) override;
     PandaUI::FontFamily assetFont(Panda::AssetId id) override;
     void pickAsset(
@@ -259,6 +264,7 @@ public:
     ) override;
     void viewportDidPickGizmo(int mode) override;
     void viewportDidResetCamera() override;
+    void viewportDidPickCameraWay(bool orbit) override;
     void viewportDidPickSpace(bool worldSpace) override;
     void viewportDidDropAssets(const std::vector<std::uint32_t> &assetIds, const std::string &kind) override;
     void viewportDidRequestDisplayOptions(PandaUI::View *anchor) override;
@@ -266,6 +272,7 @@ public:
 
     // ToolbarOutput.
     void toolbarDidTapPlay() override;
+    void toolbarDidPickPlay(bool startWorld) override;
     void toolbarDidTapStop() override;
     void toolbarDidSelectView(bool game) override;
     void toolbarDidSave() override;
@@ -288,6 +295,9 @@ private:
     void registerDocumentTypes(); // the Plugins and UI Gallery tabs in the "+" menu of a dock
     void registerCommands();
     // What the commands of the workspace do.
+    // Play as the user asks for it: it says what is missing — the scripts of the project, the
+    // start world — and builds the scripts that changed first.
+    void play(Panda::PlayFrom from);
     void saveActiveDocument(); // Save: the document of the tab in focus
     void undo();               // on the stack of the active document (activeDocument)
     void redo();
@@ -361,6 +371,9 @@ private:
     // on change.
     bool m_tbCanUndo = true, m_tbCanRedo = true, m_tbCanPlay = true, m_tbCanStop = true;
     bool m_tbShowsGame = false, m_tbCanSwitchView = true;
+    bool m_tbPlaysStartWorld = false; // the choice of the Play menu the toolbar shows
+    std::string m_tbStartWorld;       // …and the start world it names (as project.json has it)
+    uint64_t m_shownWorldFiles = 0;   // AssetHandlerEditor::worldFilesVersion the icons of worlds were shown at
     bool m_shownEditMode = true; // what the tabs were last told: editing, or the game plays
     std::shared_ptr<HierarchyPanelView> m_hierarchyView;
     std::shared_ptr<ContentBrowserView> m_contentView;

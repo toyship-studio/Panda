@@ -97,8 +97,9 @@ private:
 // Regular item: click/Enter performs the action and reports the selection (the Popup closes).
 class Menu::MenuItemRow final : public RowBase {
 public:
-    MenuItemRow(Menu *owner, std::string title, std::function<void()> action, std::function<void()> onSelected)
+    MenuItemRow(Menu *owner, std::string title, bool checked, std::function<void()> action, std::function<void()> onSelected)
         : RowBase(owner, std::move(title))
+        , m_checked(checked)
         , m_action(std::move(action))
         , m_onSelected(std::move(onSelected)) {
         applyStyle();
@@ -107,6 +108,10 @@ public:
     void activateRow() override {
         if (m_action) { m_action(); }
         if (m_onSelected) { m_onSelected(); }
+    }
+    void describeAccessibility(Accessibility &accessibility) const override {
+        RowBase::describeAccessibility(accessibility);
+        if (m_checked) { accessibility.value = "checked"; }
     }
 
 private:
@@ -119,7 +124,21 @@ private:
         }
         applyStyle();
     }
+    // The tick of the chosen item, at the end of the row (where a submenu row has its arrow).
+    void draw(float offsetX, float offsetY) override {
+        Context *context = getContext();
+        if (!m_checked || !context) { return; }
+        UIRenderer &renderer = context->getRenderer();
+        const MenuAppearance &a = m_owner->appearance();
+        const Rect frame = getFrame();
+        const float cx = offsetX + frame.origin.x + frame.size.width - 15.f;
+        const float cy = offsetY + frame.origin.y + frame.size.height * 0.5f;
+        const Color color = (isRowHighlighted() ? a.itemHighlightedText : a.check).resolve();
+        renderer.drawLine(Point(cx - 4.5f, cy + 0.5f), Point(cx - 1.5f, cy + 3.5f), a.chevronThickness, color);
+        renderer.drawLine(Point(cx - 1.5f, cy + 3.5f), Point(cx + 4.5f, cy - 3.5f), a.chevronThickness, color);
+    }
 
+    bool m_checked = false;
     std::function<void()> m_action;
     std::function<void()> m_onSelected;
 };
@@ -209,7 +228,11 @@ void Menu::applyAppearance() {
 }
 
 void Menu::addItem(std::string title, ItemAction action) {
-    auto row = std::make_shared<MenuItemRow>(this, std::move(title), std::move(action), [this] {
+    addItem(std::move(title), false, std::move(action));
+}
+
+void Menu::addItem(std::string title, bool checked, ItemAction action) {
+    auto row = std::make_shared<MenuItemRow>(this, std::move(title), checked, std::move(action), [this] {
         if (m_onItemSelected) { m_onItemSelected(); }
     });
     m_navRows.push_back(row.get());

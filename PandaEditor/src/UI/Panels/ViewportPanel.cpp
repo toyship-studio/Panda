@@ -178,6 +178,13 @@ void ViewportPanelView::addSubviews() {
     home->setOnClick([this] { m_output->viewportDidResetCamera(); }); // CameraController resets the camera
     m_overlay->addSubview(home);
 
+    // Camera toggle (Fly/Orbit): one button that swaps its icon, like the space of the gizmo.
+    m_cameraButton = std::make_shared<IconButton>(Ic::CameraFly, Ic::GizmoSize, 28.f);
+    m_cameraButton->setAccessibilityId("cameraWay");
+    m_cameraButton->setOnClick([this] { m_output->viewportDidPickCameraWay(!m_orbiting); });
+    m_overlay->addSubview(m_cameraButton);
+    showCameraWay();
+
     m_overlay->addSubview(makeOverlayDivider());
 
     // The display options of the viewport (the editor scope: what the viewport draws, nothing of
@@ -243,6 +250,26 @@ void ViewportPanelView::setKeyHints(const Commands &commands) {
     for (size_t i = 0; i < m_gizmoButtons.size() && i < 3; ++i) {
         m_gizmoButtons[i]->setTooltip(commands.hint(TITLES[i], IDS[i]) + snap);
     }
+    // The key that makes a turn the other way of the two while it is held.
+#ifdef PLATFORM_MACOS
+    const std::string other = " \xE2\x80\x94 \xE2\x8C\xA5 "; // " — ⌥ "
+#else
+    const std::string other = " \xE2\x80\x94 Alt ";
+#endif
+    m_flyHint = commands.hint("Camera: Fly", "camera.toggleOrbit") + other + "orbits";
+    m_orbitHint = commands.hint("Camera: Orbit", "camera.toggleOrbit") + other + "looks around";
+    showCameraWay();
+}
+
+void ViewportPanelView::setCameraOrbiting(bool orbiting) {
+    if (m_orbiting == orbiting) { return; }
+    m_orbiting = orbiting;
+    showCameraWay();
+}
+
+void ViewportPanelView::showCameraWay() {
+    m_cameraButton->setIconName(m_orbiting ? Ic::CameraOrbit : Ic::CameraFly);
+    m_cameraButton->setTooltip(m_orbiting ? m_orbitHint : m_flyHint); // what a UI test reads the way by
 }
 
 void ViewportPanelView::setEditingSession(bool active, const std::string &title) {

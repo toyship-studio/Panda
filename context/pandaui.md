@@ -51,7 +51,7 @@ below).
   it — a label or an icon inside a control; `setPassesPointerThrough(true)` takes out the view
   alone and leaves its subviews theirs — a layer that only places controls over something else,
   where the pointer between the controls belongs to what is behind the layer. The focus owner is
-  in `Context`, with a Tab chain; modifiers travel in `PointerEvent`. A `ScrollEvent` is a wheel, a two-finger swipe of a
+  in `Context`, with a Tab chain; modifiers travel in `PointerEvent` and in `ScrollEvent`. A `ScrollEvent` is a wheel, a two-finger swipe of a
   trackpad (`isTrackpad`) or a pinch (`magnification`: the share the fingers moved apart by; the
   delta is zero then). A swipe belongs to the view that took its first event
   (`Context::handleScroll`): what moves under the pointer while it lasts — a form scrolling a

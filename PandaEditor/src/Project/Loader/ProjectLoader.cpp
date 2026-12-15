@@ -518,6 +518,7 @@ void ProjectLoader::saveProject() {
     session.exportTarget = m_projectSession.exportTarget;
     session.exportConfiguration = m_projectSession.exportConfiguration;
     session.contentBrowserFolder = m_projectSession.contentBrowserFolder;
+    session.playStartWorld = m_projectSession.playStartWorld;
     m_projectSession = std::move(session);
     const path_t sessionPath = projectDataDirectory(projectPath()) / "session.json";
     std::string error;

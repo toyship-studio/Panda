@@ -489,8 +489,10 @@ Nothing the editor sends identifies a person.
     The repository of a mirror is created right before its first publication; a new mirror is
     added to the list of the script, to the token, to the README of the organization profile and
     to the page of the library in the portal. Rain is published. PandaAsync, Fern, Miren and
-    PandaUI have their repositories and wait for the first run of the workflow, which is also the
-    first build of their folders alone on Windows and Linux.
+    PandaUI have their repositories, and their folders build alone on the three systems (the
+    first run of the workflow, December 2026); their first publication waits for a token that
+    covers the four repositories — the check of the script names, mirror by mirror, which ones
+    took the push of the token and which refused it.
 13. PandaUI is complete like Dear ImGui: `backends/` and `examples/` live inside `PandaUI/`; the
     backends and the example applications are compiled only when the folder is the top-level
     project (`PANDAUI_BUILD_BACKENDS`, `PANDAUI_BUILD_EXAMPLES` default to `PROJECT_IS_TOP_LEVEL`).

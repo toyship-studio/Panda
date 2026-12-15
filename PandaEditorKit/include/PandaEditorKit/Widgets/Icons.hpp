@@ -33,11 +33,14 @@ namespace Ic {
     inline constexpr const char *SpaceLocal = "space-local"; // gizmo: local space
     inline constexpr const char *SpaceWorld = "space-world"; // gizmo: world space
     inline constexpr const char *Home = "home";
+    inline constexpr const char *CameraFly = "camera-fly";     // the camera of the World view flies (a dart)
+    inline constexpr const char *CameraOrbit = "camera-orbit"; // …goes round the selection (a body on a ring)
     inline constexpr const char *Folder = "folder";
     inline constexpr const char *FolderOpen = "folder-open";
     inline constexpr const char *ChevronLeft = "chevron-left"; // back navigation (selection history)
     inline constexpr const char *ChevronRight = "chevron-right";
     inline constexpr const char *ChevronUp = "chevron-up";
+    inline constexpr const char *ChevronDown = "chevron-down"; // a button that opens a menu of choices (where Play starts)
     inline constexpr const char *ViewGrid = "view-grid"; // the Content Browser as icons
     inline constexpr const char *ViewList = "view-list"; // the Content Browser as a list (one tree)
     inline constexpr const char *Sidebar = "sidebar";    // show/hide a column at the left (the folders, the tree of a world tab)
@@ -80,8 +83,11 @@ namespace Ic {
     // File type previews (file-icons, 168px) — for the Content Browser grid.
     inline constexpr const char *FilePng = "file-png";
     inline constexpr const char *FileCpp = "file-cpp";
-    inline constexpr const char *AssetWorld = "asset-world";
-    inline constexpr const char *Instance = "instance"; // a world placed in a world: the root of an instance
+    inline constexpr const char *AssetWorld = "asset-world";            // a world with a main camera
+    inline constexpr const char *AssetWorldStart = "asset-world-start"; // the world the game starts in
+    // A world placed in a world: the root of an instance, and a world file without a main camera
+    // — a part of other worlds.
+    inline constexpr const char *Instance = "instance";
     inline constexpr const char *FileGeneric = "file";
     inline constexpr const char *FileFont = "file-font";
 

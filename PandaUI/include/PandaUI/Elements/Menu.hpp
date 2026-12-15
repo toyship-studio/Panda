@@ -38,6 +38,7 @@ struct MenuAppearance {
     float chevronLong = 3.6f;
     float chevronShort = 1.9f;
     float chevronThickness = 1.6f;
+    ThemeColor check = ThemeColor::textPrimary; // the tick of a checked item; the highlighted text color when highlighted
 };
 
 class Menu : public Panel {
@@ -54,6 +55,9 @@ public:
     }
 
     void addItem(std::string title, ItemAction action);
+    // An item of a choice: the checked one — what is chosen now — has a tick at its end ("checked"
+    // as its accessibility value).
+    void addItem(std::string title, bool checked, ItemAction action);
     void addSeparator();
     // Item with an arrow: hover/click/→ opens a submenu next to it (works only inside a Popup).
     // Choosing a submenu item closes the whole chain via onItemSelected of this menu.

@@ -145,25 +145,31 @@ mirrors_publish() {
     fi
     cd "$ROOT"
 
-    # The history of each folder, as a commit of its own line.
+    # The history of each folder, as a commit of its own line (quiet: the progress of a split is
+    # a line per commit of the engine, and what follows is what the log is read for).
     for library in "$@"; do
-        commit="$(git subtree split --prefix="$library")"
+        commit="$(git subtree split --quiet --prefix="$library")"
         eval "commit_$library=\$commit"
     done
 
-    # Every mirror has to take a push of this token before one of them is given anything.
+    # Every mirror has to take a push of this token before one of them is given anything. Each
+    # answer is a line of the log: a mirror that is not named among the refusals took the push.
     refused=""
     for library in "$@"; do
         eval "commit=\$commit_$library"
-        if ! answer="$(git push --dry-run --force "$(mirror_url "$library")" "$commit:refs/heads/main" 2>&1)"; then
+        if answer="$(git push --dry-run --force "$(mirror_url "$library")" "$commit:refs/heads/main" 2>&1)"; then
+            echo "- $library: the token may push"
+        else
             refused="$refused $library"
+            echo "- $library: REFUSED"
             # What git said, without the token it may repeat.
             echo "$answer" | sed "s|$MIRROR_TOKEN|***|g" >&2
         fi
     done
     if [ -n "$refused" ]; then
-        echo "Nothing is published. No push is taken by:$refused" >&2
-        echo "Each mirror is a repository $MIRROR_ORGANIZATION/<Folder> the token may write to (contents: read and write)." >&2
+        summary "Nothing is published: the token may not push to$refused."
+        echo "Every mirror is a repository $MIRROR_ORGANIZATION/<Folder> the token may write to (Contents: Read and write)." >&2
+        echo "A fine-grained token lists its repositories, and one created after the token is not among them until it is added there: \"denied to <user>\" with error 403 is that — GitHub knows the token and its owner, the repository is not on its list." >&2
         return 1
     fi
 

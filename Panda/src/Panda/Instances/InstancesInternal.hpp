@@ -41,6 +41,8 @@ inline constexpr const char *TRANSFORM = "transformComponent";
 inline constexpr const char *POSITION = "position";
 inline constexpr const char *ROTATION = "rotation";
 inline constexpr const char *TAG = "tagComponent";
+inline constexpr const char *CAMERA = "cameraComponent";
+inline constexpr const char *MAIN = "isMain";
 inline constexpr const char *NAME = "name";
 inline constexpr const char *MISSING = MISSING_WORLD_KEY;
 

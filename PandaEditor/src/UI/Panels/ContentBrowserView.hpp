@@ -93,6 +93,10 @@ public:
     void showFolder(const Panda::path_t &folder);
     // An asset thumbnail is ready/updated: rebind its cell if the grid shows it.
     void thumbnailDidBecomeReady(Panda::AssetId assetId);
+    // What the worlds are in the project may be different now — a world file was written, another
+    // world is the start one: the cells and the rows of worlds on screen are bound again
+    // (EditorHost::assetIcon).
+    void worldIconsDidChange();
 
     // How the browser shows Assets; remembered with the layout of the editor (DockLayoutState).
     Mode mode() const {

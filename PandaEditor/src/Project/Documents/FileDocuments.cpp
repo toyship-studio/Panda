@@ -125,6 +125,14 @@ WorldFile *FileDocuments::findWorld(uint32_t id) {
     return nullptr;
 }
 
+bool FileDocuments::copyWorld(const path_t &path, World &world) {
+    if (WorldFile *open = findWorld(path)) {
+        world = open->world();
+        return true;
+    }
+    return WorldFile::readInto(world, path);
+}
+
 WorldFile *FileDocuments::findWorld(const path_t &path) {
     if (path.empty()) { return nullptr; }
     // One document per file, however the path is spelled (a dialog, the asset registry and the

@@ -56,7 +56,35 @@ namespace {
         return true;
     }
 
+    // A world from the text of its file, the way the editor holds a world: the instances of
+    // worlds the file holds become entities (context/instances.md), a file without one root gets
+    // one — the world is then changed, its next save writes the root — and the script containers
+    // follow the loaded script build (classes and fields by its manifest). `source` is what the
+    // message names. Broken JSON leaves the world untouched.
+    bool loadWorld(World &world, const std::string &text, const path_t &path, const path_t &source) {
+        if (!Instances::load(world, text, path.empty() ? std::string("World") : path.stem().string())) {
+            LOG_ERROR_EDITOR("The file %s is not valid JSON and was not loaded.", source.string().c_str());
+            return false;
+        }
+        ScriptEngine *scripts = GameContext::getScriptEngine();
+        if (scripts && scripts->isLoaded()) {
+            const bool changed = world.isChanged();
+            world.updateScriptsAndFields();
+            world.setChanged(changed);
+        }
+        return true;
+    }
+
 } // namespace
+
+bool WorldFile::readInto(World &world, const path_t &path) {
+    std::string text;
+    if (!readText(path, text)) {
+        LOG_ERROR_EDITOR("World file not found: %s", path.string().c_str());
+        return false;
+    }
+    return loadWorld(world, text, path, path);
+}
 
 bool WorldFile::read(const path_t &path) {
     std::string text;
@@ -84,23 +112,11 @@ bool WorldFile::restore(const path_t &copy, const path_t &path, int64_t stamp) {
 
 bool WorldFile::load(const std::string &text, const path_t &path, const path_t &source) {
     // Broken JSON: the world in memory and its path are NOT touched — fix the file and repeat
-    // Reload; an accidental Save does not silently overwrite the broken file. The instances of
-    // worlds the file holds become entities here (context/instances.md). A file without one root
-    // gets one: the world is then changed — its next save writes the root.
-    if (!Instances::load(m_world, text, path.empty() ? std::string("World") : path.stem().string())) {
-        LOG_ERROR_EDITOR("The file %s is not valid JSON and was not loaded.", source.string().c_str());
-        return false;
-    }
+    // Reload; an accidental Save does not silently overwrite the broken file.
+    if (!loadWorld(m_world, text, path, source)) { return false; }
     m_path = path;
     m_root = 0;
     root();
-    // The script containers follow the loaded script build (classes and fields by its manifest).
-    ScriptEngine *scripts = GameContext::getScriptEngine();
-    if (scripts && scripts->isLoaded()) {
-        const bool changed = m_world.isChanged();
-        m_world.updateScriptsAndFields();
-        m_world.setChanged(changed);
-    }
     return true;
 }
 

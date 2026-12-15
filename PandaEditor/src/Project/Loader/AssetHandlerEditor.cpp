@@ -137,6 +137,43 @@ void AssetHandlerEditor::worldChanged(AssetId id, const Instances::Applied *forc
         if (m_registry.contains(world) && isLoaded(world)) { loadInternal(world, true); }
     };
     Instances::worldChanged(id, m_instanceWorlds ? m_instanceWorlds() : std::vector<World *>(), read, forced);
+    worldFilesChanged();
+}
+
+bool AssetHandlerEditor::worldHasMainCamera(AssetId id) {
+    std::vector<AssetId> seen; // a world that holds itself is not asked twice
+    return worldHasMainCamera(id, seen);
+}
+
+bool AssetHandlerEditor::worldHasMainCamera(AssetId id, std::vector<AssetId> &seen) {
+    if (std::find(seen.begin(), seen.end(), id) != seen.end()) { return false; }
+    seen.push_back(id);
+    const auto info = m_registry.find(id);
+    if (info == m_registry.end() || info->second.type != AssetType::WORLD) { return false; }
+    const Instances::FileSummary &summary = worldSummary(id);
+    if (summary.mainCamera) { return true; }
+    // By value: the summary of a placed world may be read on the way, and the map may move.
+    const std::vector<AssetId> placed = summary.placed;
+    for (AssetId world : placed) {
+        if (worldHasMainCamera(world, seen)) { return true; }
+    }
+    return false;
+}
+
+const Instances::FileSummary &AssetHandlerEditor::worldSummary(AssetId id) {
+    const path_t path = m_projectPath / assetPath(id);
+    WorldSummary &kept = m_worldSummaries[id];
+    if (!kept.stamp.isStale(path)) { return kept.summary; }
+    kept.stamp.sync(path); // before the text is read: a file written meanwhile is read again
+    kept.summary = {};
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    const std::streamoff size = file.is_open() ? static_cast<std::streamoff>(file.tellg()) : 0;
+    if (size <= 0) { return kept.summary; }
+    std::string text(static_cast<size_t>(size), '\0');
+    file.seekg(0);
+    file.read(text.data(), static_cast<std::streamsize>(text.size()));
+    Instances::summarize(text, kept.summary);
+    return kept.summary;
 }
 
 void AssetHandlerEditor::reloadLoadedShaders() {
@@ -777,6 +814,7 @@ void AssetHandlerEditor::closeProject() {
     m_editorMeta.clear();
     m_ownSidecars.clear();
     m_modelFiles.clear();
+    m_worldSummaries.clear();
     m_registry.clear();
     m_registeredAssets.clear();
     m_missingFiles.clear();

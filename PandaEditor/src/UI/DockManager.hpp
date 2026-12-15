@@ -109,6 +109,7 @@ public:
 
     void setPanelDirty(const std::string &id, bool dirty); // "unsaved" indicator (dot) on the panel's tab
     void setPanelTitle(const std::string &id, std::string title); // the tab title (the file of its document)
+    void setPanelIcon(const std::string &id, const std::string &icon); // the tab icon (what its document is)
 
     // --- The tabs of documents (transient). ---
     // The policy (which document, in which dock, deduplication) lives in the caller; docking is

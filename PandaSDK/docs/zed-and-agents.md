@@ -183,12 +183,12 @@ asset — a text file does that already; it has only what a file cannot do:
 
 | Tool | What it does |
 | --- | --- |
-| `status` | the project, Edit or Play, the open worlds, the unsaved documents, the viewports, the editor camera, the frame statistics, the shader features, the number of errors in the log |
+| `status` | the project, Edit or Play (`playing`: the world the game is in), the open worlds, the unsaved documents, the viewports, the editor camera, the frame statistics, the shader features, the number of errors in the log |
 | `reload` | the editor takes what changed on disk now, in front or not, and stops the game if it plays. Answers with what the editor logged |
 | `focus` | tells the editor that it is the application in front (`front: true`, it then takes what changes on disk by itself) or behind. An editor nobody is at (`--unattended`) is behind until told: for a test of what happens when the user comes back to the editor |
 | `screenshot` | a picture of a view of the world tab: `world` — the world through the editor camera, with the grid and the helper icons; `game` — the frame of the game through the main camera of the world, with the game UI; or `window` — the whole editor window with its panels. `width` scales it down (1280 by default), `wait` delays the shot, `file` also writes the PNG |
 | `logs` | the log of the editor and the engine: what the Output panel shows and the engine console. `since` returns only the new lines, `level` filters |
-| `play`, `stop` | Play and Stop |
+| `play`, `stop` | Play and Stop. `play` starts the game in the world on screen; `from: "startWorld"` starts it in the start world of the project, as the exported game starts, whatever world is on screen |
 | `build` | builds the C++ of the project the way the editor does and answers when the build has ended, with how it ended and what cmake said — the compiler errors are in the answer. `target`: `scripts` (the default, as the CMake panel builds them) or `export` (the game, for the target and the configuration the Export window shows); `action`: `build` (the default), `configure`, `clean`. Scripts that were built are loaded by the editor: no `reload` is needed after it |
 | `export` | the game as it will ship ([Exporting a game](export.md)). `action`: `cook` (the default) cooks the data of the game from the files of the project and answers with the account of it — the start world, what the pack holds by kind, its largest files, the warnings and the assets left out because nothing reaches them; `report` — the same account of the last cook; `files` — every file of the pack with its size (`filter`: a part of the path); `run` — plays the built game by itself for `frames` frames and answers with its log, how it ended and the picture of its last frame. A full check is `export` cook, `build` with `target: "export"`, `export` run |
 | `camera` | where the editor camera of the World view is; `position` moves it, `target` turns it to a point |

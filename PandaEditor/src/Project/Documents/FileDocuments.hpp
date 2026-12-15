@@ -99,6 +99,10 @@ public:
     }
     WorldFile *findWorld(uint32_t id);
     WorldFile *findWorld(const path_t &path); // the open world of this file
+    // The world of a file as the editor holds it, copied into `world`: the open document of the
+    // file with its unsaved edits, else the file itself. What the game plays when it starts in a
+    // world of the project or goes to one. false — the file could not be read: `world` is untouched.
+    bool copyWorld(const path_t &path, World &world);
     // A file or a folder of the project moved (AssetHandlerEditor::movePath): the open worlds in
     // it follow it, and so does the start world of project.json — the file is written at
     // once when the settings have no other unsaved edit, else the next Save writes it with them.

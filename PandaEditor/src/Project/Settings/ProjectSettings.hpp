@@ -9,18 +9,23 @@
 
 namespace Panda {
 
+// The camera of the editor in a world: where it stands, and the way it is controlled — going
+// round the selection, or (false) flying (Panda::CameraController).
 struct EditorCameraSettings : public Rain::Codable {
     Vec3 position;
     Quat rotation;
+    bool orbit = false;
 
     RAIN_FIELDS_BEGIN(EditorCameraSettings)
     RAIN_FIELD(position)
     RAIN_FIELD(rotation)
+    RAIN_FIELD(orbit)
     RAIN_FIELDS_END
 
     void reset() {
         position = {0, 0, 0};
         rotation = {0, 0, 0, 0};
+        orbit = false;
     }
 };
 
@@ -85,13 +90,15 @@ struct SessionWorld final : public Rain::Codable {
 // project opens with no world), and the one that was active; what the Export window was last set to — the target
 // ("macos", "ios", "ios-device", "windows": the platform of its build folder) and the
 // configuration ("debug", "release"); empty — the defaults of the machine; the folder the Content
-// Browser showed (relative to the project; empty — Assets).
+// Browser showed (relative to the project; empty — Assets); where Play starts the game — in the
+// start world of the project, or (false) in the world on screen.
 struct ProjectSession final : public Rain::Codable {
     std::vector<SessionWorld> worlds;
     std::string activeWorld;
     std::string exportTarget;
     std::string exportConfiguration;
     std::string contentBrowserFolder;
+    bool playStartWorld = false;
 
     RAIN_FIELDS_BEGIN(ProjectSession)
     RAIN_FIELD(worlds)
@@ -99,6 +106,7 @@ struct ProjectSession final : public Rain::Codable {
     RAIN_FIELD(exportTarget)
     RAIN_FIELD(exportConfiguration)
     RAIN_FIELD(contentBrowserFolder)
+    RAIN_FIELD(playStartWorld)
     RAIN_FIELDS_END
 };
 

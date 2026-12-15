@@ -52,6 +52,11 @@ public:
     virtual void revealAsset(Panda::AssetId id) = 0;
     virtual void revealEntity(Panda::UUID id) = 0;
     virtual void selectEntity(Panda::UUID id) = 0; // selection in the editor → the inspector of the world tab
+    // The icon of an asset of the project (a name of the icon library): of its kind
+    // (EditorExtensions::assetKinds), and for a world what it is in the project — the world the
+    // game starts in, a world with a main camera, a part of other worlds. nullptr — the project
+    // has no such asset (none, or one built into the engine: its kind names the icon).
+    virtual const char *assetIcon(Panda::AssetId id) = 0;
     // Asset thumbnail (material — a sphere, texture — a picture); invalid — none or still baking.
     virtual PandaUI::TextureHandle assetThumbnail(Panda::AssetId id) = 0;
     // The face of a font asset in the editor's own UI (the preview of the font tab); Sans when the

@@ -75,7 +75,8 @@ public:
     // A new project of the template, named `name`, in `path`, opened (false — see openProject).
     bool createProject(const std::string &name, const path_t &path, std::string *problem = nullptr);
     // The session of the open project (.Panda/session.json): the worlds are the documents' to
-    // say when it is written; what the Export window is set to is kept here as it is chosen.
+    // say when it is written; what the Export window is set to, the folder of the Content Browser
+    // and the choice of the Play menu are kept here as they are chosen.
     const ProjectSession &projectSession() const {
         return m_projectSession;
     }
@@ -85,6 +86,9 @@ public:
     }
     void setContentBrowserFolder(std::string folder) { // relative to the project
         m_projectSession.contentBrowserFolder = std::move(folder);
+    }
+    void setPlayStartWorld(bool startWorld) { // where Play starts the game (the Play menu)
+        m_projectSession.playStartWorld = startWorld;
     }
     const std::vector<RecentProject> &getRecentProjectsList();
     bool hasOpenedProject();

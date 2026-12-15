@@ -491,6 +491,41 @@ std::string collapse(const std::string &expanded) {
     return Rain::writeJson(document, Rain::JsonLayout::Pretty);
 }
 
+namespace {
+
+    // The object holds a camera the game would look through. In an entity of a file a camera is
+    // the main one unless it says otherwise (the default of the component); in what an instance
+    // differs in — `whole` is false — only a camera that says so: the patch of another field
+    // leaves the camera what its world made it.
+    bool holdsMainCamera(const Json &object, bool whole) {
+        const Json *camera = object.find(CAMERA);
+        if (camera == nullptr || !camera->isObject()) { return false; }
+        const Json *main = camera->find(MAIN);
+        return main != nullptr && main->isBool() ? main->getBool() : whole;
+    }
+
+} // namespace
+
+bool summarize(const std::string &file, FileSummary &summary) {
+    summary = {};
+    Json document;
+    if (!Rain::parseJson(file, document)) { return false; }
+    const Json *entities = document.find(ENTITIES);
+    if (entities == nullptr || !entities->isArray()) { return true; }
+    std::set<AssetId> placed;
+    for (const Json &entity : entities->items()) {
+        const bool entry = entity.find(WORLD) != nullptr;
+        summary.mainCamera = summary.mainCamera || holdsMainCamera(entity, !entry);
+        if (!entry) { continue; }
+        placed.insert(idIn(entity, WORLD));
+        const Json *overrides = entity.find(OVERRIDES);
+        if (overrides == nullptr || !overrides->isArray()) { continue; }
+        for (const Json &part : overrides->items()) { summary.mainCamera = summary.mainCamera || holdsMainCamera(part, false); }
+    }
+    summary.placed.assign(placed.begin(), placed.end());
+    return true;
+}
+
 bool load(World &world, const std::string &text, const std::string &rootName, bool *madeRoot) {
     Json document;
     if (!Rain::parseJson(text, document)) { return false; }

@@ -45,6 +45,18 @@ void loadTemplate(AssetId placed, const std::string &text, const std::string &ro
 bool expand(const std::string &file, std::string &expanded);
 std::string collapse(const std::string &expanded);
 
+// What the text of a world file says of its world without the world being read: whether the file
+// holds a main camera — an entity of it is one, or an instance of it is made one — and the worlds
+// it places. A placed world gives its main camera to a world that has none, so a world has a
+// camera for the game when its file holds one or a world it places has one. For what the editor
+// shows of a file it has not opened: a world with a camera of its own is told from a part of
+// other worlds. false — the text is not JSON.
+struct FileSummary final {
+    bool mainCamera = false;
+    std::vector<AssetId> placed; // each once, ascending
+};
+bool summarize(const std::string &file, FileSummary &summary);
+
 // ---- The patch of an object -----------------------------------------------------------------
 // What an instance differs in from its world is a patch of the object a world file would hold
 // for the entity. An object is compared key by key (a key of the patch replaces or adds, null

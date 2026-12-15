@@ -10,6 +10,7 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <unordered_set>
 #include <vector>
 
 namespace Panda {
@@ -96,7 +97,7 @@ namespace RenderSystem {
         ) const;
         // The box of the world around the collected meshes — all of them, or those of the given
         // entities. false — none of them has bounds (nothing to frame).
-        bool bounds(glm::vec3 &outMin, glm::vec3 &outMax, const std::vector<UUID> *entities = nullptr) const;
+        bool bounds(glm::vec3 &outMin, glm::vec3 &outMax, const std::unordered_set<UUID> *entities = nullptr) const;
 
     private:
         // Entities of one mesh and one material: the items m_together[first, first + count).

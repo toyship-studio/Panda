@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace Editor {
 class EditorController; // coordinator of the PandaUI editor
@@ -115,15 +116,25 @@ public:
     bool isModalOpen();
 
     // ---- The worlds and the game. The open worlds are documents().worlds(); one is active and
-    // ---- edited. Play runs a copy of the active world (PlaySession); Stop drops the copy and
-    // ---- returns to the world being edited. Each does nothing when it is already so.
-    void play();
+    // ---- edited. Play runs a copy of a world (PlaySession) in the tab of the active one: of that
+    // ---- world, or of the start world of the project as the editor holds it — its open tab with
+    // ---- the unsaved edits, else its file. Stop drops the copy and returns to the world being
+    // ---- edited, the tab showing what it showed. Each does nothing when it is already so.
+    void play(PlayFrom from = PlayFrom::World);
+    // The file of the world the game is in: the one on screen it was copied from, the start
+    // world, a world a script went to. Empty — no game, or a world that has no file yet.
+    path_t playingWorldFile();
+    // Why Play cannot start in the start world of the project: it names none, or its file is not
+    // a world of the project. Empty — it can.
+    std::string startWorldProblem();
+    // The name of the start world of the project (its file without the extension); empty — none.
+    std::string startWorldName();
     // Play with the scripts as they are written (the toolbar, F5, the MCP server): their sources
     // changed since the library was built (ProjectLoader::isScriptsBuildBehind) — the build starts,
     // and the game follows it when it succeeds, as an IDE builds before it runs. true — the game
     // waits for that build. ask — a build that fails asks whether to play the last one (the user at
     // the screen); without it the game just does not start, and the log says why (an agent).
-    bool buildBeforePlay(bool ask);
+    bool buildBeforePlay(bool ask, PlayFrom from = PlayFrom::World);
     bool isWaitingToPlay() const {
         return m_playAfterBuild;
     }
@@ -153,7 +164,7 @@ public:
     World *panelsWorld() {
         return isPlaying() || hasWorld() ? shownWorld() : nullptr;
     }
-    // Not while the game plays: it plays a copy of the active world, and that world stays.
+    // Not while the game plays: it is shown in the tab of the active world, and that world stays.
     void activateWorld(WorldFile &world);
     void closeWorld(WorldFile &world); // drops it from memory; its tab has asked about the edits
     void openWorldAsset(AssetId worldAsset); // a world file in a tab of its own (an open one is activated)
@@ -170,6 +181,10 @@ public:
     void rectSelect(PandaUI::Point start, PandaUI::Point current, bool additive, Editor::RectSelectPhase phase);
     void resetCamera();    // the camera frames the world again
     void focusSelection(); // the camera frames the selected entities
+    // The way the camera of the world on screen is controlled: round the selection, or (false)
+    // flying (CameraController). It stays with the world, as the place of the camera does.
+    void setCameraOrbiting(bool orbiting);
+    bool isCameraOrbiting();
 
     // ---- The application and the project.
     void closeAppRequest(); // asks about the unsaved edits first
@@ -250,8 +265,19 @@ private:
     // The editor shows another world, or the same one with another content: the selection, the
     // entity tabs and the panels follow.
     void worldDidChange();
-    std::string worldDisplayName(); // the name of the open world for the UI (the file / Untitled World); empty — none
-    void showDocumentName();        // the chrome is told which document is in front
+    // The name of the world on screen for the UI: the file of the open world (Untitled World
+    // without one), in Play the world the game is in; empty — none.
+    std::string worldDisplayName();
+    void showDocumentName(); // the chrome is told which world is in front
+    // The start world of the project when Play from it is a copy of another world than the one on
+    // screen; 0 — the start world is on screen (or there is none): the world on screen is played.
+    AssetId startWorldToPlay();
+    // A world placed in the world of the game follows its file: the log names the open ones
+    // whose unsaved changes the game does not show.
+    void noteUnsavedPlacedWorlds(const WorldFile *played);
+    bool lookFromMainCamera(World &world); // the editor camera stands where the main camera of the world does
+    bool selectionBounds(glm::vec3 &center, float &radius); // the sphere around the selected entities
+    std::optional<glm::vec3> orbitPivot();                  // the middle of the selection, while it is in the frame
     // A Build of the scripts succeeded: the editor loads the new library — at once, or when the
     // game stops (a playing game runs the code of the loaded one).
     void scriptsWereBuilt();
@@ -296,13 +322,24 @@ private:
     void followDiskWatchEvent(const Fern::Event &event);
 
     World m_noWorld; // what the editor points at while no world is open: empty, never edited
-    // The game inside the editor: the playing copy of the active world, its UI and its input.
-    // Which camera the frame is seen through is the business of the viewports.
+    // The game inside the editor: the playing copy of a world, its UI and its input. Which
+    // camera the frame is seen through is the business of the viewports.
     PlaySession m_play;
+    // The game began in another world than the one on screen (the start world): what the tab
+    // showed of its own world — the tree, the selection, the camera — comes back with Stop.
+    bool m_playLeftWorld = false;
+    EditorCameraSettings m_cameraBeforePlay;
+    AssetId m_namedPlayWorld = AssetId(0);   // the world of the game the Hierarchy is named after
     bool m_scriptsBuiltWhilePlaying = false; // the new library is loaded when the game has stopped
     bool m_playAfterBuild = false;           // Play waits for the build of the scripts (buildBeforePlay)
     bool m_waitShown = false;                // …and the strip says so
     bool m_playAfterBuildAsks = false;       // its failure asks whether to play the last build
+    PlayFrom m_playAfterBuildFrom = PlayFrom::World; // …and where that game starts
+    // The pivot of the gesture that takes the camera round the selection (orbitPivot).
+    std::optional<glm::vec3> m_pivot;
+    uint64_t m_pivotSelection = 0;  // Selection::version it was found at
+    uint64_t m_pivotTransforms = 0; // …and Selection::transformVersion
+    float m_pivotHold = 0.f;        // seconds the gesture is still the same one without a turn
     Editor::ScenePointer m_scenePointer; // the pointer over the Scene surface this frame (the gizmo, the tools)
     // Every file the editor holds in memory: the settings of the editor and of the project, the
     // open worlds, the asset documents (Project/Documents/FileDocuments.hpp). Before the loader:

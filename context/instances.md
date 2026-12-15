@@ -150,6 +150,10 @@ Apply, making and unpacking one.
   compares every entity with its source there. **Overrides are not kept anywhere: they are the
   difference, found when the file is written.** A value set back to what the placed world has
   is not an override.
+- `Instances::summarize(text, summary)` — what the text of a file says of its world without a
+  world being made of it: whether the file holds a main camera (an entity of it is one, or an
+  instance of it is made one) and the worlds it places. For what the editor shows of a file it
+  has not opened — the icon of a world.
 - A world the project does not have (a deleted file): the entry is kept as it was read and
   written back; the world gets a lone entity in its place ("Missing World"). A world that holds
   itself, directly or through another, is refused when it is read — that instance is left out,
@@ -214,6 +218,12 @@ Apply, making and unpacking one.
   is framed by the camera of the editor when its tab opens, and its Game view shows it through
   that camera with a note over the frame ("No main camera: the editor camera is shown") for as
   long as the world has none — a script of the game may place one.
+- **A part is seen in the game without leaving it**: Play from Start World, in the menu of
+  Play, plays the start world of the project in the tab of the part, and Stop brings the part
+  back (`context/architecture.md`, "Where Play starts"). A placed world follows its file there
+  as everywhere, so the game shows the part as it was saved: Play names in the log the open
+  worlds placed in the game whose unsaved edits it does not show
+  (`EditorLayer::noteUnsavedPlacedWorlds`).
 - **The stage** goes with the camera of the editor: the World view, and the Game view of a world
   without a main camera, show a world that has no main sky under the studio sky of the editor
   (`WorldView::setStageSky`: the default sky, the studio picture) — a part such as a lamp is lit
@@ -223,6 +233,12 @@ Apply, making and unpacking one.
   takes by itself only a world that has a main camera (`FileDocuments::syncStartWorld`). Any
   world is made the start world by hand: "Set as Start World" in the menu of its file in the
   Content Browser, the Start World row of the Export window and of the project settings.
+- **The icon of a world file says what the world is**: the start world of the project (the
+  globe with the sign of Play), a world with a main camera (the globe), a world without one
+  (the sign of an instance: a part of other worlds) — in the Content Browser, on the tab of the
+  world and in a field that names it (`EditorHost::assetIcon`; `context/architecture.md`, "The
+  icon of a world file"). A world whose camera comes with a world it places — a level with
+  the player in it — is a world with a camera.
 - In the Hierarchy the entities of an instance are drawn in the accent color, its root with
   the sign of an instance (`Ic::Instance`); an addition keeps the look of a plain entity with a
   `+` over the lower corner of its icon (the topmost entity of the addition).
@@ -348,10 +364,14 @@ are a smoke check too: a ray stops on the trunk where a tree stands.
   holds a quaternion).
 - A world dropped into the viewport stands where its root says, not under the pointer (a
   dropped model does the same). The Hierarchy takes no drop of a world.
-- The Content Browser shows a world by the sign of its kind, not by a picture of it; the kind
-  of a file no longer tells a part from a level — folders do. The lists that choose a world
-  (the start world, the world of an emitter or of a tree layer) show every world alike for the
-  same reason.
+- The Content Browser shows a world by a sign — the start world, a world with a main camera, a
+  part — not by a picture of it. The lists that choose a world (the start world, the world of
+  an emitter or of a tree layer) show every world alike: their rows are made for the whole
+  project at once, and reading every world file to open a list does not scale.
+- A placed world follows its file in the game as well: a part with unsaved edits is played from
+  the start world as it was saved (the log says so). A game that showed the unsaved part
+  would need the same of the editor: a world that follows the open document of a world it
+  places, not its file.
 - A placed world is read whole with the world that holds it: nesting divides a large location
   among its files and its authors, it does not stream it. Loading the parts of a location by
   distance is the world streaming of `context/architecture.md` ("Open items"), and the instance
