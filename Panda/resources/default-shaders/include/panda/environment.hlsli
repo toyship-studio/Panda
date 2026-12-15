@@ -3,19 +3,15 @@
 // feature off the include is a compile error.
 //
 // System textures:
-//   environmentMap      — the map itself (equirect: the top of the image is the zenith,
-//                         u = atan2(z, x)): the map the sky of the world names, or the sky of the
-//                         air the engine draws for a sky that names none;
+//   environmentMap      — the map itself: the sky of the world drawn into it (Panda::SkyMap,
+//                         panda/sky.hlsli) — equirect, the top of the image is the zenith,
+//                         u = atan2(z, x);
 //   environmentLighting — the light of the map, baked by the engine (Panda::EnvironmentLighting):
 //                         an atlas of equirect tiles, environmentTiles[0..4] — the radiance
 //                         prefiltered with the GGX lobe of roughness 0.2, 0.4 … 1,
 //                         environmentTiles[5] — the irradiance over pi.
-// environmentParams: x — exposure of the map (the sky and its light together), y — the highest mip
-// of the map, z — 1 when the light is baked, else 0 (a world without a sky, the first frames of
-// a map): the functions below then return black.
-// environmentSunDirection: xyz — toward the sun of the sky of the air, w — the cosine of half its
-// disc (above 1 — the sky draws no disc: a map has its own sun); environmentSunRadiance: rgb —
-// the light of the disc. The sky shader draws it; a lit shader has the sun in panda/lights.hlsli.
+// environmentParams: x — the highest mip of the map, y — 1 when the light is baked, else 0 (a
+// world without a sky, the first frame of a sky): the functions below then return black.
 //
 // A lit shader does not read the atlas itself:
 //   environmentDiffuse(normal)               — the light of the sky on a matte surface; multiply
@@ -43,15 +39,14 @@ float3 environmentTile(int tile, float2 uv) {
     return environmentLighting.SampleLevel(environmentLightingSampler, rect.xy + uv * rect.zw, 0.0).rgb;
 }
 
-// The light of the environment on a matte surface with this normal (the irradiance over pi, with
-// the exposure of the map): multiply by the diffuse albedo.
+// The light of the environment on a matte surface with this normal (the irradiance over pi):
+// multiply by the diffuse albedo.
 float3 environmentDiffuse(float3 normal) {
-    return environmentTile(5, environmentUv(normal)) * environmentParams.x;
+    return environmentTile(5, environmentUv(normal));
 }
 
 // The light of the environment a surface of this roughness reflects along `reflected` (the
-// radiance of the map prefiltered with the GGX lobe, with the exposure of the map): multiply by
-// the reflectance of the surface.
+// radiance of the map prefiltered with the GGX lobe): multiply by the reflectance of the surface.
 float3 environmentSpecular(float3 reflected, float roughness) {
     const float2 uv = environmentUv(reflected);
     // The mip of the map a mirror needs: by the angle a pixel covers (the derivatives of uv break
@@ -69,12 +64,12 @@ float3 environmentSpecular(float3 reflected, float roughness) {
         const float pixelMip = log2(max(radiansPerPixel * mapSize.x * 0.1591549, 1.0e-6));
         const float mapMip = max(pixelMip, level * tileMip);
         const float2 mapUv = float2(uv.x, environmentPoleClamp(uv.y, mapSize.y, max(mapMip, 0.0)));
-        const float3 sharp = environmentMap.SampleLevel(environmentMapSampler, mapUv, mapMip).rgb * environmentParams.z;
+        const float3 sharp = environmentMap.SampleLevel(environmentMapSampler, mapUv, mapMip).rgb * environmentParams.y;
         radiance = lerp(sharp, environmentTile(0, uv), level * level);
     } else {
         const int lower = min(int(level) - 1, 4);
         const int upper = min(lower + 1, 4);
         radiance = lerp(environmentTile(lower, uv), environmentTile(upper, uv), frac(level));
     }
-    return radiance * environmentParams.x;
+    return radiance;
 }

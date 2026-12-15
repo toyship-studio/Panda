@@ -8,7 +8,7 @@
 
 namespace Panda::Scripting {
 
-constexpr uint32_t SCRIPT_ABI_VERSION = 40;
+constexpr uint32_t SCRIPT_ABI_VERSION = 41;
 
 using ClearFn = void (*)();
 using InstantiateScriptFn = Handle (*)(Handle entityHandle, const char *name);
@@ -118,6 +118,9 @@ using CameraComponentGetBloomFn = void (*)(Handle entityHandle, uint32_t *enable
 using MaterialSetFloatValueFn = void (*)(Handle materialHandle, const char *name, float value);
 using MaterialSetVec4ValueFn = void (*)(Handle materialHandle, const char *name, float r, float g, float b, float a);
 using MaterialSetTextureValueFn = void (*)(Handle materialHandle, const char *name, Handle textureHandle);
+// v41: the value of a field as the material draws it (its own, or the one it takes from a parent);
+// `fallback` when it has no float field of that name.
+using MaterialGetFloatValueFn = float (*)(Handle materialHandle, const char *name, float fallback);
 
 using TextureReadPixelsRGBA8Fn =
     uint32_t (*)(Handle textureHandle, uint32_t *width, uint32_t *height, void *destination, uint32_t destinationSize);
@@ -142,13 +145,10 @@ using MeshDeleteFn = void (*)(Handle meshHandle);
 // as long as the contribution is loaded. nullptr — no such contribution or a wrong version.
 using HostApiTableFindFn = const void *(*)(const char *name, uint32_t version);
 
-// v35: the pointer in the view of the game, the lamps, the light of the environment (its map and
-// exposure), the field of view of a camera.
+// v35: the pointer in the view of the game, the lamps, the field of view of a camera.
 using InputGetMousePositionFn = void (*)(float *x, float *y);
 using InputGetMouseScrollFn = void (*)(float *x, float *y);
 using PointLightComponentSetFn = void (*)(Handle entityHandle, float r, float g, float b, float intensity, float radius, bool enabled);
-using SkyComponentSetEnvironmentIntensityFn = void (*)(Handle entityHandle, float intensity);
-using SkyComponentSetEnvironmentMapFn = void (*)(Handle entityHandle, Handle textureId);
 using CameraComponentSetFieldOfViewFn = void (*)(Handle entityHandle, float degrees);
 using CameraComponentGetFieldOfViewFn = float (*)(Handle entityHandle);
 
@@ -161,13 +161,13 @@ using MeshReadFn = bool (*)(
     uint32_t indexCapacity, uint32_t *indexCount
 );
 
-// v38: a copy of what a handle names, with everything under it — a new instance of a prefab (a
-// field of the type entity that holds one: the handle is the id of the prefab asset), or a
-// duplicate of an entity of the world. `parent` — the entity the copy stands under (0 — a prefab
-// makes a root of the world, a duplicate stands next to its original). `position` (x, y, z) and
-// `rotation` (w, x, y, z) of the root in the space of its parent; null — as the original has
-// them. The scripts of the copy are created and started before the call returns. 0 — nothing
-// was made: the handle names neither.
+// v38: a copy of what a handle names, with everything under it — a new instance of a world (the
+// handle is the id of the world asset: WorldAPI::instantiate of a WorldHandle), or a duplicate of
+// an entity of the world. `parent` — the entity the copy stands under (0 — an instance stands at
+// the top of the world, a duplicate next to its original). `position` (x, y, z) and `rotation`
+// (w, x, y, z) of the root in the space of its parent; null — as the original has them. The
+// scripts of the copy are created and started before the call returns. 0 — nothing was made: the
+// handle names neither.
 using WorldInstantiateFn = Handle (*)(Handle original, Handle parent, const float *position, const float *rotation);
 // v39: a short tap felt in the hand (Fern::playHaptic): 0 light, 1 medium, 2 heavy.
 using HapticsPlayFn = void (*)(uint32_t haptic);
@@ -313,10 +313,8 @@ struct ScriptHostApi final {
     InputGetMousePositionFn input_GetMousePosition = nullptr;
     InputGetMouseScrollFn input_GetMouseScroll = nullptr;
     PointLightComponentSetFn pointLightComponent_Set = nullptr;
-    SkyComponentSetEnvironmentIntensityFn skyComponent_SetEnvironmentIntensity = nullptr;
     CameraComponentSetFieldOfViewFn cameraComponent_SetFieldOfView = nullptr;
     CameraComponentGetFieldOfViewFn cameraComponent_GetFieldOfView = nullptr;
-    SkyComponentSetEnvironmentMapFn skyComponent_SetEnvironmentMap = nullptr;
     // v36
     MeshReadFn mesh_Read = nullptr;
     // v38
@@ -326,6 +324,8 @@ struct ScriptHostApi final {
     // v40: the settings of the world are components — the sky of an entity in the place of the
     // lighting of the world; the main one of a kind (the camera, the sun, the sky, the wind).
     EntitySetMainFn entity_SetMain = nullptr;
+    // v41: the sky is a material — the environment map and its exposure left the sky component.
+    MaterialGetFloatValueFn material_GetFloatValue = nullptr;
 };
 
 using LoadScriptPluginFn = const ScriptPluginApi *(*)(const ScriptHostApi *hostApi);

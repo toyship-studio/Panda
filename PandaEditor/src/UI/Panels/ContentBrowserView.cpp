@@ -1123,7 +1123,7 @@ void ContentBrowserView::showContextMenu(Entry *entry, Point position) {
                 if (Entry *target = m_dataSource.findEntry(path)) { showRenameDialog(*target, position); }
             });
         }
-        if (typeOfClicked == "mesh" || typeOfClicked == "prefab") { // into the world on screen: entities of a model, an instance of a prefab
+        if (typeOfClicked == "mesh" || typeOfClicked == "world") { // into the world on screen: entities of a model, an instance of a world
             std::vector<Panda::AssetId> meshes;
             for (Panda::AssetId targetId : targets) {
                 if (assetTypeOf(targetId) == typeOfClicked) { meshes.push_back(targetId); }

@@ -4,7 +4,7 @@
     "name": "Particles",
     "version": "0.3.0",
     "authors": ["Andreichev Michail"],
-    "description": "CPU particle emitters: rate, lifetime, cone spread, gravity, turbulence, size and color over life; camera-facing textured quads or the meshes of a prefab; bursts from scripts.",
+    "description": "GPU particle emitters without state: rate, lifetime, cone spread, gravity, turbulence, size and color over life; quads of any particle material or the meshes of a world, one draw per kind; bursts from scripts.",
     "category": "effects",
     "tags": ["particles", "vfx", "emitter"],
     "license": "LicenseRef-Panda-Engine-License-1.0",

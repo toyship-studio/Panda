@@ -11,8 +11,8 @@
 namespace Panda {
 
 // Several commands as one step of the history: executed in the order they were added, undone the
-// other way round. A Revert of a whole instance of a prefab takes its additions out and brings
-// its entities to the prefab in one step.
+// other way round. A Revert of a whole instance of a world takes its additions out and brings
+// its entities to the world in one step.
 class CompositeCommand final : public WorldCommand {
 public:
     template<typename Command>

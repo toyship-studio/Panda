@@ -147,7 +147,7 @@ void instantiate(World &world) {
 void instantiate(World &, const std::vector<Entity> &entities) {
     ScriptEngine *scriptEngine = GameContext::getScriptEngine();
     if (!scriptEngine || !scriptEngine->isLoaded()) { return; }
-    // The entities came from elsewhere — a prefab, a copy made in another build of the scripts:
+    // The entities came from elsewhere — a world, a copy made in another build of the scripts:
     // their containers follow the classes that are loaded now, like those of a world at its load.
     const ScriptBundleManifest manifest = scriptEngine->getManifest();
     for (Entity entity : entities) {

@@ -14,7 +14,6 @@ namespace Panda::Particles::Resources {
 AssetRef<ShaderAsset> shader;
 AssetRef<MaterialAsset> material;
 std::unique_ptr<RuntimeMesh> quadMesh;
-Miren::VertexLayoutHandle instanceLayout{MIREN_INVALID_HANDLE};
 
 namespace {
     const AssetId SHADER_ID = 0xE0000100u;
@@ -24,25 +23,21 @@ namespace {
         shader = handler.createAsset<ShaderAsset>(SHADER_ID, "particles-shaders/particles.vert", "particles-shaders/particles.frag");
         MaterialData data;
         data.inputs = {
-            MaterialField("baseColorTexture", MaterialFieldType::TEXTURE, StaticResources::whiteTexture.asBaseAsset(), true),
+            MaterialField("baseColorTexture", MaterialFieldType::TEXTURE, AssetRef<Asset>()), // empty: drawn white
             MaterialField("alphaMode", MaterialFieldType::UINT, 2u),   // blend
             MaterialField("doubleSided", MaterialFieldType::UINT, 1u),
         };
         material = handler.createAsset<MaterialAsset>(MATERIAL_ID, data, shader);
+        // The shader as a template a material of a project may take ("Particle").
+        GameContext::getExtensions().shaderTemplates.add({SHADER_ID, "Particle", material});
         quadMesh = std::make_unique<RuntimeMesh>();
         quadMesh->update(makeQuad());
-        Miren::VertexBufferLayoutData instanceData;
-        instanceData.pushVec4(); instanceData.pushVec4(); instanceData.pushVec4(); instanceData.pushVec4(); // mat4
-        instanceData.pushVec4(); // color
-        instanceLayout = Miren::createVertexLayout(instanceData);
     }
 
     void release() {
         shader.reset();
         material.reset();
         quadMesh.reset();
-        if (instanceLayout.isValid()) { Miren::deleteVertexLayout(instanceLayout); }
-        instanceLayout = Miren::VertexLayoutHandle{MIREN_INVALID_HANDLE};
     }
 }
 
@@ -64,6 +59,9 @@ ResourceProvider provider() {
   resources are already alive (a module loaded on project open) is initialized at once.
 - `release` runs in `deinitStaticResources`, before the core releases its own; it resets
   every `AssetRef` and deletes the Miren handles the module created.
+- A texture field of a template is left empty: a material that names no texture draws the field
+  white (a flat normal for `normalTexture`), and its tab says "None". A template that named a
+  placeholder of the engine would show a reference to nothing in every material made from it.
 - The ids are persisted: a project material stores the id of its shader in its `.mat`
   (`shader`), so a static shader id never changes. A module takes its ids from
   the `0xE0000000` range (the particles start at `0xE0000100`; take the next free hundred);
@@ -139,7 +137,12 @@ What a system submits in the scene pass (`WorldSystem::submit`, [World systems](
   for many instances; the instance stream is a vertex buffer in `instanceLayout` (for plain
   transforms `StaticResources::instanceMat4Layout`, the columns of a `glm::mat4`), the shader
   declares the instance attributes after the vertex ones. Instances are drawn in `DEFAULT`
-  and `SHADOW_DEPTH` and are neither picked nor outlined.
+  and `SHADOW_DEPTH` and are neither picked nor outlined;
+- `submitParticles(mesh, material, values, records, count)` — particles, without a stream: the
+  values of the emitters of one kind (`ParticleUbo`) and the records of their births
+  (`ParticleRecord`), each particle computed by the vertex shader (`panda/particles.hlsli`);
+  `submitParticles(part, values, records, count)` draws a part of an `InstancedModel` so. The
+  module Particles is the user.
 
 Miren resources a system creates per world (instance buffers) live in the world context and
 are deleted in its destructor; the editor has two worlds and the smoke test several.

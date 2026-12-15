@@ -112,7 +112,7 @@ void showRestoreDialog(
     std::function<void()> onDiscard
 ) {
     if (!context || documents.empty()) { return; }
-    // "world "Forest", prefab "Tree" and 2 more": a few names, then a count.
+    // "world "Forest", world "Tree" and 2 more": a few names, then a count.
     constexpr size_t NAMED = 3;
     const size_t named = documents.size() <= NAMED + 1 ? documents.size() : NAMED;
     std::string list;

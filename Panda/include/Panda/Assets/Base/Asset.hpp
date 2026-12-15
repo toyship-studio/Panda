@@ -2,6 +2,7 @@
 
 #include <Foundation/Foundation.hpp>
 #include "Panda/Base/UUID.hpp"
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 
@@ -26,7 +27,6 @@ struct AssetType final {
     static const AssetType WORLD;
     static const AssetType POSTPROCESSING;
     static const AssetType FONT;
-    static const AssetType PREFAB;
 };
 
 inline const AssetType AssetType::NONE{0};
@@ -38,8 +38,7 @@ inline const AssetType AssetType::RUNTIME_MESH{5};
 inline const AssetType AssetType::IMPORTED_MESH{6};
 inline const AssetType AssetType::WORLD{7};
 inline const AssetType AssetType::POSTPROCESSING{8};
-inline const AssetType AssetType::FONT{11}; // 9 is the terrain of the Terrain module, 10 stays unused
-inline const AssetType AssetType::PREFAB{12};
+inline const AssetType AssetType::FONT{11}; // 9 is the terrain of the Terrain module, 10 and 12 stay unused
 
 using AssetId = UUID;
 
@@ -47,14 +46,23 @@ using AssetId = UUID;
 class Asset {
 public:
     Asset(AssetType type)
-        : m_type(type) {}
+        : m_type(type)
+        , m_serial(++s_serials) {}
     Asset()
-        : m_type(AssetType::NONE) {}
+        : m_type(AssetType::NONE)
+        , m_serial(++s_serials) {}
 
     virtual ~Asset() = default;
 
     AssetType getType() {
         return m_type;
+    }
+
+    // Which object of the process this is: an asset read again is another object under the same
+    // id, with another serial — what was made from the old one (a picture drawn with a shader,
+    // the light of a texture) is made again. Never 0.
+    uint64_t serial() const {
+        return m_serial;
     }
 
     // Editor document: there are unsaved edits in memory. Set by asset edits,
@@ -66,6 +74,10 @@ public:
 
 protected:
     AssetType m_type;
+
+private:
+    inline static std::atomic<uint64_t> s_serials{0};
+    uint64_t m_serial;
 };
 
 } // namespace Panda

@@ -139,14 +139,14 @@ namespace {
         return true;
     }
 
-    // A tree layer is its prefab when it names one; otherwise its mesh.
-    bool isPrefabLayer(const TreeLayer &layer) {
-        return layer.prefab.getId() != 0;
+    // A tree layer is its world when it names one; otherwise its mesh.
+    bool isWorldLayer(const TreeLayer &layer) {
+        return layer.world.getId() != 0;
     }
 
     uint64_t treeModelStamp(const TreeLayer &layer) {
-        return isPrefabLayer(layer) ? InstancedModel::stampOfPrefab(layer.prefab)
-                                    : InstancedModel::stampOfMesh(layer.mesh, layer.meshMaterial);
+        return isWorldLayer(layer) ? InstancedModel::stampOfWorld(layer.world)
+                                   : InstancedModel::stampOfMesh(layer.mesh, layer.meshMaterial);
     }
 
     // Matrix of a mat4 instance: position · yaw · scale — the origin of the model on the ground.
@@ -516,7 +516,7 @@ void TerrainFlora::ensureLayout() {
 }
 
 void TerrainFlora::ensureLayerResources(const FloraSettings &settings) {
-    // The model of a layer, made again when its source is another one (or the same prefab,
+    // The model of a layer, made again when its source is another one (or the same world,
     // loaded again): its places and its sizes are baked into the instance matrices and the
     // crowns; the key of the layer changes with the same stamp → block rebuild.
     const auto update = [](LayerModel &layer, uint64_t stamp, const auto &make) {
@@ -534,7 +534,6 @@ void TerrainFlora::ensureLayerResources(const FloraSettings &settings) {
         );
         layer.halfWidth = std::max(layer.halfWidth, 0.1f);
         layer.crown = FloraCrown::of(layer.model);
-        layer.leafFall = FloraLeafFall(layer.crown);
     };
     m_grassRenders.resize(settings.grass.size());
     for (size_t i = 0; i < settings.grass.size(); i++) {
@@ -558,9 +557,9 @@ void TerrainFlora::ensureLayerResources(const FloraSettings &settings) {
     m_treeModels.resize(settings.trees.size());
     for (size_t i = 0; i < settings.trees.size(); i++) {
         const TreeLayer &layer = settings.trees[i];
-        const bool prefab = isPrefabLayer(layer);
-        update(m_treeModels[i], treeModelStamp(layer), [&layer, prefab] {
-            return prefab ? InstancedModel::ofPrefab(layer.prefab) : InstancedModel::ofMesh(layer.mesh, layer.meshMaterial);
+        const bool placed = isWorldLayer(layer);
+        update(m_treeModels[i], treeModelStamp(layer), [&layer, placed] {
+            return placed ? InstancedModel::ofWorld(layer.world) : InstancedModel::ofMesh(layer.mesh, layer.meshMaterial);
         });
     }
 }
@@ -827,8 +826,7 @@ bool TerrainFlora::blockInSight(
     float scaleMax,
     float drawDistance,
     const glm::vec3 &localCameraPosition,
-    const glm::vec4 *frustumPlanes,
-    float margin
+    const glm::vec4 *frustumPlanes
 ) const {
     const glm::vec2 center(
         (static_cast<float>(blockX) + 0.5f) * BLOCK_SIZE, (static_cast<float>(blockZ) + 0.5f) * BLOCK_SIZE
@@ -837,7 +835,7 @@ bool TerrainFlora::blockInSight(
     if (toCamera - BLOCK_SIZE * 0.71f > drawDistance) { return false; }
     // A plant at the edge of the block reaches into the next one: a crown seen past the edge of
     // the view stands in a block that is not.
-    const float aside = layerModel.halfWidth * scaleMax + margin;
+    const float aside = layerModel.halfWidth * scaleMax;
     const glm::vec3 aabbMin(
         static_cast<float>(blockX) * BLOCK_SIZE - aside, block.minY - layerModel.depth * scaleMax,
         static_cast<float>(blockZ) * BLOCK_SIZE - aside
@@ -894,17 +892,6 @@ void TerrainFlora::submitTrees(
     const size_t layerCount = std::min(settings.trees.size(), m_treeModels.size());
     m_treesInSight.resize(layerCount);
     for (std::vector<glm::mat4> &stream : m_treesInSight) { stream.clear(); }
-    // The leaves the trees drop are of the scene pass, of the trees near the camera, and of the
-    // kinds that shed at this time of the year: the others gather nothing.
-    const bool scenePass = renderer.getMode() == RenderingMode::DEFAULT;
-    m_treesShedding.resize(layerCount);
-    for (std::vector<glm::mat4> &stream : m_treesShedding) { stream.clear(); }
-    std::vector<float> leafReach(layerCount, 0.f); // 0 — the layer sheds nothing now
-    for (size_t i = 0; scenePass && i < layerCount; i++) {
-        const FloraLeafFall &leafFall = m_treeModels[i].leafFall;
-        if (!settings.trees[i].enabled || !leafFall.falling()) { continue; }
-        leafReach[i] = std::min(m_distances.tree, leafFall.reach(settings.trees[i].scaleMax));
-    }
 
     const float drawDistance = m_distances.tree;
     const BlockRange rangeX = blockRange(localCameraPosition.x, drawDistance, BLOCK_SIZE, m_blocksX);
@@ -923,13 +910,6 @@ void TerrainFlora::submitTrees(
                     continue;
                 }
                 m_treesInSight[i].insert(m_treesInSight[i].end(), trees.begin(), trees.end());
-                if (leafReach[i] > 0.f &&
-                    blockInSight(
-                        block, bx, bz, m_treeModels[i], settings.trees[i].scaleMax, leafReach[i], localCameraPosition,
-                        frustumPlanes, FloraLeafFall::DRIFT
-                    )) {
-                    m_treesShedding[i].insert(m_treesShedding[i].end(), trees.begin(), trees.end());
-                }
                 if (!countStats) { continue; }
                 s_frameStats.instances += static_cast<uint32_t>(trees.size());
                 if (block.visibleStamp != m_frameStamp) {
@@ -977,20 +957,6 @@ void TerrainFlora::submitTrees(
                 static_cast<intptr_t>(stream.startVertex)
             );
         }
-    }
-
-    // The leaves the trees near the camera drop: a stream of where those trees stand, one draw
-    // per kind. What does not fit into the frame is not drawn.
-    for (size_t i = 0; i < layerCount; i++) {
-        const std::vector<glm::mat4> &trees = m_treesShedding[i];
-        const size_t count = std::min(trees.size(), static_cast<size_t>(Miren::availTransientVertexBuffer() / sizeof(glm::mat4)));
-        if (count == 0) { continue; }
-        Miren::TransientVertexBuffer stream;
-        Miren::allocTransientVertexBuffer(&stream, static_cast<uint32_t>(count * sizeof(glm::mat4)));
-        std::memcpy(stream.data, trees.data(), count * sizeof(glm::mat4));
-        m_treeModels[i].leafFall.submit(
-            renderer, transform, stream.handle, static_cast<uint32_t>(count), static_cast<intptr_t>(stream.startVertex)
-        );
     }
 }
 

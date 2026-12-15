@@ -6,7 +6,7 @@
 #include <Fern/Files/AtomicWrite.hpp>
 #include <Panda/Extensions/Extensions.hpp>
 #include <Panda/GameLogic/GameContext.hpp>
-#include <Panda/Prefabs/Prefabs.hpp>
+#include <Panda/Instances/Instances.hpp>
 
 #include <algorithm>
 #include <filesystem>
@@ -26,8 +26,11 @@ namespace {
         return !error && !relative.empty() && relative != "." && *relative.begin() != "..";
     }
 
-    // Starter content of a new world: camera, sun, reference sprite, sky.
+    // Starter content of a new world: under its root a camera, a sun, a reference sprite, a sky.
     void fillStarterContent(World &world) {
+        Entity root = world.instantiateEntity();
+        root.setName("World");
+
         Entity camera = world.instantiateEntity();
         camera.setName("Camera");
         camera.getTransform().setPosition({0.f, 0.f, 4.f});
@@ -45,6 +48,7 @@ namespace {
         Entity sky = world.instantiateEntity();
         sky.setName("Sky");
         sky.addComponent<SkyComponent>();
+        for (Entity entity : {camera, sun, sprite, sky}) { world.setParent(entity, root); }
         ScriptEngine *scripts = GameContext::getScriptEngine();
         if (scripts && scripts->isLoaded()) { world.updateScriptsAndFields(); }
         // The starter content is not an edit: an untouched new world closes without a question.
@@ -176,8 +180,8 @@ WorldFile &FileDocuments::newWorld() {
 }
 
 WorldFile *FileDocuments::openWorld(const path_t &path) {
-    if (path.extension() != ".world" && !WorldFile::isPrefabFile(path)) {
-        LOG_ERROR_EDITOR("%s is neither a world nor a prefab and cannot be opened as one.", path.string().c_str());
+    if (path.extension() != ".world") {
+        LOG_ERROR_EDITOR("%s is not a world and cannot be opened as one.", path.string().c_str());
         return nullptr;
     }
     if (!isSubpath(path, m_projectPath)) {
@@ -228,15 +232,15 @@ void FileDocuments::closeWorld(WorldFile &world) {
     m_worlds.erase(m_worlds.begin() + static_cast<std::ptrdiff_t>(index));
 }
 
-bool FileDocuments::applyToPrefab(Entity root, const Prefabs::Scope &scope, bool forced) {
+bool FileDocuments::applyToWorld(Entity root, const Instances::Scope &scope, bool forced) {
     AssetHandlerEditor *handler = AssetHandlerEditor::current();
     World *world = root.isValid() ? root.getWorld() : nullptr;
-    const AssetId prefab = Prefabs::prefabOf(root);
-    if (handler == nullptr || world == nullptr || prefab == AssetId(0)) { return false; }
-    const path_t path = handler->documentFilePath(prefab);
-    const std::string name = handler->getAssetName(prefab);
-    // The prefab is written as its file has it: edits of it that are not saved yet would be lost
-    // under the new file, or written with it unasked.
+    const AssetId placed = Instances::worldOf(root);
+    if (handler == nullptr || world == nullptr || placed == AssetId(0)) { return false; }
+    const path_t path = handler->documentFilePath(placed);
+    const std::string name = handler->getAssetName(placed);
+    // The placed world is written as its file has it: edits of it that are not saved yet would be
+    // lost under the new file, or written with it unasked.
     WorldFile *document = findWorld(path);
     if (document != nullptr && document->isDirty()) {
         LOG_WARN_EDITOR("%s has unsaved edits: save it (or close it without saving), then apply.", name.c_str());
@@ -255,7 +259,7 @@ bool FileDocuments::applyToPrefab(Entity root, const Prefabs::Scope &scope, bool
         LOG_ERROR_EDITOR("%s could not be read: nothing was applied.", name.c_str());
         return false;
     }
-    const Prefabs::Applied applied = Prefabs::apply(root, scope, text);
+    const Instances::Applied applied = Instances::apply(root, scope, text);
     if (!applied.any()) {
         if (!applied.refused) { LOG_INFO_EDITOR("Nothing to apply: the instance differs from %s in nothing there.", name.c_str()); }
         return false;
@@ -265,17 +269,17 @@ bool FileDocuments::applyToPrefab(Entity root, const Prefabs::Scope &scope, bool
         LOG_ERROR_EDITOR("Nothing was applied: %s.", error.c_str());
         return false;
     }
-    // Apply Forced: the worlds and prefabs that are not open lose the same places on disk — before
-    // the prefabs are read again, so that a prefab that nests this one is read as it is now.
+    // Apply Forced: the worlds that are not open lose the same places on disk — before the worlds
+    // are read again, so that a world that holds this one is read as it is now.
     int rewritten = 0;
     if (forced) {
         for (const auto &[id, info] : handler->getRegistry()) {
-            if ((info.type != AssetType::WORLD && info.type != AssetType::PREFAB) || id == prefab) { continue; }
+            if (info.type != AssetType::WORLD || id == placed) { continue; }
             const path_t file = handler->documentFilePath(id);
             std::string content;
             std::string stripped;
             if (file.empty() || findWorld(file) != nullptr || !readText(file, content)) { continue; }
-            if (!Prefabs::stripApplied(applied, content, stripped)) { continue; }
+            if (!Instances::stripApplied(applied, content, stripped)) { continue; }
             if (!Fern::writeFileAtomically(file, stripped, &error)) {
                 LOG_ERROR_EDITOR("Apply Forced left a file as it was: %s.", error.c_str());
                 continue;
@@ -283,8 +287,8 @@ bool FileDocuments::applyToPrefab(Entity root, const Prefabs::Scope &scope, bool
             rewritten++;
         }
     }
-    // The open documents follow the prefab (and lose the places, when forced) in memory.
-    handler->prefabChanged(prefab, forced ? &applied : nullptr);
+    // The open documents follow the placed world (and lose the places, when forced) in memory.
+    handler->worldChanged(placed, forced ? &applied : nullptr);
     if (document != nullptr) { reloadWorld(*document); }
     world->setChanged(); // its file holds the difference the instance has no more
     if (applied.reidentified) { world->getCommandHistory().clear(); }
@@ -305,10 +309,10 @@ bool FileDocuments::saveWorld(WorldFile &world) {
     m_backups.remove(world.id());
     syncStartWorld(world);
     registerWorldAsset(world.path());
-    // A saved prefab reaches its instances in the open worlds at once.
+    // A saved world reaches its instances in the open worlds at once.
     AssetHandlerEditor *handler = AssetHandlerEditor::current();
-    if (world.isPrefab() && handler != nullptr) {
-        if (const AssetId prefab = handler->getAssetId(world.path())) { handler->prefabChanged(prefab); }
+    if (handler != nullptr) {
+        if (const AssetId saved = handler->getAssetId(world.path())) { handler->worldChanged(saved); }
     }
     return true;
 }
@@ -340,10 +344,13 @@ bool FileDocuments::saveWorldAs(WorldFile &world) {
     return true;
 }
 
-void FileDocuments::syncStartWorld(const WorldFile &world) {
-    if (world.isPrefab()) { return; } // a game starts in a world
+void FileDocuments::syncStartWorld(WorldFile &world) {
     std::string &startWorld = projectSettings().startWorld;
-    if (startWorld.empty()) { startWorld = projectRelative(world.path()); }
+    if (!startWorld.empty()) { return; }
+    // A world without a main camera — a part made to be placed in others — is not taken: the
+    // start world of such a project is chosen by hand (the Export window, the menu of the file).
+    if (world.world().findMainCamera() == nullptr) { return; }
+    startWorld = projectRelative(world.path());
 }
 
 void FileDocuments::registerWorldAsset(const path_t &path) {
@@ -383,8 +390,7 @@ size_t FileDocuments::backUp() {
         const uint64_t revision = world.world().getRevision();
         const int64_t stamp = world.stamp().ticks();
         if (m_backups.isCurrent(world.id(), revision, world.path(), stamp)) { continue; }
-        std::string text;
-        if (world.text(text) && m_backups.write(world.id(), revision, world.path(), stamp, text)) { written++; }
+        if (m_backups.write(world.id(), revision, world.path(), stamp, world.text())) { written++; }
     }
     for (const uint32_t key : m_backups.keys()) {
         if (findWorld(key) == nullptr) { m_backups.remove(key); }
@@ -432,7 +438,7 @@ void FileDocuments::openProject(const path_t &projectPath) {
     m_projectPath = projectPath;
     m_backups.open(projectPath);
     m_projectSettings.open(projectPath / ".Panda" / "project.json");
-    // The open documents are where the instances of a changed prefab are (context/prefabs.md).
+    // The open documents are where the instances of a changed world are (context/instances.md).
     if (AssetHandlerEditor *handler = AssetHandlerEditor::current()) {
         handler->setInstanceWorlds([this] {
             std::vector<World *> worlds;
@@ -526,7 +532,7 @@ void FileDocuments::prepareComponentTypes() {
 }
 
 void FileDocuments::updateScriptFields() {
-    Prefabs::scriptsReloaded(); // the prefabs the instances are compared with follow the same classes
+    Instances::scriptsReloaded(); // the worlds the instances are compared with follow the same classes
     for (const std::unique_ptr<WorldFile> &world : m_worlds) {
         world->world().updateScriptsAndFields();
     }

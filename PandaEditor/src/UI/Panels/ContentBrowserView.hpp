@@ -25,9 +25,10 @@ public:
     virtual void contentDidRequestImport(const std::vector<Panda::AssetId> &assets) = 0; // reimport
     // The file items of an asset's context menu (the path, the external editor, the file manager).
     virtual void contentAddFileItems(PandaUI::Menu &menu, Panda::AssetId asset) = 0;
-    virtual void contentDidRequestAddToWorld(const std::vector<Panda::AssetId> &assets) = 0; // a model becomes entities
-    // A double click (Open in the menu): the asset in its document — a world or a prefab in a world
-    // tab, an asset with a form in a tab of its own, a file the editor has no form for (a shader)
+    // A model becomes entities of the world on screen, a world an instance in it.
+    virtual void contentDidRequestAddToWorld(const std::vector<Panda::AssetId> &assets) = 0;
+    // A double click (Open in the menu): the asset in its document — a world in a world tab, an
+    // asset with a form in a tab of its own, a file the editor has no form for (a shader)
     // in the external editor of the settings: the editor has no text editor of its own. A click
     // only selects.
     virtual void contentDidRequestOpen(Panda::AssetId assetId) = 0;
@@ -159,8 +160,8 @@ private:
     // notify = false — a navigation the user did not make by hand (revealAsset): the selection of
     // the editor is not cleared.
     void setCurrentFolder(Folder *folder, bool notify = true);
-    // A double click, Enter: a folder opens (Icons) or opens and closes (List), a world or a prefab
-    // opens in its tab, a file the editor has no form for goes to the external editor.
+    // A double click, Enter: a folder opens (Icons) or opens and closes (List), a world opens in
+    // its tab, a file the editor has no form for goes to the external editor.
     void activate(Entry *entry);
     void emitSelection();
     void rebuildBreadcrumb();

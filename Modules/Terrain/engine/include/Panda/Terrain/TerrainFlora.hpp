@@ -3,7 +3,6 @@
 #include "Panda/Assets/Base/AssetRef.hpp"
 #include "Panda/Assets/TextureAsset.hpp"
 #include "Panda/Renderer/FloraCrown.hpp"
-#include "Panda/Renderer/FloraLeafFall.hpp"
 #include "Panda/Renderer/InstancedModel.hpp"
 #include "Panda/Renderer/OcclusionVolume.hpp"
 #include "Panda/Terrain/FloraDistances.hpp"
@@ -43,15 +42,14 @@ struct FloraFarView {
 // probability = placement weight) or, for a layer placed by points, its points within the block;
 // the trees of a block are the tree points within its area. What stands at a point is the model
 // of the layer (InstancedModel): an imported mesh, or — for a tree layer — the meshes of a
-// prefab.
+// world.
 //
 // A draw is a stream of instances, and what a stream is cut by follows how thick the plants
 // stand. Grass is thousands of plants per block: a block keeps a static stream per layer and is
 // one draw of it — the block is the chunk. Trees are a few per block and of many kinds: a block
 // keeps where they stand, and a pass draws the trees of a layer in its sight as ONE stream made
 // for the frame — a draw per mesh of a kind of tree, not per block it stands in. The billboards
-// of the far zone are thousands per superblock again: static streams. The leaves the trees near
-// the camera drop (FloraLeafFall) are one more stream of the frame per kind that sheds now.
+// of the far zone are thousands per superblock again: static streams.
 //
 // It serializes nothing of its own. Lives inside TerrainAsset.
 class TerrainFlora {
@@ -181,7 +179,7 @@ private:
     };
 
     // What stands at the points of a layer, with what the blocks need of its box. A model
-    // stands on its origin — the origin of an imported mesh, the root of a prefab (its colliders
+    // stands on its origin — the origin of an imported mesh, the root of a world (its colliders
     // are placed from the same point): what its author put below the origin is in the ground.
     struct LayerModel {
         InstancedModel model;  // empty — not assigned, still loading, or it draws nothing
@@ -189,7 +187,6 @@ private:
         float depth = 0.f;     // below it
         float halfWidth = 1.f; // from the vertical through the origin
         FloraCrown crown;      // its foliage as a volume (the crowns of the Occlusion Volume)
-        FloraLeafFall leafFall; // the leaves that crown drops, on their way down
     };
     struct GrassRender {
         // Tuft: the shape of a tuft (depends on brownian). One for the layer — a block is one
@@ -221,7 +218,7 @@ private:
     };
     struct TreeKey {
         uint32_t id = 0;
-        uint64_t modelStamp = 0; // of the LOADED mesh or prefab: its places are baked into the matrices
+        uint64_t modelStamp = 0; // of the LOADED mesh or world: its places are baked into the matrices
         bool imposter = false;
 
         bool operator==(const TreeKey &other) const {
@@ -247,11 +244,10 @@ private:
     );
     // Whether the plants of a layer in a block are in reach of the camera and in the frustum of
     // the pass: the box of the block is the ground of its plants, what a plant of the model has
-    // above and below its origin and how far it reaches past the block to the sides — its width
-    // and `margin` more (the leaves the wind takes from the crowns).
+    // above and below its origin and how far it reaches past the block to the sides — its width.
     bool blockInSight(
         const Block &block, int blockX, int blockZ, const LayerModel &layerModel, float scaleMax, float drawDistance,
-        const glm::vec3 &localCameraPosition, const glm::vec4 *frustumPlanes, float margin = 0.f
+        const glm::vec3 &localCameraPosition, const glm::vec4 *frustumPlanes
     ) const;
     // The blocks of a grass Mesh layer in reach and in the frustum, a draw of the stream of
     // each — shared by the scene and the shadow depth pass: one and the same model in both.
@@ -288,9 +284,6 @@ private:
     std::vector<float> m_grassHeights;       // of the plants of each grass layer (farView)
     std::vector<LayerModel> m_treeModels;    // in sync with settings.trees
     std::vector<std::vector<glm::mat4>> m_treesInSight; // of a pass, per tree layer (submitTrees)
-    // The trees of the scene pass whose falling leaves may be in sight, per tree layer; a layer
-    // that sheds nothing at the year of the frame has none.
-    std::vector<std::vector<glm::mat4>> m_treesShedding;
     bool m_treesCutReported = false;                    // the stream that did not fit was reported
     // Crowns for the occlusion volume per cell of OCCLUDER_CELL_SIZE (terrain local space,
     // lazily): the chunks of the volume collect the crowns dozens of times for one area. The

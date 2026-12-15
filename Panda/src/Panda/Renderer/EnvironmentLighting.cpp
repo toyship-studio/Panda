@@ -3,8 +3,7 @@
 #include "Panda/Assets/Base/AssetImporterBase.hpp"
 #include "Panda/GameLogic/GameContext.hpp"
 
-#include <cmath>
-#include <unordered_map>
+#include <memory>
 
 namespace Panda {
 
@@ -95,55 +94,51 @@ struct EnvironmentLighting::Bake {
     uint32_t source = 0;  // the Miren texture of the map, + 1
     uint32_t version = 0; // of what the map held when its light was baked
 
+    Bake()
+        : tools(s_tools.lock()) {
+        if (!tools) {
+            tools = std::make_shared<BakeTools>();
+            s_tools = tools;
+        }
+        Miren::TextureCreate create;
+        create.m_width = ATLAS_WIDTH;
+        create.m_height = layout().height;
+        create.m_format = Miren::TextureFormat::RGBA16F;
+        create.m_minFiltering = Miren::LINEAR;
+        create.m_magFiltering = Miren::LINEAR;
+        create.m_wrap = Miren::CLAMP;
+        atlas = GameContext::getAssetHandler()->createRuntimeAsset<TextureAsset>(create);
+        Miren::FrameBufferAttachment attachments[] = {atlas->getMirenHandle()};
+        frameBuffer = Miren::createFrameBuffer(Miren::FrameBufferSpecification(attachments, 1));
+    }
+
     ~Bake() {
         if (frameBuffer.isValid()) { Miren::deleteFrameBuffer(frameBuffer); }
     }
 };
+
+EnvironmentLighting::EnvironmentLighting() = default;
+EnvironmentLighting::~EnvironmentLighting() = default;
 
 const AssetRef<TextureAsset> &EnvironmentLighting::atlas() const {
     static const AssetRef<TextureAsset> none;
     return m_bake ? m_bake->atlas : none;
 }
 
+void EnvironmentLighting::release() {
+    m_bake.reset();
+}
+
 void EnvironmentLighting::update(const AssetRef<TextureAsset> &map, uint32_t version) {
     TextureAsset *source = map.get();
     if (source == nullptr || !source->getMirenHandle().isValid()) { return; }
-    // A reimported map is another Miren texture under the same asset: the atlas follows the texture.
     const uint32_t sourceId = source->getMirenHandle().id + 1;
     if (m_bake && m_bake->source == sourceId && m_bake->version == version) { return; }
-    // The bakes alive in the process, by the Miren texture of their map.
-    static std::unordered_map<uint32_t, std::weak_ptr<Bake>> registry;
-    std::erase_if(registry, [](const auto &entry) { return entry.second.expired(); });
+    if (!m_bake) { m_bake = std::make_unique<Bake>(); }
+    Bake &bake = *m_bake;
+    bake.source = sourceId;
+    bake.version = version;
     const Layout &atlas = layout();
-    std::shared_ptr<Bake> bake;
-    if (auto existing = registry.find(sourceId); existing != registry.end()) {
-        bake = existing->second.lock(); // another world is lit by the same map
-        if (bake->version == version) {
-            m_bake = std::move(bake);
-            return;
-        }
-        // The map holds something else now (a sky that follows its sun): its atlas is baked again.
-    } else {
-        bake = std::make_shared<Bake>();
-        bake->source = sourceId;
-        bake->tools = s_tools.lock();
-        if (!bake->tools) {
-            bake->tools = std::make_shared<BakeTools>();
-            s_tools = bake->tools;
-        }
-        Miren::TextureCreate create;
-        create.m_width = ATLAS_WIDTH;
-        create.m_height = atlas.height;
-        create.m_format = Miren::TextureFormat::RGBA16F;
-        create.m_minFiltering = Miren::LINEAR;
-        create.m_magFiltering = Miren::LINEAR;
-        create.m_wrap = Miren::CLAMP;
-        bake->atlas = GameContext::getAssetHandler()->createRuntimeAsset<TextureAsset>(create);
-        Miren::FrameBufferAttachment attachments[] = {bake->atlas->getMirenHandle()};
-        bake->frameBuffer = Miren::createFrameBuffer(Miren::FrameBufferSpecification(attachments, 1));
-        registry[sourceId] = bake;
-    }
-    bake->version = version;
 
     const Size sourceSize = source->getSize();
     BakeUbo block{};
@@ -157,14 +152,13 @@ void EnvironmentLighting::update(const AssetRef<TextureAsset> &map, uint32_t ver
     }
     // One pass, made where the light of a frame is asked for — before the passes that read the atlas.
     const Miren::ViewId view = Miren::addView({
-        .frameBuffer = bake->frameBuffer,
+        .frameBuffer = bake.frameBuffer,
         .viewport = Miren::Rect(0, 0, ATLAS_WIDTH, static_cast<int>(atlas.height)),
     });
     Miren::setState(0);
     Miren::addInputUniformBuffer("ENVIRONMENT_BAKE", &block, sizeof(block));
     Miren::addInputTexture("environmentMap", source->getMirenHandle());
-    bake->tools->quad.submit(view, bake->tools->program);
-    m_bake = std::move(bake);
+    bake.tools->quad.submit(view, bake.tools->program);
 }
 
 } // namespace Panda

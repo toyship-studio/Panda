@@ -1,12 +1,48 @@
 {
     "entities": [
         {
+            "id": 2323607595,
+            "relationshipComponent": {
+                "parent": 0,
+                "children": [
+                    732211536,
+                    4165951998,
+                    423811906,
+                    1898192272
+                ]
+            },
+            "tagComponent": {
+                "tag": "World"
+            },
+            "transformComponent": {
+                "position": {
+                    "x": 0.0,
+                    "y": 0.0,
+                    "z": 0.0
+                },
+                "rotation": {
+                    "x": 0.0,
+                    "y": 0.0,
+                    "z": 0.0,
+                    "w": 1.0
+                },
+                "scale": {
+                    "x": 1.0,
+                    "y": 1.0,
+                    "z": 1.0
+                }
+            },
+            "scriptListComponent": {
+                "scripts": []
+            }
+        },
+        {
             "id": 732211536,
             "tagComponent": {
                 "tag": "Camera"
             },
             "relationshipComponent": {
-                "parent": 0,
+                "parent": 2323607595,
                 "children": []
             },
             "transformComponent": {
@@ -47,7 +83,7 @@
                 "tag": "Directional Light"
             },
             "relationshipComponent": {
-                "parent": 0,
+                "parent": 2323607595,
                 "children": []
             },
             "transformComponent": {
@@ -89,7 +125,7 @@
                 "tag": "Orange Sprite"
             },
             "relationshipComponent": {
-                "parent": 0,
+                "parent": 2323607595,
                 "children": []
             },
             "transformComponent": {
@@ -133,7 +169,7 @@
                 "tag": "Sky"
             },
             "relationshipComponent": {
-                "parent": 0,
+                "parent": 2323607595,
                 "children": []
             },
             "transformComponent": {
@@ -156,7 +192,7 @@
             },
             "skyComponent": {
                 "isMain": true,
-                "material": 0
+                "material": 2964693931
             },
             "scriptListComponent": {
                 "scripts": []

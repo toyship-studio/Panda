@@ -8,8 +8,8 @@
 #include <Panda/GameLogic/Components/BaseComponents.hpp>
 #include <Panda/GameLogic/Entity.hpp>
 #include <Panda/GameLogic/World.hpp>
-#include <Panda/Prefabs/PrefabComponent.hpp>
-#include <Panda/Prefabs/Prefabs.hpp>
+#include <Panda/Instances/InstanceComponent.hpp>
+#include <Panda/Instances/Instances.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -73,26 +73,26 @@ namespace {
         void setText(const std::string &text) {
             m_label->setText(text);
         }
-        // An empty name (the world root) — the icon is hidden, the row stays a plain caption.
-        // prefab — the entity came from a prefab: its row is in the color of the accent, so the
-        // part of the tree that is kept in another file reads apart from what the world holds.
-        void setIcon(const char *name, bool prefab = false) {
+        // An empty name (the top row in Play) — the icon is hidden, the row stays a plain caption.
+        // placed — the entity came from another world: its row is in the color of the accent, so
+        // the part of the tree that is kept in another file reads apart from what the world holds.
+        void setIcon(const char *name, bool placed = false) {
             const bool hidden = name == nullptr;
             m_icon->setHidden(hidden);
             m_iconBox->layout().setDisplay(hidden ? Display::None : Display::Flex);
             if (!hidden) {
                 m_icon->setTexture(icons().get(name));
-                m_icon->setTintColor(prefab ? ThemeColor::accentText : ThemeColor::textMuted);
+                m_icon->setTintColor(placed ? ThemeColor::accentText : ThemeColor::textMuted);
             }
-            if (prefab) {
+            if (placed) {
                 m_label->setTextColor(ThemeColor::accentText);
             } else {
                 m_label->setTextRole(TextRole::Primary);
             }
         }
 
-        // added — the entity was added to an instance in the world (Prefabs::Addition): the
-        // instance differs from its prefab by it, everything under it included.
+        // added — the entity was added to an instance in the world (Instances::Addition): the
+        // instance differs from the world it places by it, everything under it included.
         void setAdded(bool added) {
             m_added->setHidden(!added);
         }
@@ -152,8 +152,9 @@ void HierarchyPanelView::configureTree() {
     m_tree->setSelectionMode(TreeSelectionMode::Multiple);
 
     TreeDataSource dataSource;
-    // The top row: the synthetic root of a world (UUID 0) — or, for a prefab, its root entity:
-    // a prefab is the tree of that entity, and the Hierarchy shows it as it is.
+    // The top row: the root entity of the world — a world is the tree of that entity, and the
+    // Hierarchy shows it as it is. In Play the synthetic top (UUID 0): what the game spawns may
+    // stand beside the root.
     dataSource.rootItem = [this] { return toItem(static_cast<std::uint32_t>(m_rootEntity)); };
     dataSource.numberOfChildren = [this](TreeItem item) -> int {
         if (!m_world) { return 0; }
@@ -180,12 +181,12 @@ void HierarchyPanelView::configureTree() {
         }
         Panda::Entity entity = m_world->getById(Panda::UUID(uuid));
         entityCell.setText(entity.isValid() ? entity.getName() : m_rootTitle);
-        // A part of an instance of a prefab; its root — and the root of a prefab nested in it —
-        // carries the sign of a prefab.
-        const bool part = Panda::Prefabs::instanceRoot(entity).isValid();
-        const bool prefabRoot = part && entity.getComponent<Panda::PrefabComponent>().prefab != Panda::AssetId(0);
-        entityCell.setIcon(entity.isValid() ? (prefabRoot ? Ic::Prefab : entityIconName(entity)) : nullptr, part);
-        entityCell.setAdded(entity.isValid() && Panda::Prefabs::additionOf(entity).top == entity);
+        // A part of an instance of a world; its root — and the root of a world nested in it —
+        // carries the sign of an instance.
+        const bool part = Panda::Instances::instanceRoot(entity).isValid();
+        const bool placedRoot = part && entity.getComponent<Panda::InstanceComponent>().world != Panda::AssetId(0);
+        entityCell.setIcon(entity.isValid() ? (placedRoot ? Ic::Instance : entityIconName(entity)) : nullptr, part);
+        entityCell.setAdded(entity.isValid() && Panda::Instances::additionOf(entity).top == entity);
     };
     dataSource.titleForItem = [this](TreeItem item) -> std::string {
         const std::uint32_t uuid = toUuid(item);
@@ -249,20 +250,24 @@ void HierarchyPanelView::showContextMenu(TreeView &tree, Panda::UUID entityId, P
             return ids;
         };
         Panda::Entity entity = m_world != nullptr ? m_world->getById(entityId) : Panda::Entity();
-        Panda::Entity instance = Panda::Prefabs::instanceRoot(entity);
+        Panda::Entity instance = Panda::Instances::instanceRoot(entity);
+        // The root of the world: the world itself — it is in its file already, has no copy beside
+        // it and does not go.
+        const bool top = entityId == m_rootEntity;
         if (instance.isValid()) {
-            menu->addItem("Open Prefab", [this, entityId] { m_output->hierarchyDidRequestOpenPrefab(entityId); });
-            menu->addItem("Unpack Prefab", [this, clicked] { m_output->hierarchyDidRequestUnpack(clicked()); });
+            menu->addItem("Open World", [this, entityId] { m_output->hierarchyDidRequestOpenWorld(entityId); });
+            menu->addItem("Unpack Instance", [this, clicked] { m_output->hierarchyDidRequestUnpack(clicked()); });
         }
-        // An entity that is not a part of an instance, or the root of one (its prefab is then a
-        // variant of that one).
-        if (!instance.isValid() || instance == entity) {
-            menu->addItem("Create Prefab", [this, entityId] { m_output->hierarchyDidRequestCreatePrefab(entityId); });
+        // An entity that is not a part of an instance, or the root of one (the new world is then
+        // a variant of the one it places).
+        const bool saves = !top && (!instance.isValid() || instance == entity);
+        if (saves) {
+            menu->addItem("Save as World", [this, entityId] { m_output->hierarchyDidRequestSaveAsWorld(entityId); });
         }
-        menu->addSeparator();
+        if (instance.isValid() || saves) { menu->addSeparator(); }
         menu->addSubmenu("Add Child", makeCreateMenu());
         menu->addItem("Rename", [this, entityId] { m_output->hierarchyDidRequestRename(entityId); });
-        menu->addItem("Duplicate", [this, entityId] { m_output->hierarchyDidRequestDuplicate({entityId}); });
+        if (!top) { menu->addItem("Duplicate", [this, entityId] { m_output->hierarchyDidRequestDuplicate({entityId}); }); }
         menu->addItem("Copy", [this, entityId] {
             // The whole selection when the clicked row is a part of it, else the row alone.
             std::vector<Panda::UUID> ids;
@@ -273,8 +278,10 @@ void HierarchyPanelView::showContextMenu(TreeView &tree, Panda::UUID entityId, P
             m_output->hierarchyDidRequestCopy(ids);
         });
         menu->addItem("Paste", [this] { m_output->hierarchyDidRequestPaste(); });
-        menu->addSeparator();
-        menu->addItem("Delete", [this, entityId] { m_output->hierarchyDidRequestDelete({entityId}); });
+        if (!top) {
+            menu->addSeparator();
+            menu->addItem("Delete", [this, entityId] { m_output->hierarchyDidRequestDelete({entityId}); });
+        }
     } else {
         menu->addSubmenu("Create Entity", makeCreateMenu());
         menu->addItem("Paste", [this] { m_output->hierarchyDidRequestPaste(); });
@@ -377,8 +384,8 @@ const std::vector<std::uint32_t> &HierarchyPanelView::childrenOf(std::uint32_t u
 void HierarchyPanelView::reload() {
     m_rootChildren.clear();
     m_children.clear();
-    // A prefab: its one tree, from its root entity — the top row. What else its world holds
-    // (nothing of the file) is not shown.
+    // The one tree of the world, from its root entity — the top row. What else the world holds
+    // (nothing of the file: a camera of the editor, say) is not shown.
     Panda::Entity only = m_world != nullptr && m_rootEntity != Panda::UUID(0) ? m_world->getById(m_rootEntity) : Panda::Entity();
     if (m_world && m_search.empty()) {
         m_rootChildren = childrenOf(static_cast<std::uint32_t>(m_rootEntity));

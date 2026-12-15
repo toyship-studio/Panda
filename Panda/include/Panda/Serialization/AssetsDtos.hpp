@@ -8,6 +8,7 @@
 #include <Foundation/Foundation.hpp>
 #include <Rain/Rain.hpp>
 #include <cstdint>
+#include <optional>
 #include <variant>
 
 namespace Panda {
@@ -24,11 +25,16 @@ struct MaterialFieldDto : public Rain::Codable {
     std::string name;
     MaterialFieldType type;
     MaterialFieldValue value;
+    // The value is not the material's own: the cooked material of a game holds every field of its
+    // shader and says which ones its parent gives (MaterialField::inherited). A .mat does not say
+    // it — a field it does not hold is one it takes.
+    bool inherited = false;
 
     static void encode(const char *key, Rain::Encoder *encoder, const MaterialFieldDto &data) {
         encoder->beginObject(key);
         encoder->encode("name", data.name);
         encoder->encode("type", data.type);
+        if (data.inherited) { encoder->encode("inherited", data.inherited); }
         switch (data.type) {
             case MaterialFieldType::FLOAT: {
                 float value = std::get<float>(data.value);
@@ -64,6 +70,8 @@ struct MaterialFieldDto : public Rain::Codable {
         if (!decoder->beginObject(key)) { return false; }
         decoder->decode("name", data.name);
         decoder->decode("type", data.type);
+        data.inherited = false;
+        decoder->decode("inherited", data.inherited);
         switch (data.type) {
             case MaterialFieldType::FLOAT: {
                 float value = 0;
@@ -104,12 +112,17 @@ struct MaterialFieldDto : public Rain::Codable {
 // The .mat file: the shader and the values of its fields. The shader is the id of a shader asset —
 // built in (BuiltinAsset) or of the project; a file that names none is the default material of the
 // engine, PBR. 0 — no shader: drawn with the Lit fallback.
+// The parent is the material it takes the fields from that it has no value of its own for — of
+// the same name and value shape, whatever the shader of either (MaterialAsset). A material with a
+// parent holds its own values only; one without holds every field of its shader.
 struct MaterialDataDto : public Rain::Codable {
     UUID shader = BuiltinAsset::PBR_SHADER;
+    std::optional<UUID> parent; // none, or 0 — no parent
     std::vector<MaterialFieldDto> inputs;
 
     RAIN_FIELDS_BEGIN(MaterialDataDto)
     RAIN_FIELD(shader)
+    RAIN_FIELD(parent)
     RAIN_FIELD(inputs)
     RAIN_FIELDS_END
 };

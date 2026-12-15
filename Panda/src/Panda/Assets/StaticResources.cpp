@@ -29,12 +29,12 @@ namespace StaticResources {
 
     } // namespace
 
-    // The default sky: the environment map of the world on a cube around the camera.
+    // The default sky: a picture around the camera (the cube the sky of every view is drawn on).
     static void createSky(AssetHandler *handler) {
-        // The sky of a studio — a stage that shows an asset, not a place (the previews of the
-        // editor): a plain daylight that has no sun to follow, an equirect gradient zenith →
-        // horizon → ground baked in code (there is no file in the resources). A world may name
-        // it as its environment map like any texture.
+        // The picture of the default sky, the sky of a studio — a stage that shows an asset, not a
+        // place (the previews of the editor, a world without a sky in the World view): a plain
+        // daylight that has no sun to follow, an equirect gradient zenith → horizon → ground
+        // baked in code (there is no file in the resources).
         {
             constexpr uint32_t SKY_WIDTH = 64;
             constexpr uint32_t SKY_HEIGHT = 32;
@@ -66,13 +66,18 @@ namespace StaticResources {
             skyTextureConfig.m_wrap = Miren::TextureWrapMode::REPEAT;
             studioSkyTexture = handler->createAsset<TextureAsset>(BuiltinAsset::SKY_TEXTURE, skyTextureConfig);
         }
+        // The sky of a picture (an equirectangular texture, LDR or .hdr, and its exposure): what a
+        // sky material of a project is made with when its sky is a photograph. The default sky
+        // is its material with the studio picture.
         AssetRef<ShaderAsset> defaultSkyShader = handler->createAsset<ShaderAsset>(
-            BuiltinAsset::SKY_SHADER, "default-shaders/sky/sky_hdr.vert", "default-shaders/sky/sky_hdr.frag"
+            BuiltinAsset::SKY_SHADER, "default-shaders/sky/sky_picture.vert", "default-shaders/sky/sky_picture.frag"
         );
-        // The default sky draws the environment map of the world (the environment feature: the
-        // system texture environmentMap and the exposure of PANDA_ENVIRONMENT) and, over the sky
-        // of the air, the disc of the sun; the material has no fields.
-        defaultSkyMaterial = handler->createAsset<MaterialAsset>(BuiltinAsset::SKY_MATERIAL, MaterialData{}, defaultSkyShader);
+        MaterialData skyData;
+        skyData.inputs = {
+            MaterialField("picture", MaterialFieldType::TEXTURE, studioSkyTexture.asBaseAsset()),
+            MaterialField("exposure", MaterialFieldType::FLOAT, 1.f),
+        };
+        defaultSkyMaterial = handler->createAsset<MaterialAsset>(BuiltinAsset::SKY_MATERIAL, skyData, defaultSkyShader);
         SkyVertex vertices[24] = {
             // Front
             SkyVertex(-1.0f, -1.0f, 1.0f), // 0
@@ -123,7 +128,6 @@ namespace StaticResources {
         MeshData skyMeshData(skyLayoutHandle, verticesMemory, 24 * sizeof(SkyVertex), indicesMemory, 36);
         defaultSkyMesh = handler->createAsset<RuntimeMeshAsset>(BuiltinAsset::SKY_MESH);
         defaultSkyMesh->update(skyMeshData);
-        sceneShaders().add(defaultSkyShader, "default-shaders/sky/sky_hdr.vert.hlsl", "default-shaders/sky/sky_hdr.frag.hlsl");
     }
 
     // What fills a texture slot nothing was put into: every declared slot of a shader is bound.
@@ -181,23 +185,25 @@ namespace StaticResources {
         defaultUnlitShader = handler->createAsset<ShaderAsset>(
             BuiltinAsset::UNLIT_SHADER, "default-shaders/default_unlit.vert", "default-shaders/default_unlit.frag"
         );
+        // A texture field of a template is empty: a field without a texture is drawn with its
+        // fallback (MaterialAsset::bindFields — white, a flat normal), and the form of a material
+        // that does not name one says "None", not the name of a texture of the engine.
         MaterialData materialData;
-        materialData.inputs = {MaterialField("baseColorTexture", MaterialFieldType::TEXTURE, whiteTexture.asBaseAsset())
-        };
+        materialData.inputs = {MaterialField("baseColorTexture", MaterialFieldType::TEXTURE, AssetRef<Asset>())};
         defaultUnlitMaterial = handler->createAsset<MaterialAsset>(BuiltinAsset::UNLIT_MATERIAL, materialData, defaultUnlitShader);
         defaultLitShader = handler->createAsset<ShaderAsset>(
             BuiltinAsset::LIT_SHADER, "default-shaders/default_lit.vert", "default-shaders/default_lit.frag"
         );
         MaterialData litMaterialData;
         litMaterialData.inputs = {
-            MaterialField("baseColorTexture", MaterialFieldType::TEXTURE, whiteTexture.asBaseAsset()),
+            MaterialField("baseColorTexture", MaterialFieldType::TEXTURE, AssetRef<Asset>()),
             MaterialField("baseColorFactor", MaterialFieldType::COLOR, Vec4(1.f, 1.f, 1.f, 1.f)),
-            MaterialField("metallicRoughnessTexture", MaterialFieldType::TEXTURE, whiteTexture.asBaseAsset()),
+            MaterialField("metallicRoughnessTexture", MaterialFieldType::TEXTURE, AssetRef<Asset>()),
             MaterialField("metallicFactor", MaterialFieldType::FLOAT, 0.f),
             MaterialField("roughnessFactor", MaterialFieldType::FLOAT, 1.f),
-            MaterialField("normalTexture", MaterialFieldType::TEXTURE, flatNormalTexture.asBaseAsset()),
+            MaterialField("normalTexture", MaterialFieldType::TEXTURE, AssetRef<Asset>()),
             MaterialField("normalScale", MaterialFieldType::FLOAT, 1.f),
-            MaterialField("occlusionTexture", MaterialFieldType::TEXTURE, whiteTexture.asBaseAsset()),
+            MaterialField("occlusionTexture", MaterialFieldType::TEXTURE, AssetRef<Asset>()),
             MaterialField("occlusionStrength", MaterialFieldType::FLOAT, 1.f),
             MaterialField("emissiveTexture", MaterialFieldType::TEXTURE, AssetRef<Asset>()),
             MaterialField("emissiveFactor", MaterialFieldType::COLOR, Vec4(0.f, 0.f, 0.f, 1.f)),
@@ -222,6 +228,18 @@ namespace StaticResources {
         templates.add({defaultUnlitShader.getId(), "Unlit", defaultUnlitMaterial});
         templates.add({defaultLitShader.getId(), "Lit", defaultLitMaterial});
         templates.add({defaultPbrShader.getId(), "PBR", defaultLitMaterial}); // the same field set
+        // The template of Sky Picture names no picture, like every template: a sky material of a
+        // project is a plain white sky until its photograph is chosen. The studio picture is the
+        // default sky's own (defaultSkyMaterial), not a value a project material starts with.
+        MaterialData skyPictureData;
+        skyPictureData.inputs = {
+            MaterialField("picture", MaterialFieldType::TEXTURE, AssetRef<Asset>()),
+            MaterialField("exposure", MaterialFieldType::FLOAT, 1.f),
+        };
+        templates.add(
+            {BuiltinAsset::SKY_SHADER, "Sky Picture",
+             handler->createRuntimeAsset<MaterialAsset>(skyPictureData, AssetRef<ShaderAsset>(BuiltinAsset::SKY_SHADER))}
+        );
     }
 
     // The passes a tool draws a world with besides its picture: the mask of the selected
@@ -237,6 +255,12 @@ namespace StaticResources {
             handler->createAsset<MaterialAsset>(BuiltinAsset::SELECTED_GEOMETRY_MATERIAL, materialData, selectedGeometryShader);
         AssetRef<ShaderAsset> idsShader =
             handler->createAsset<ShaderAsset>(BuiltinAsset::IDS_SHADER, "default-shaders/ids.vert", "default-shaders/ids.frag");
+        // The ids of entities drawn together, each instance with its own (RenderSystem::MeshList):
+        // the stream of instanceMat4IdLayout.
+        AssetRef<ShaderAsset> idsInstancedShader = handler->createAsset<ShaderAsset>(
+            BuiltinAsset::IDS_INSTANCED_SHADER, "default-shaders/ids_instanced.vert", "default-shaders/ids.frag"
+        );
+        idsShader->setInstancedVariant(idsInstancedShader.asBaseAsset());
         materialData.inputs = {MaterialField("id", MaterialFieldType::UINT, 0u)};
         idsMaterial = handler->createAsset<MaterialAsset>(BuiltinAsset::IDS_MATERIAL, materialData, idsShader);
     }
@@ -339,6 +363,10 @@ namespace StaticResources {
         instanceLayoutData.pushVec4();
         instanceLayoutData.pushVec4();
         instanceMat4Layout = Miren::createVertexLayout(instanceLayoutData);
+        // The same matrix and the id of the entity it places: the stream of the picking pass of
+        // entities drawn together.
+        instanceLayoutData.pushUInt(1);
+        instanceMat4IdLayout = Miren::createVertexLayout(instanceLayoutData);
         // Instanced variant of the PBR template: the same fragment shader, a vertex shader with
         // instance attributes (PBR and lit share the vertex shader — they share the instanced
         // version as well). The flora renderer uses it to draw the user's PBR materials
@@ -507,10 +535,6 @@ namespace StaticResources {
         // its depth takes. Half of the light per 1.4 m is a broadleaved tree in leaf — the tree
         // the cards stand for, not the count of the cards.
         vegCrownMaterialData.inputs.push_back(MaterialField("crownDensity", MaterialFieldType::FLOAT, 0.5f));
-        // Leaf fall (FloraLeafFall): how many leaves are in the air over a square meter of the
-        // ground under the crown when it sheds fastest, and how long a falling leaf is (m).
-        vegCrownMaterialData.inputs.push_back(MaterialField("seasonFallDensity", MaterialFieldType::FLOAT, 1.f));
-        vegCrownMaterialData.inputs.push_back(MaterialField("seasonLeafSize", MaterialFieldType::FLOAT, 0.08f));
         // The leaf map of the tile: which leaf every texel belongs to (r — its id; 0 — wood).
         // Without one the whole card is a leaf.
         vegCrownMaterialData.inputs.push_back(
@@ -581,11 +605,6 @@ namespace StaticResources {
         );
         vegCrownShader->setShadowVariant(vegCrownShadowShader.asBaseAsset());
         instancedVegCrownShader->setShadowVariant(instancedVegCrownShadowShader.asBaseAsset());
-        // The leaves a crown drops, on their way down: a pass of its own over the crown material
-        // (FloraLeafFall), the blades of one tree as instances of the trees.
-        vegLeafFallShader = handler->createAsset<ShaderAsset>(
-            BuiltinAsset::VEG_LEAF_FALL_SHADER, "default-shaders/veg_leaf_fall.vert", "default-shaders/veg_leaf_fall.frag"
-        );
         // Depth variant of the impostor billboard (the forest shadow beyond Flora Distance): the
         // quad turns towards the light in its own vertex shader — the builtin shadow_depth does not
         // fit.
@@ -604,9 +623,6 @@ namespace StaticResources {
         sceneShaders().add(vegCrownShader, "default-shaders/veg_crown.vert.hlsl", "default-shaders/veg_crown.frag.hlsl");
         sceneShaders().add(
             instancedVegCrownShader, "default-shaders/veg_crown_instanced.vert.hlsl", "default-shaders/veg_crown.frag.hlsl"
-        );
-        sceneShaders().add(
-            vegLeafFallShader, "default-shaders/veg_leaf_fall.vert.hlsl", "default-shaders/veg_leaf_fall.frag.hlsl"
         );
         sceneShaders().add(vegGrassShader, "default-shaders/veg_grass.vert.hlsl", "default-shaders/veg_grass.frag.hlsl");
         sceneShaders().add(
@@ -628,6 +644,54 @@ namespace StaticResources {
         templates.add({vegGrassShader.getId(), "Vegetation Grass", vegGrassMaterial});
     }
 
+    // The particle variants of the templates (ShaderAsset::setParticleVariant): the vertex shader
+    // of the instanced variant compiled with PANDA_PARTICLE_VARIANT, the fragment shader shared — the
+    // meshes of a particle that is a world are drawn by them (Renderer3D::submitParticles). And
+    // the depth passes of such particles: the crown's own, the builtin one for the rest.
+    static void createParticleVariants(AssetHandler *handler) {
+        AssetRef<ShaderAsset> particleLitShader = handler->createAsset<ShaderAsset>(
+            BuiltinAsset::PARTICLE_LIT_SHADER, "default-shaders/default_lit_particle.vert", "default-shaders/default_lit.frag"
+        );
+        AssetRef<ShaderAsset> particlePbrShader = handler->createAsset<ShaderAsset>(
+            BuiltinAsset::PARTICLE_PBR_SHADER, "default-shaders/default_lit_particle.vert", "default-shaders/default_pbr.frag"
+        );
+        AssetRef<ShaderAsset> particleVegCrownShader = handler->createAsset<ShaderAsset>(
+            BuiltinAsset::PARTICLE_VEG_CROWN_SHADER, "default-shaders/veg_crown_particle.vert", "default-shaders/veg_crown.frag"
+        );
+        AssetRef<ShaderAsset> particleVegCrownShadowShader = handler->createAsset<ShaderAsset>(
+            BuiltinAsset::PARTICLE_VEG_CROWN_SHADOW_SHADER, "default-shaders/veg_crown_shadow_particle.vert",
+            "default-shaders/veg_crown_shadow.frag"
+        );
+        AssetRef<ShaderAsset> particleVegGrassShader = handler->createAsset<ShaderAsset>(
+            BuiltinAsset::PARTICLE_VEG_GRASS_SHADER, "default-shaders/veg_grass_particle.vert", "default-shaders/veg_grass.frag"
+        );
+        defaultLitShader->setParticleVariant(particleLitShader.asBaseAsset());
+        defaultPbrShader->setParticleVariant(particlePbrShader.asBaseAsset());
+        vegCrownShader->setParticleVariant(particleVegCrownShader.asBaseAsset());
+        particleVegCrownShader->setShadowVariant(particleVegCrownShadowShader.asBaseAsset());
+        vegGrassShader->setParticleVariant(particleVegGrassShader.asBaseAsset());
+        sceneShaders().add(
+            particleLitShader, "default-shaders/default_lit_particle.vert.hlsl", "default-shaders/default_lit.frag.hlsl"
+        );
+        sceneShaders().add(
+            particlePbrShader, "default-shaders/default_lit_particle.vert.hlsl", "default-shaders/default_pbr.frag.hlsl"
+        );
+        sceneShaders().add(
+            particleVegCrownShader, "default-shaders/veg_crown_particle.vert.hlsl", "default-shaders/veg_crown.frag.hlsl"
+        );
+        sceneShaders().add(
+            particleVegGrassShader, "default-shaders/veg_grass_particle.vert.hlsl", "default-shaders/veg_grass.frag.hlsl"
+        );
+        shadowDepthParticleShader = handler->createAsset<ShaderAsset>(
+            BuiltinAsset::SHADOW_DEPTH_PARTICLE_SHADER, "default-shaders/shadow_depth_particle.vert",
+            "default-shaders/shadow_depth.frag"
+        );
+        shadowDepthParticleMaskedShader = handler->createAsset<ShaderAsset>(
+            BuiltinAsset::SHADOW_DEPTH_PARTICLE_MASKED_SHADER, "default-shaders/shadow_depth_particle.vert",
+            "default-shaders/shadow_depth_masked.frag"
+        );
+    }
+
     // The ids are named (BuiltinAsset): the sections below depend on each other only through
     // what they create — a placeholder texture, the lit field set — not through their order in
     // a count. The scene shaders are the ones that read the feature blocks of a frame
@@ -645,6 +709,7 @@ namespace StaticResources {
         createInstancing(handler);
         createShadowDepth(handler);
         createVegetation(handler);
+        createParticleVariants(handler);
         // The built-in assets of the modules — after the core's: they use its placeholders and
         // templates. A module that arrives later (the plugins of a project) is initialized at once.
         Extensions &extensions = GameContext::getExtensions();
@@ -760,11 +825,12 @@ namespace StaticResources {
         shadowDepthMaskedShader = {};
         shadowDepthInstancedShader = {};
         shadowDepthInstancedMaskedShader = {};
+        shadowDepthParticleShader = {};
+        shadowDepthParticleMaskedShader = {};
         vegCrownShader = {};
         instancedVegCrownShader = {};
         vegCrownShadowShader = {};
         instancedVegCrownShadowShader = {};
-        vegLeafFallShader = {};
         vegGrassShader = {};
         instancedVegGrassShader = {};
         vegGrassMaterial = {};
@@ -811,6 +877,7 @@ namespace StaticResources {
         idsMaterial.reset();
         Miren::deleteVertexLayout(generalVertexLayout);
         Miren::deleteVertexLayout(instanceMat4Layout);
+        Miren::deleteVertexLayout(instanceMat4IdLayout);
         Miren::deleteVertexLayout(floraBillboardVertexLayout);
     }
 
@@ -858,7 +925,6 @@ namespace StaticResources {
     AssetRef<ShaderAsset> instancedVegCrownShader;
     AssetRef<ShaderAsset> vegCrownShadowShader;
     AssetRef<ShaderAsset> instancedVegCrownShadowShader;
-    AssetRef<ShaderAsset> vegLeafFallShader;
     AssetRef<MaterialAsset> vegCrownMaterial;
     AssetRef<ShaderAsset> vegGrassShader;
     AssetRef<ShaderAsset> instancedVegGrassShader;
@@ -866,10 +932,13 @@ namespace StaticResources {
     Miren::VertexLayoutHandle floraBillboardVertexLayout{MIREN_INVALID_HANDLE};
     Miren::VertexLayoutHandle generalVertexLayout;
     Miren::VertexLayoutHandle instanceMat4Layout;
+    Miren::VertexLayoutHandle instanceMat4IdLayout;
     AssetRef<ShaderAsset> shadowDepthShader;
     AssetRef<ShaderAsset> shadowDepthMaskedShader;
     AssetRef<ShaderAsset> shadowDepthInstancedShader;
     AssetRef<ShaderAsset> shadowDepthInstancedMaskedShader;
+    AssetRef<ShaderAsset> shadowDepthParticleShader;
+    AssetRef<ShaderAsset> shadowDepthParticleMaskedShader;
     AssetRef<TextureAsset> shadowFallbackTexture;
     AssetRef<TextureAsset> occlusionFallbackTexture;
 

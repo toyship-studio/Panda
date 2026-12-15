@@ -16,7 +16,7 @@
 
 namespace Panda {
 
-class PrefabAsset;
+class WorldAsset;
 struct ComponentType;
 
 // Where a copy of entities stands (World::duplicateEntity, World::instantiate): under which
@@ -215,26 +215,26 @@ public:
     Entity duplicateEntity(Entity entity, const EntityPlacement &placement = {});
     // A copy of an entity of ANOTHER world with everything under it, with new ids: a root of this
     // world, or under the parent of the placement with its transform as it was under its own.
-    // What a paste is made of, and what Apply puts into a prefab. `ids` — the id of every copy by
+    // What a paste is made of, and what Apply puts into a world. `ids` — the id of every copy by
     // the id of its original; `skip` — an entity under it that is not copied, with everything
     // under it.
     Entity importEntity(
         World &source, Entity entity, const EntityPlacement &placement = {}, std::unordered_map<UUID, UUID> *ids = nullptr,
         const std::function<bool(Entity)> &skip = {}
     );
-    // A new instance of a prefab as a root of this world: copies of the entities of the prefab,
-    // each marked with where it came from (PrefabComponent). `rootId` — the id of the root of the
+    // A new instance of a world as a root of this world: copies of the entities of the world,
+    // each marked with where it came from (InstanceComponent). `rootId` — the id of the root of the
     // instance, 0 for a new one; the ids of the entities under it are derived from it
-    // (derivedEntityId), so whoever chooses the root id knows them all. Invalid — the prefab has
+    // (derivedEntityId), so whoever chooses the root id knows them all. Invalid — the world has
     // no entities (its file is missing or empty).
-    Entity instantiate(const AssetRef<PrefabAsset> &prefab, UUID rootId = UUID(0), const EntityPlacement &placement = {});
+    Entity instantiate(const AssetRef<WorldAsset> &placed, UUID rootId = UUID(0), const EntityPlacement &placement = {});
     // The entity gets another id, and everything of the world that names it names it by the new
     // one: its parent and its children, the references of the components
     // (ComponentType::entityRefs). false — the id is taken, nothing changed. For a world that
     // does not run.
     bool changeEntityId(Entity entity, UUID id);
     // An id no entity of this world has and no asset either (a field of a script that takes an
-    // entity takes a prefab too, by the id of its asset). Never 0.
+    // entity takes a world too, by the id of its asset). Never 0.
     UUID newEntityId();
     bool isValidEntt(entt::entity handle);
     bool isValid(UUID entityId);
@@ -260,11 +260,11 @@ private:
     // each.
     void runPhase(FramePhase phase, double time);
     // The entity of `source` and everything under it, copied into this world; `source` is this
-    // world for a duplicate, another one for an import, the world of a prefab for an instance —
-    // then `prefab` is its asset and every copy is marked as a part of the instance. `copies`
-    // gets the copied entities, the root first.
+    // world for a duplicate, another one for an import, the template of a world asset for an
+    // instance — then `placed` is that asset and every copy is marked as a part of the instance.
+    // `copies` gets the copied entities, the root first.
     Entity copySubtree(
-        World &source, Entity entity, AssetId prefab, UUID rootId, std::vector<Entity> &copies,
+        World &source, Entity entity, AssetId placed, UUID rootId, std::vector<Entity> &copies,
         std::unordered_map<UUID, UUID> *idsOut = nullptr, const std::function<bool(Entity)> &skip = {}
     );
     // The copy takes its place — under `parent`, at the pose of the placement — and, in a running
@@ -274,7 +274,7 @@ private:
     // Copies that have just joined the world do not take the place of what it uses: of a kind a
     // world has one main of (the camera, the sun, the sky, the wind), the component of a copy is
     // a spare where the world has a main one — the original of a duplicate, the camera of the
-    // world a prefab is put into. In a world that had none, the first of the copies stays main.
+    // world another one is placed in. In a world that had none, the first of the copies stays main.
     void joinAsSpares(const std::vector<Entity> &copies);
     // The tombstone of the entity was put on or taken off (Entity::setDeleted): the running
     // systems lose or get back the entity and everything under it (entityRemoved / entityRestored).

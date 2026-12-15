@@ -2,7 +2,8 @@
 
 #include "Panda/Assets/StaticResources.hpp"
 #include "Panda/GameLogic/Systems/RenderSystem.hpp"
-#include "Panda/Prefabs/PrefabAsset.hpp"
+#include "Panda/Assets/WorldAsset.hpp"
+#include "Panda/Math/Math.hpp"
 #include "Panda/Renderer/Renderer3D.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -14,9 +15,9 @@ namespace Panda {
 
 namespace {
 
-    // The kinds of a source in a stamp: a mesh and a prefab never give the same one.
+    // The kinds of a source in a stamp: a mesh and a world never give the same one.
     constexpr uint64_t MESH_STAMP = 1;
-    constexpr uint64_t PREFAB_STAMP = 2;
+    constexpr uint64_t WORLD_STAMP = 2;
 
     uint64_t mix(uint64_t x) {
         x ^= x >> 33;
@@ -79,11 +80,8 @@ uint32_t InstancedModel::placeIndex(const glm::mat4 &place) {
 }
 
 void InstancedModel::include(const glm::mat4 &place, const glm::vec3 &localMin, const glm::vec3 &localMax) {
-    // The box of the placed local box: its center and its extents through abs(M).
-    const glm::vec3 center = glm::vec3(place * glm::vec4((localMin + localMax) * 0.5f, 1.f));
-    const glm::vec3 half = (localMax - localMin) * 0.5f;
-    const glm::mat3 axes(place);
-    const glm::vec3 extents = glm::abs(axes[0]) * half.x + glm::abs(axes[1]) * half.y + glm::abs(axes[2]) * half.z;
+    glm::vec3 center, extents;
+    Math::transformedBox(place, localMin, localMax, center, extents);
     m_boundsMin = m_bounded ? glm::min(m_boundsMin, center - extents) : center - extents;
     m_boundsMax = m_bounded ? glm::max(m_boundsMax, center + extents) : center + extents;
     m_bounded = true;
@@ -93,9 +91,9 @@ uint64_t InstancedModel::stampOfMesh(const AssetRef<Asset> &mesh, const AssetRef
     return mesh.as<ImportedMeshAsset>().get() != nullptr ? stampOf(MESH_STAMP, mesh.getId(), material.getId()) : 0;
 }
 
-uint64_t InstancedModel::stampOfPrefab(const AssetRef<Asset> &prefab) {
-    const PrefabAsset *asset = prefab.as<PrefabAsset>().get();
-    return asset != nullptr ? stampOf(PREFAB_STAMP, prefab.getId(), asset->serial()) : 0;
+uint64_t InstancedModel::stampOfWorld(const AssetRef<Asset> &placed) {
+    const WorldAsset *asset = placed.as<WorldAsset>().get();
+    return asset != nullptr ? stampOf(WORLD_STAMP, placed.getId(), asset->serial()) : 0;
 }
 
 InstancedModel InstancedModel::ofMesh(const AssetRef<Asset> &meshRef, const AssetRef<Asset> &materialRef) {
@@ -124,18 +122,18 @@ InstancedModel InstancedModel::ofMesh(const AssetRef<Asset> &meshRef, const Asse
     return model;
 }
 
-InstancedModel InstancedModel::ofPrefab(const AssetRef<Asset> &prefabRef) {
+InstancedModel InstancedModel::ofWorld(const AssetRef<Asset> &worldRef) {
     InstancedModel model;
-    PrefabAsset *prefab = prefabRef.as<PrefabAsset>().get();
-    if (prefab == nullptr) { return model; }
-    // A prefab that draws nothing is still a source that was read: the stamp says which.
-    model.m_stamp = stampOfPrefab(prefabRef);
-    Entity root = prefab->root();
+    WorldAsset *placed = worldRef.as<WorldAsset>().get();
+    if (placed == nullptr) { return model; }
+    // A world that draws nothing is still a source that was read: the stamp says which.
+    model.m_stamp = stampOfWorld(worldRef);
+    Entity root = placed->root();
     if (!root.isValid()) { return model; }
     // The meshes of the template the way a world lists its own for a frame: the same components
     // draw, with the same materials.
     RenderSystem::MeshList list;
-    list.collect(prefab->world());
+    list.collect(placed->world());
     // A copy stands where it is placed: the place and the turn of the root are not of the model.
     const TransformComponent &transform = root.getTransform();
     const glm::mat4 rootPose = glm::translate(glm::mat4(1.f), transform.getPosition()) * glm::mat4_cast(transform.getRotation());

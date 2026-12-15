@@ -9,8 +9,8 @@
 #include <Panda/Assets/MaterialAsset.hpp>
 #include <Panda/Assets/StaticResources.hpp>
 #include <Panda/Assets/WorldAsset.hpp>
-#include <Panda/Prefabs/PrefabAsset.hpp>
-#include <Panda/Prefabs/Prefabs.hpp>
+#include <Panda/Assets/WorldAsset.hpp>
+#include <Panda/Instances/Instances.hpp>
 #include <Panda/Base/ColorSpace.hpp>
 #include <Panda/Extensions/Extensions.hpp>
 #include <Panda/GameLogic/GameContext.hpp>
@@ -87,9 +87,9 @@ AssetHandlerEditor::AssetHandlerEditor()
 void AssetHandlerEditor::reload(AssetId id) {
     m_documents.clearUndoStack(id); // the history described the previous content of the document
     followModelFile(id); // a model whose file says something new is imported first
-    // A prefab is read again together with the prefabs that hold it, and its instances follow.
-    if (const auto info = m_registry.find(id); info != m_registry.end() && info->second.type == AssetType::PREFAB) {
-        prefabChanged(id);
+    // A world is read again together with the worlds that hold it, and its instances follow.
+    if (const auto info = m_registry.find(id); info != m_registry.end() && info->second.type == AssetType::WORLD) {
+        worldChanged(id);
         return;
     }
     loadInternal(id, true);
@@ -131,12 +131,12 @@ bool AssetHandlerEditor::importChangedModels() {
     return true;
 }
 
-void AssetHandlerEditor::prefabChanged(AssetId id, const Prefabs::Applied *forced) {
-    const std::function<void(AssetId)> read = [this](AssetId prefab) {
+void AssetHandlerEditor::worldChanged(AssetId id, const Instances::Applied *forced) {
+    const std::function<void(AssetId)> read = [this](AssetId world) {
         // One that nobody holds is read when it is next asked for.
-        if (m_registry.contains(prefab) && isLoaded(prefab)) { loadInternal(prefab, true); }
+        if (m_registry.contains(world) && isLoaded(world)) { loadInternal(world, true); }
     };
-    Prefabs::prefabChanged(id, m_instanceWorlds ? m_instanceWorlds() : std::vector<World *>(), read, forced);
+    Instances::worldChanged(id, m_instanceWorlds ? m_instanceWorlds() : std::vector<World *>(), read, forced);
 }
 
 void AssetHandlerEditor::reloadLoadedShaders() {
@@ -207,9 +207,13 @@ Asset *AssetHandlerEditor::loadInternal(AssetId id, bool forcedReload) {
                     relativePath.string().c_str(), (uint32_t)dataDto.shader
                 );
             }
+            // The parent is found when a field is drawn: a parent loaded here would load its own,
+            // and a circle a file makes would never end. A field the file does not hold is one the
+            // material takes (conformTo makes it inherited).
             MaterialData data;
             AssetsMapper::toData(data, dataDto);
-            MaterialAsset *material = F_NEW(m_allocator, MaterialAsset)(data, shader);
+            MaterialAsset *material =
+                F_NEW(m_allocator, MaterialAsset)(data, shader, AssetRef<MaterialAsset>(dataDto.parent.value_or(0)));
             LOG_TRACE("Loaded material %s (asset %u)", relativePath.string().c_str(), id);
             // Updating fields is only for editor. In runtime no shader reflection used, only
             // loading material data
@@ -253,29 +257,22 @@ Asset *AssetHandlerEditor::loadInternal(AssetId id, bool forcedReload) {
             markMissingFiles(id);
         }
     } else if (loadedType == AssetType::WORLD) {
-        path_t path = m_projectPath / relativePath;
-        asset = F_NEW(m_allocator, WorldAsset)();
+        // The template of the world, read when it is first asked for (a world placed in another,
+        // the particle of an emitter, a tree of a terrain): the entities of its file in a world of
+        // their own, the worlds placed in it expanded (they are loaded on the way).
+        const path_t path = m_projectPath / relativePath;
+        asset = F_NEW(m_allocator, WorldAsset)([id, path](World &world) {
+            std::ifstream file(path);
+            if (!file.is_open()) { return; }
+            std::stringstream text;
+            text << file.rdbuf();
+            Instances::loadTemplate(id, text.str(), path.stem().string(), world);
+        });
         if (std::filesystem::exists(path)) {
             LOG_TRACE("Loaded world %s (asset %u)", relativePath.string().c_str(), id);
             removeMissingFiles(id);
         } else {
             LOG_ERROR_EDITOR("World %s: the file is missing (asset %u).", relativePath.string().c_str(), id);
-            markMissingFiles(id);
-        }
-    } else if (loadedType == AssetType::PREFAB) {
-        // The template of the prefab: the entities of its file in a world of their own, the
-        // prefabs nested in it expanded (they are loaded on the way).
-        PrefabAsset *prefab = F_NEW(m_allocator, PrefabAsset)();
-        asset = prefab;
-        std::ifstream file(m_projectPath / relativePath);
-        if (file.is_open()) {
-            std::stringstream text;
-            text << file.rdbuf();
-            Prefabs::loadTemplate(id, text.str(), *prefab);
-            LOG_TRACE("Loaded prefab %s (asset %u)", relativePath.string().c_str(), id);
-            removeMissingFiles(id);
-        } else {
-            LOG_ERROR_EDITOR("Prefab %s: the file is missing (asset %u).", relativePath.string().c_str(), id);
             markMissingFiles(id);
         }
     } else if (loadedType == AssetType::POSTPROCESSING) {
@@ -336,7 +333,19 @@ Asset *AssetHandlerEditor::loadInternal(AssetId id, bool forcedReload) {
     entry.asset = asset;
     m_loadedAssets[id] = entry;
     noteAssetDiskSync(id); // the in-memory object now matches the file
+    if (forcedReload && loadedType == AssetType::SHADER) { conformMaterialsOf(id); }
     return asset;
+}
+
+void AssetHandlerEditor::conformMaterialsOf(AssetId shader) {
+    // Gathered first: conforming may load what the fields name, and the map would move under the walk.
+    std::vector<MaterialAsset *> materials;
+    for (const auto &[id, entry] : m_loadedAssets) {
+        if (entry.asset == nullptr || entry.asset->getType() != AssetType::MATERIAL) { continue; }
+        auto *material = static_cast<MaterialAsset *>(entry.asset);
+        if (material->getShaderId() == shader) { materials.push_back(material); }
+    }
+    for (MaterialAsset *material : materials) { material->updateFields(); }
 }
 
 AssetHandlerEditor::AssetEditorMeta AssetHandlerEditor::editorMeta(AssetId id) {
@@ -757,7 +766,7 @@ AssetId AssetHandlerEditor::freshAssetId() const {
 }
 
 void AssetHandlerEditor::closeProject() {
-    Prefabs::clear(); // the templates hold the prefab assets of the project
+    Instances::clear(); // the templates hold the world assets of the project
     // Sidecars are written one by one in the course of work — there is nothing to save on close.
     // Undo stacks are cleared before cleanup: their commands hold AssetRef and would not let the
     // assets be freed. Then assets without live references are freed; the ids of a new project may
@@ -797,7 +806,7 @@ path_t AssetHandlerEditor::worldFilePath(AssetId id) {
 
 path_t AssetHandlerEditor::documentFilePath(AssetId id) {
     const auto info = m_registry.find(id);
-    if (info == m_registry.end() || (info->second.type != AssetType::WORLD && info->second.type != AssetType::PREFAB)) { return {}; }
+    if (info == m_registry.end() || info->second.type != AssetType::WORLD) { return {}; }
     const path_t relative = assetPath(id);
     return relative.empty() ? path_t() : m_projectPath / relative;
 }

@@ -4,14 +4,56 @@
 #include "Panda/Renderer/Renderer3D.hpp"
 
 #include <algorithm>
+#include <cstring>
+#include <tuple>
 
 #include "Panda/Assets/StaticResources.hpp"
 #include "Panda/Base/ColorSpace.hpp"
 #include "Panda/GameLogic/World.hpp"
+#include "Panda/Math/Math.hpp"
 
 #include <Foundation/Profile.hpp>
+#include <Miren/Miren.hpp>
 
 namespace Panda::RenderSystem {
+
+namespace {
+
+    // The mesh and the material of an item, as an instanced draw takes them.
+    InstancedModel::Part partOf(const MeshList::Item &item) {
+        InstancedModel::Part part;
+        part.material = item.material;
+        part.mesh = item.mesh;
+        part.imported = item.imported;
+        part.submeshIndex = item.submeshIndex;
+        part.primitiveIndex = item.primitiveIndex;
+        return part;
+    }
+
+    // An item is drawn together with the others of its kind when its material's shader draws
+    // instances the same way (it has an instanced variant) and its mesh has the common vertex:
+    // the instanced depth and picking programs know only that one.
+    bool drawnTogether(const MeshList::Item &item) {
+        if (item.blended) { return false; }
+        InstancedModel::Draw draw;
+        if (!InstancedModel::resolve(partOf(item), draw)) { return false; }
+        if (draw.vertexLayout.id != StaticResources::generalVertexLayout.id) { return false; }
+        // No material: the default lit one, as the draw takes it.
+        MaterialAsset *material = draw.material.get() != nullptr ? draw.material.get()
+                                                                 : StaticResources::defaultLitMaterial.get();
+        ShaderAsset *shader = material != nullptr ? material->getShaderAsset().get() : nullptr;
+        return shader != nullptr && shader->hasInstancedVariant();
+    }
+
+    // What makes items one kind: the mesh (a runtime one, or a primitive of an imported one) and
+    // the material, as drawn this frame.
+    using Kind = std::tuple<const void *, const void *, uint32_t, uint32_t, const void *>;
+
+    Kind kindOf(const MeshList::Item &item) {
+        return {item.mesh.get(), item.imported.get(), item.submeshIndex, item.primitiveIndex, item.material.get()};
+    }
+
+} // namespace
 
 Frustum Frustum::of(const glm::mat4 &m) {
     const auto row = [&m](int i) { return glm::vec4(m[0][i], m[1][i], m[2][i], m[3][i]); };
@@ -33,12 +75,8 @@ void Frustum::narrow(const std::vector<glm::vec4> &more) {
 }
 
 bool Frustum::visible(const glm::mat4 &transform, const glm::vec3 &localMin, const glm::vec3 &localMax) const {
-    const glm::vec3 localCenter = (localMin + localMax) * 0.5f;
-    const glm::vec3 localExtents = (localMax - localMin) * 0.5f;
-    const glm::vec3 center = glm::vec3(transform * glm::vec4(localCenter, 1.f));
-    const glm::vec3 extents = glm::abs(glm::vec3(transform[0])) * localExtents.x +
-                              glm::abs(glm::vec3(transform[1])) * localExtents.y +
-                              glm::abs(glm::vec3(transform[2])) * localExtents.z;
+    glm::vec3 center, extents;
+    Math::transformedBox(transform, localMin, localMax, center, extents);
     for (uint32_t i = 0; i < count; i++) {
         const glm::vec4 &plane = planes[i];
         const glm::vec3 normal(plane);
@@ -49,13 +87,14 @@ bool Frustum::visible(const glm::mat4 &transform, const glm::vec3 &localMin, con
     return true;
 }
 
-void submitSky(World &world, Renderer3D &renderer, const glm::mat4 &skyViewProj) {
-    const Entity sky = world.findMain<SkyComponent>();
-    if (!sky.isValid()) { return; } // no sky: black behind everything
-    AssetRef<MaterialAsset> skyMaterial = sky.getComponent<SkyComponent>().material.as<MaterialAsset>();
-    if (!skyMaterial) { skyMaterial = StaticResources::defaultSkyMaterial; }
-    glm::mat4 viewProj = skyViewProj;
-    renderer.submitSky(viewProj, StaticResources::defaultSkyMesh, skyMaterial);
+AssetRef<MaterialAsset> skyMaterialOf(const SkyComponent &sky) {
+    AssetRef<MaterialAsset> material = sky.material.as<MaterialAsset>();
+    return material ? material : StaticResources::defaultSkyMaterial;
+}
+
+void submitSky(const SkyComponent *sky, Renderer3D &renderer, const glm::mat4 &skyViewProj) {
+    if (sky == nullptr) { return; } // no sky: black behind everything
+    renderer.submitSky(skyViewProj, skyMaterialOf(*sky));
 }
 
 void submitSprites(World &world, Renderer2D &renderer, const Frustum &frustum) {
@@ -93,9 +132,7 @@ void submitSprites(World &world, Renderer2D &renderer, const Frustum &frustum) {
 void MeshList::collect(World &world) {
     PANDA_PROFILE_SCOPE_N("World: mesh list");
     m_items.clear();
-    const auto isBlended = [](const AssetRef<MaterialAsset> &material) {
-        return material && material->getUIntFieldValue("alphaMode", 0u) == 2u;
-    };
+    const auto isBlended = [](const AssetRef<MaterialAsset> &material) { return material && material->isBlended(); };
     {
         auto view = world.getAllEntitiesWith<IdComponent, RuntimeMeshComponent, TransformComponent>();
         for (auto entityHandle : view) {
@@ -157,6 +194,36 @@ void MeshList::collect(World &world) {
             m_items.push_back(std::move(item));
         }
     }
+    // The kinds drawn together: the items sorted by kind, a run of two or more is a batch when its
+    // kind can be drawn so (all the items of a kind can, or none).
+    PANDA_PROFILE_SCOPE_N("World: mesh kinds");
+    m_batches.clear();
+    m_together.clear();
+    m_alone.clear();
+    std::vector<std::pair<Kind, uint32_t>> kinds;
+    kinds.reserve(m_items.size());
+    for (uint32_t index = 0; index < m_items.size(); index++) {
+        kinds.emplace_back(kindOf(m_items[index]), index);
+    }
+    std::sort(kinds.begin(), kinds.end());
+    for (size_t first = 0; first < kinds.size();) {
+        size_t end = first + 1;
+        while (end < kinds.size() && kinds[end].first == kinds[first].first) { end++; }
+        const Item &item = m_items[kinds[first].second];
+        if (end - first > 1 && drawnTogether(item)) {
+            Batch batch;
+            batch.part = partOf(item);
+            batch.first = static_cast<uint32_t>(m_together.size());
+            batch.count = static_cast<uint32_t>(end - first);
+            for (size_t i = first; i < end; i++) { m_together.push_back(kinds[i].second); }
+            m_batches.push_back(std::move(batch));
+        } else {
+            for (size_t i = first; i < end; i++) { m_alone.push_back(kinds[i].second); }
+        }
+        first = end;
+    }
+    // The ones drawn alone keep the order of the world.
+    std::sort(m_alone.begin(), m_alone.end());
 }
 
 bool MeshList::bounds(glm::vec3 &outMin, glm::vec3 &outMax, const std::vector<UUID> *entities) const {
@@ -164,11 +231,8 @@ bool MeshList::bounds(glm::vec3 &outMin, glm::vec3 &outMax, const std::vector<UU
     for (const Item &item : m_items) {
         if (!item.bounded) { continue; }
         if (entities != nullptr && std::find(entities->begin(), entities->end(), item.id) == entities->end()) { continue; }
-        // The box of the transformed local box: its center and its extents through abs(M).
-        const glm::vec3 center = glm::vec3(item.transform * glm::vec4((item.boundsMin + item.boundsMax) * 0.5f, 1.f));
-        const glm::vec3 half = (item.boundsMax - item.boundsMin) * 0.5f;
-        const glm::mat3 axes(item.transform);
-        const glm::vec3 extents = glm::abs(axes[0]) * half.x + glm::abs(axes[1]) * half.y + glm::abs(axes[2]) * half.z;
+        glm::vec3 center, extents;
+        Math::transformedBox(item.transform, item.boundsMin, item.boundsMax, center, extents);
         if (!found) {
             outMin = center - extents;
             outMax = center + extents;
@@ -190,16 +254,55 @@ void MeshList::submitItem(Renderer3D &renderer, const Item &item) const {
     }
 }
 
+void MeshList::submitBatch(Renderer3D &renderer, const Batch &batch, const Frustum &frustum) const {
+    m_inSight.clear();
+    for (uint32_t i = batch.first; i < batch.first + batch.count; i++) {
+        const Item &item = m_items[m_together[i]];
+        if (item.bounded && !frustum.visible(item.transform, item.boundsMin, item.boundsMax)) { continue; }
+        m_inSight.push_back(m_together[i]);
+    }
+    if (m_inSight.empty()) { return; }
+    if (m_inSight.size() == 1) {
+        submitItem(renderer, m_items[m_inSight.front()]);
+        return;
+    }
+    // The picking pass gives every entity its id along with its matrix.
+    const bool picking = renderer.getMode() == RenderingMode::IDS;
+    const uint32_t stride = static_cast<uint32_t>(sizeof(glm::mat4) + (picking ? sizeof(uint32_t) : 0));
+    // The transient buffer of the frame is of a fixed size: what has no room in it is drawn alone.
+    const size_t room = std::min<size_t>(m_inSight.size(), Miren::availTransientVertexBuffer() / stride);
+    for (size_t i = room; i < m_inSight.size(); i++) { submitItem(renderer, m_items[m_inSight[i]]); }
+    if (room < 2) {
+        for (size_t i = 0; i < room; i++) { submitItem(renderer, m_items[m_inSight[i]]); }
+        return;
+    }
+    Miren::TransientVertexBuffer stream;
+    Miren::allocTransientVertexBuffer(&stream, static_cast<uint32_t>(room * stride));
+    uint8_t *out = stream.data;
+    for (size_t i = 0; i < room; i++) {
+        const Item &item = m_items[m_inSight[i]];
+        std::memcpy(out, &item.transform, sizeof(glm::mat4));
+        if (picking) {
+            const uint32_t id = static_cast<uint32_t>(item.id);
+            std::memcpy(out + sizeof(glm::mat4), &id, sizeof(uint32_t));
+        }
+        out += stride;
+    }
+    renderer.submitEntities(batch.part, stream.handle, static_cast<uint32_t>(room), static_cast<intptr_t>(stream.startVertex));
+}
+
 void MeshList::submit(
     Renderer3D &renderer, const Frustum &frustum, bool shadowPass, const glm::vec3 &cameraPosition
 ) const {
     PANDA_PROFILE_SCOPE_N("World: meshes");
+    for (const Batch &batch : m_batches) { submitBatch(renderer, batch, frustum); }
     struct Blended {
         float distance; // from the camera to the middle of the bounds
         const Item *item;
     };
     std::vector<Blended> blended;
-    for (const Item &item : m_items) {
+    for (uint32_t index : m_alone) {
+        const Item &item = m_items[index];
         if (item.bounded && !frustum.visible(item.transform, item.boundsMin, item.boundsMax)) { continue; }
         if (!item.blended) {
             submitItem(renderer, item);

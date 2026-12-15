@@ -3,7 +3,7 @@
 #include "Panda/Renderer/FogSettings.hpp"
 
 #include "Panda/GameLogic/Components/BaseComponents.hpp"
-#include "Panda/Prefabs/PrefabComponent.hpp"
+#include "Panda/Instances/InstanceComponent.hpp"
 
 #include <Rain/Rain.hpp>
 
@@ -24,17 +24,17 @@ struct RelationshipComponentDto : public Rain::Codable {
     RAIN_FIELDS_END
 };
 
-// The link of an entity to the prefab it came from (PrefabComponent), as the expanded form of a
-// world holds it (context/prefabs.md): a world FILE has an entry per instance instead.
-struct PrefabComponentDto : public Rain::Codable {
+// The link of an entity to the world it came from (InstanceComponent), as the expanded form of a
+// world holds it (context/instances.md): a world FILE has an entry per instance instead.
+struct InstanceComponentDto : public Rain::Codable {
     UUID instance = 0;
     UUID source = 0;
-    UUID prefab = 0;
+    UUID world = 0;
 
-    RAIN_FIELDS_BEGIN(PrefabComponentDto)
+    RAIN_FIELDS_BEGIN(InstanceComponentDto)
     RAIN_FIELD(instance)
     RAIN_FIELD(source)
-    RAIN_FIELD(prefab)
+    RAIN_FIELD(world)
     RAIN_FIELDS_END
 };
 
@@ -209,9 +209,6 @@ struct PointLightComponentDto : public Rain::Codable {
 struct SkyComponentDto : public Rain::Codable {
     bool isMain = true;
     UUID material = 0;
-    UUID environmentMap = 0;
-    float environmentIntensity = 1.f;
-    AtmosphereSettings atmosphere;
     Color ambientColor = Color(1.f, 1.f, 1.f, 1.f);
     float ambientIntensity = 0.12f;
     FogSettings fog;
@@ -219,9 +216,6 @@ struct SkyComponentDto : public Rain::Codable {
     RAIN_FIELDS_BEGIN(SkyComponentDto)
     RAIN_FIELD(isMain)
     RAIN_FIELD(material)
-    RAIN_FIELD(environmentMap)
-    RAIN_FIELD(environmentIntensity)
-    RAIN_FIELD(atmosphere)
     RAIN_FIELD(ambientColor)
     RAIN_FIELD(ambientIntensity)
     RAIN_FIELD(fog)

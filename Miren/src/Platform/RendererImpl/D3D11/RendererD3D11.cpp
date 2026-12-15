@@ -386,6 +386,8 @@ void RendererD3D11::submit(Frame *frame) {
 
 void RendererD3D11::submit(RenderPass *draw, RenderPassInputs &viewInputs) {
     if (!draw->m_shader.isValid()) { return; }
+    // Instances without a stream of their data, none of them: nothing to draw.
+    if (!draw->m_instanceBuffer.isValid() && draw->m_numInstances == 0) { return; }
     D3D11Shader &shader = m_shaders[draw->m_shader.id];
     if (!shader.isValid()) { return; }
     shader.bind(m_deviceContext);
@@ -413,9 +415,11 @@ void RendererD3D11::submit(RenderPass *draw, RenderPassInputs &viewInputs) {
     PND_ASSERT(layoutHandle.id != MIREN_INVALID_HANDLE, "Invalid handle");
     VertexBufferLayoutData &layout = m_vertexLayouts[layoutHandle.id];
 
-    const bool instanced = draw->m_instanceBuffer.isValid() && draw->m_numInstances > 0;
+    // Instances come with a stream of their data, or as a count alone (SV_InstanceID).
+    const bool streamed = draw->m_instanceBuffer.isValid() && draw->m_numInstances > 0;
+    const bool instanced = streamed || draw->m_numInstances > 1;
     VertexBufferLayoutData *instanceLayout = nullptr;
-    if (instanced) {
+    if (streamed) {
         PND_ASSERT(draw->m_instanceLayout.isValid(), "Instance buffer requires layout");
         instanceLayout = &m_vertexLayouts[draw->m_instanceLayout.id];
     }
@@ -424,7 +428,7 @@ void RendererD3D11::submit(RenderPass *draw, RenderPassInputs &viewInputs) {
         m_device,
         layoutHandle.id,
         layout,
-        instanced ? draw->m_instanceLayout.id : MIREN_INVALID_HANDLE,
+        streamed ? draw->m_instanceLayout.id : MIREN_INVALID_HANDLE,
         instanceLayout
     );
     if (!inputLayout) { return; }
@@ -442,11 +446,13 @@ void RendererD3D11::submit(RenderPass *draw, RenderPassInputs &viewInputs) {
 
     const UINT startIndex = static_cast<UINT>(draw->m_indicesOffset / indexBuffer.getIndexSize());
     if (instanced) {
-        D3D11VertexBuffer &instanceBuffer = m_vertexBuffers[draw->m_instanceBuffer.id];
-        ID3D11Buffer *instVb = instanceBuffer.getBuffer();
-        const UINT instanceStride = static_cast<UINT>(instanceLayout->m_stride);
-        const UINT instanceOffset = static_cast<UINT>(draw->m_instancesOffset);
-        m_deviceContext->IASetVertexBuffers(1, 1, &instVb, &instanceStride, &instanceOffset);
+        if (streamed) {
+            D3D11VertexBuffer &instanceBuffer = m_vertexBuffers[draw->m_instanceBuffer.id];
+            ID3D11Buffer *instVb = instanceBuffer.getBuffer();
+            const UINT instanceStride = static_cast<UINT>(instanceLayout->m_stride);
+            const UINT instanceOffset = static_cast<UINT>(draw->m_instancesOffset);
+            m_deviceContext->IASetVertexBuffers(1, 1, &instVb, &instanceStride, &instanceOffset);
+        }
         m_deviceContext->DrawIndexedInstanced(
             static_cast<UINT>(draw->m_numIndices), draw->m_numInstances, startIndex, 0, 0
         );

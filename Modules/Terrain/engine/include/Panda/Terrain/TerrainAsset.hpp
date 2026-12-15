@@ -103,6 +103,17 @@ public:
     // Version of the crown source: the tree points + the layer fields that affect the crowns.
     uint64_t occluderVersion() const;
 
+    // Where the trees stand changed — their points, the relief under them: a serial that grows
+    // with each change, and the regions of the latest changes. A reader that kept up places the
+    // trees of those regions again, one that fell behind or met a change of the whole — all of
+    // them (TerrainCopies).
+    uint64_t treesSerial() const {
+        return m_treesSerial;
+    }
+    // The regions changed after `serial`, in terrain local space: x and z of the lower corner,
+    // then of the upper one (m). False — the whole changed since.
+    bool treeChangesSince(uint64_t serial, std::vector<glm::vec4> &outRegions) const;
+
     void markAllDirty();
     // Range of affected grid VERTICES (a vertex on the boundary belongs to both chunks,
     // the height affects the normals of the neighbors — the expansion is done inside).
@@ -204,6 +215,17 @@ private:
     uint32_t m_splatDirtyMinX = 0, m_splatDirtyMinZ = 0, m_splatDirtyMaxX = 0, m_splatDirtyMaxZ = 0;
     // The vertex range covering the points of an edit (for regional invalidation of the flora).
     void invalidateFloraAround(const std::vector<FloraPoint> &points);
+    // The trees of a region moved, appeared or went (treesSerial); of the whole terrain.
+    void noteTreesChanged(const glm::vec4 &region);
+    void noteTreesChangedAround(const std::vector<FloraPoint> &points);
+    void noteAllTreesChanged();
+    struct TreeChange {
+        uint64_t serial = 0;
+        glm::vec4 region{0.f};
+    };
+    std::vector<TreeChange> m_treeChanges; // the latest ones, the oldest first
+    uint64_t m_treesSerial = 1;
+    uint64_t m_treesWholeSerial = 1; // the serial of the last change of the whole
     FloraPoints &points(FloraList list) {
         return list == FloraList::Trees ? m_trees : m_grassPoints;
     }

@@ -11,10 +11,12 @@ namespace Panda::Particles::Resources {
 
     // Static resources of the module (ResourceProvider): id — the external modules section 0xE…
     // (outside the core sequence and the random ids of projects).
-    extern AssetRef<ShaderAsset> shader;     // quad from a mat4 instance + instance color
-    extern AssetRef<MaterialAsset> material; // alpha-blend, double-sided; system feeds the texture
-    extern std::unique_ptr<RuntimeMesh> quadMesh;     // unit quad in the common Vertex layout
-    extern Miren::VertexLayoutHandle instanceLayout;  // 4×vec4 matrix + vec4 color
+    // The particle shader of the module: a quad by the classic motion of panda/particles.hlsli,
+    // the colors of the emitter × the texture of the material. The shader template "Particle": a
+    // particle material of a project starts from it.
+    extern AssetRef<ShaderAsset> shader;
+    extern AssetRef<MaterialAsset> material; // the default of an emitter: white, alpha-blend, double-sided
+    extern std::unique_ptr<RuntimeMesh> quadMesh; // unit quad in the common Vertex layout
 
     ResourceProvider provider();
 

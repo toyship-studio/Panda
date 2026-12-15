@@ -118,13 +118,13 @@ namespace Terrain {
                     SHADER_ID, "terrain-shaders/terrain.vert", "terrain-shaders/terrain.frag"
                 );
                 noiseTexture = handler.createAsset<TextureAsset>(NOISE_TEXTURE_ID, makeNoiseTexture());
-                // The textures of the four layers: the ground is them at any distance; white —
-                // a terrain without a material of its own.
-                const AssetRef<Asset> white = StaticResources::whiteTexture.asBaseAsset();
-                const MaterialField layer1Texture("layer1Texture", MaterialFieldType::TEXTURE, white);
-                const MaterialField layer2Texture("layer2Texture", MaterialFieldType::TEXTURE, white);
-                const MaterialField layer3Texture("layer3Texture", MaterialFieldType::TEXTURE, white);
-                const MaterialField layer4Texture("layer4Texture", MaterialFieldType::TEXTURE, white);
+                // The textures of the four layers: the ground is them at any distance. Empty — a
+                // layer without a texture is drawn white (a terrain without a material of its own).
+                const AssetRef<Asset> none;
+                const MaterialField layer1Texture("layer1Texture", MaterialFieldType::TEXTURE, none);
+                const MaterialField layer2Texture("layer2Texture", MaterialFieldType::TEXTURE, none);
+                const MaterialField layer3Texture("layer3Texture", MaterialFieldType::TEXTURE, none);
+                const MaterialField layer4Texture("layer4Texture", MaterialFieldType::TEXTURE, none);
                 // The runtime slots (fed by TerrainAsset::render every frame): the splatmap of the
                 // asset and its far grass — the distances, the maps and their UV. The defaults are
                 // neutral: before the first frame the far grass is beyond the horizon.

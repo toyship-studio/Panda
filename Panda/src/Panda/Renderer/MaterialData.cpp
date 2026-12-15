@@ -21,16 +21,16 @@ bool MaterialData::hasField(const std::string &name) const {
 }
 
 void MaterialData::conformTo(const MaterialData &reference) {
-    const auto isVector = [](MaterialFieldType type) {
-        return type == MaterialFieldType::VEC4 || type == MaterialFieldType::COLOR;
-    };
     std::vector<MaterialField> fields;
     fields.reserve(reference.inputs.size());
     for (const MaterialField &referenceField : reference.inputs) {
         MaterialField field = referenceField;
         const auto own = findField(referenceField.name);
-        if (own != inputs.end() && (own->type == field.type || (isVector(own->type) && isVector(field.type)))) {
+        if (own != inputs.end() && sameFieldShape(own->type, field.type)) {
             field.value = own->value;
+            field.inherited = own->inherited;
+        } else {
+            field.inherited = true;
         }
         fields.push_back(std::move(field));
     }

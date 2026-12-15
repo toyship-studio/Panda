@@ -82,6 +82,13 @@ add_subdirectory(Vendor/entt)
 add_subdirectory(Vendor/yoga)
 # Yoga is part of PandaUI's static SDK graph, linked into shared script libraries.
 set_target_properties(yogacore PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# Yoga turns RTTI off and still throws: its objects then carry hidden copies of the type info of
+# std::exception, the linker binds every `catch (const std::exception &)` of the image to them, and
+# where type info is compared by address (Apple) an exception of the standard library passes such
+# a catch — the editor ended on a shader the conversion refused instead of reporting it.
+if (NOT MSVC)
+    target_compile_options(yogacore PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-frtti>)
+endif ()
 add_subdirectory(Vendor/dylib)
 add_subdirectory(Vendor/box2d)
 add_subdirectory(Vendor/box3d)

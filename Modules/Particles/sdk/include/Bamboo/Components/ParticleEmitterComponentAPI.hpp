@@ -5,12 +5,13 @@
 namespace Bamboo {
 
 // The particle emitter of an entity (the Particle Emitter component in the inspector): its rate,
-// lifetime, sizes, colors and texture are the component's; the script switches it and asks it
+// lifetime, sizes, colors and material are the component's; the script switches it and asks it
 // for particles at once. Positions are world coordinates. A call on an entity without the
 // component, or before the world runs, does nothing and returns false or zero.
 namespace ParticleEmitterComponentAPI {
-    // A part of the emitter's texture, in shares of it from its upper left corner: a cell of a
-    // sheet of sprites, a bit of an atlas.
+    // A part of the texture of the emitter's material, in shares of it from its upper left
+    // corner: a cell of a sheet of sprites, a bit of an atlas. A particle that is a world has no
+    // use for it.
     struct TextureRect {
         float x = 0.f;
         float y = 0.f;

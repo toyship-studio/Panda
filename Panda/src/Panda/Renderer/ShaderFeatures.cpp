@@ -101,8 +101,8 @@ namespace ShaderFeatures {
              "environment",
              "Environment",
              "PANDA_FEATURE_ENVIRONMENT",
-             "The environment map of the sky: the default sky draws it and the lit shaders take the light of the "
-             "sky from it. One small atlas is baked when the map changes.",
+             "The light of the sky: the sky material is drawn into an environment map, the lit shaders take the "
+             "light of the sky from it. The map is drawn and one small atlas is baked when the sky or its sun changes.",
              {{"environmentMap", "Texture2D", "SamplerState"}, {"environmentLighting", "Texture2D", "SamplerState"}},
              {}},
             {ShaderFeature::Wind,

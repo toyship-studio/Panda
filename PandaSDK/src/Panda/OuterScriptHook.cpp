@@ -73,6 +73,7 @@ namespace ExternalCalls {
     Material_SetFloatValue material_SetFloatValue = nullptr;
     Material_SetVec4Value material_SetVec4Value = nullptr;
     Material_SetTextureValue material_SetTextureValue = nullptr;
+    Scripting::MaterialGetFloatValueFn material_GetFloatValue = nullptr;
     Texture_ReadPixelsRGBA8 texture_ReadPixelsRGBA8 = nullptr;
     Mesh_Create mesh_Create = nullptr;
     Mesh_Update mesh_Update = nullptr;
@@ -85,10 +86,8 @@ namespace ExternalCalls {
     Scripting::InputGetMousePositionFn input_GetMousePosition = nullptr;
     Scripting::InputGetMouseScrollFn input_GetMouseScroll = nullptr;
     Scripting::PointLightComponentSetFn pointLightComponent_Set = nullptr;
-    Scripting::SkyComponentSetEnvironmentIntensityFn skyComponent_SetEnvironmentIntensity = nullptr;
     Scripting::CameraComponentSetFieldOfViewFn cameraComponent_SetFieldOfView = nullptr;
     Scripting::CameraComponentGetFieldOfViewFn cameraComponent_GetFieldOfView = nullptr;
-    Scripting::SkyComponentSetEnvironmentMapFn skyComponent_SetEnvironmentMap = nullptr;
     Scripting::MeshReadFn mesh_Read = nullptr;
     Scripting::WorldInstantiateFn world_Instantiate = nullptr;
     Scripting::HapticsPlayFn haptics_Play = nullptr;
@@ -303,6 +302,7 @@ namespace {
         material_SetFloatValue = hostApi.material_SetFloatValue;
         material_SetVec4Value = hostApi.material_SetVec4Value;
         material_SetTextureValue = hostApi.material_SetTextureValue;
+        material_GetFloatValue = hostApi.material_GetFloatValue;
         texture_ReadPixelsRGBA8 = hostApi.texture_ReadPixelsRGBA8;
         mesh_Create = hostApi.mesh_Create;
         mesh_Update = hostApi.mesh_Update;
@@ -315,10 +315,8 @@ namespace {
         input_GetMousePosition = hostApi.input_GetMousePosition;
         input_GetMouseScroll = hostApi.input_GetMouseScroll;
         pointLightComponent_Set = hostApi.pointLightComponent_Set;
-        skyComponent_SetEnvironmentIntensity = hostApi.skyComponent_SetEnvironmentIntensity;
         cameraComponent_SetFieldOfView = hostApi.cameraComponent_SetFieldOfView;
         cameraComponent_GetFieldOfView = hostApi.cameraComponent_GetFieldOfView;
-        skyComponent_SetEnvironmentMap = hostApi.skyComponent_SetEnvironmentMap;
         mesh_Read = hostApi.mesh_Read;
         world_Instantiate = hostApi.world_Instantiate;
         haptics_Play = hostApi.haptics_Play;

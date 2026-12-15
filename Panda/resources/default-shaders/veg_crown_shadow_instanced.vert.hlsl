@@ -1,6 +1,7 @@
 // Cascade depth pass of a crown drawn as instances (the shadow variant of veg_crown_instanced):
 // shadow_depth_instanced.vert plus what the seasons read — see veg_crown_shadow.vert.
 #include "panda/draw.hlsli"
+#include "panda/instance.hlsli"
 
 #include "panda/fields/veg_crown.hlsli"
 
@@ -13,10 +14,7 @@ struct VSInput {
     float4 color : COLOR0;
     float light : TEXCOORD1;
     uint id : TEXCOORD2;
-    float4 iModel0 : TEXCOORD3;
-    float4 iModel1 : TEXCOORD4;
-    float4 iModel2 : TEXCOORD5;
-    float4 iModel3 : TEXCOORD6;
+    PANDA_INSTANCE_INPUTS // the instance: a matrix of the stream, or a particle (panda/instance.hlsli)
 };
 
 struct VSOutput {
@@ -28,7 +26,9 @@ struct VSOutput {
 
 VSOutput main(VSInput input) {
     VSOutput output;
-    float4x4 instMtx = float4x4(input.iModel0, input.iModel1, input.iModel2, input.iModel3);
+    // The rows of the instance matrix are its columns (panda/instance.hlsli): mul(row-vector, M^T)
+    // is equivalent to M * v.
+    const float4x4 instMtx = instanceMatrix(input);
     float4 localPos = mul(float4(input.position, 1.0), instMtx);
     float4 worldPos = mul(modelMtx, localPos);
     output.position = mul(projViewMtx, worldPos);
@@ -39,6 +39,6 @@ VSOutput main(VSInput input) {
     output.fragCard = input.id;
     // The base of the plant, as veg_crown_instanced takes it: the shadow and the crown are of
     // one year.
-    output.fragYear = seasonTreeYear(mul(modelMtx, float4(input.iModel3.xyz, 1.0)).xz);
+    output.fragYear = seasonTreeYear(mul(modelMtx, float4(instMtx[3].xyz, 1.0)).xz);
     return output;
 }

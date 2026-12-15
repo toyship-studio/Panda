@@ -17,10 +17,10 @@ class AssetHandler;
 /// that can kill or replace a loaded object (reload/remove/scan/cleanup).
 /// The reference count is a pointer to the handler's entry (the counter map is append-only,
 /// pointers are stable until the handler dies): copying a ref never touches the maps at all.
+/// The type is checked where a reference is resolved and destroyed, not in the class body: an
+/// asset may hold a reference to one of its own kind (the parent of a material).
 template<typename AssetType = Asset>
 class AssetRef final {
-    static_assert(std::is_base_of_v<Asset, AssetType>);
-
 public:
     ~AssetRef();
     AssetRef();

@@ -25,7 +25,9 @@ bool AssetDocuments::saveAsset(AssetId id) {
     Asset *asset = loaded->second.asset;
     if (info.type == AssetType::MATERIAL) {
         auto *material = static_cast<MaterialAsset *>(asset);
-        if (!saveMaterial(info, material->getInputs(), material->getShaderId())) { return false; }
+        if (!saveMaterial(info, material->getInputs(), material->getShaderId(), material->getParentId())) {
+            return false;
+        }
         material->setChanged(false);
         return true;
     }
@@ -76,11 +78,12 @@ bool AssetDocuments::setMaterialShader(AssetId materialId, AssetId shaderId) {
     return true;
 }
 
-bool AssetDocuments::saveMaterial(const AssetInfo &info, const MaterialData &materialData, AssetId shader) {
+bool AssetDocuments::saveMaterial(const AssetInfo &info, const MaterialData &materialData, AssetId shader, AssetId parent) {
     const path_t materialPath = m_handler.assetPath(info.id);
     MaterialDataDto dataDto;
-    AssetsMapper::toDto(materialData, dataDto);
+    AssetsMapper::toFileDto(materialData, parent != 0, dataDto);
     dataDto.shader = shader;
+    if (parent != 0) { dataDto.parent = parent; }
     std::string error;
     if (!writeJsonFile(m_handler.m_projectPath / materialPath, dataDto, &error)) {
         LOG_ERROR_EDITOR("Not saved: %s.", error.c_str());

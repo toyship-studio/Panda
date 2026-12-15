@@ -161,28 +161,47 @@ struct OcclusionUbo final {
     static OcclusionUbo from(const OcclusionVolumeData &occlusion);
 };
 
-// Feature environment — the environment map of the world.
+// Feature environment — the environment map of the world: the sky of the world drawn into it
+// (SkyMap) and the light of it.
 struct EnvironmentUbo final {
     static constexpr const char *NAME = "PANDA_ENVIRONMENT";
 
-    glm::vec4 environmentParams; // x — exposure, y — highest mip of the map, z — 1 when the light of the sky is baked (else none), w — 0
+    glm::vec4 environmentParams; // x — highest mip of the map, y — 1 when the light of the sky is baked (else none), z, w — 0
     // The tiles of the environmentLighting atlas (EnvironmentLighting): uv rect of a tile, xy —
     // offset, zw — size. 0..4 — the radiance prefiltered for roughness 0.2, 0.4 … 1; 5 — the
     // irradiance over π. All zero without a map.
     glm::vec4 environmentTiles[6];
-    // The sun the sky draws — the sky of the air shows the sun of the world, a map shows its
-    // own: xyz — the direction toward it, w — the cosine of half its disc (above 1 — no disc).
-    glm::vec4 environmentSunDirection;
-    glm::vec4 environmentSunRadiance; // rgb — the radiance of the middle of the disc, before the exposure
 
     RAIN_FIELDS_BEGIN(EnvironmentUbo)
     RAIN_FIELD(environmentParams)
     RAIN_FIELD(environmentTiles)
-    RAIN_FIELD(environmentSunDirection)
-    RAIN_FIELD(environmentSunRadiance)
     RAIN_FIELDS_END
 
     static EnvironmentUbo from(const EnvironmentData &environment);
+};
+
+// The sky — what a sky shader is given besides its own fields (panda/sky.hlsli): the main sun of
+// the world and the pass. Bound with the draws of the sky material: the background of a view
+// (Renderer3D::submitSky) and the environment map of the world (SkyMap). Not a feature: every
+// world with a sky has it.
+struct SkyUbo final {
+    static constexpr const char *NAME = "PANDA_SKY";
+
+    // xyz — toward the main sun (unit, world), also when it is off or under the horizon; w — 1
+    // when the world has a main sun, else 0 (xyz is then straight up).
+    glm::vec4 skySun;
+    // rgb — its light: color × intensity, linear; w — its intensity alone, the color aside (a sky
+    // that colors its sun by its own air takes the strength of the sun from here). 0 when it is off.
+    glm::vec4 skySunLight;
+    glm::vec4 skyParams;   // x — 1 in the pass that draws the environment map, 0 in a view; y, z, w — 0
+
+    RAIN_FIELDS_BEGIN(SkyUbo)
+    RAIN_FIELD(skySun)
+    RAIN_FIELD(skySunLight)
+    RAIN_FIELD(skyParams)
+    RAIN_FIELDS_END
+
+    static SkyUbo from(const SkySunData &sun, bool drawsMap);
 };
 
 // Feature wind — the scene wind (SceneWind).
@@ -228,6 +247,12 @@ struct DrawUbo final {
     // the shape of what it draws from it: the crown of a tree as a volume (panda/foliage.hlsli).
     glm::vec4 meshBoxCenter{0.f};
     glm::vec4 meshBoxHalf{0.f};
+    // What the instances of an instanced draw are. x = 1: copies a system scatters — the trees and
+    // the tufts of a terrain — which a shader may vary by their places (the tone of a tree, the
+    // dissolve of a tuft by its distance). x = 0: entities of a world drawn together
+    // (RenderSystem::MeshList), each drawn as it is drawn alone; the particles of an emitter
+    // (PANDA_PARTICLE); and a draw without instances.
+    glm::vec4 instanceCopies{0.f};
 
     // The block of a draw of a mesh with this box; bounded — the mesh has one.
     static DrawUbo of(
@@ -246,6 +271,87 @@ struct DrawUbo final {
     RAIN_FIELD(modelMtx)
     RAIN_FIELD(meshBoxCenter)
     RAIN_FIELD(meshBoxHalf)
+    RAIN_FIELD(instanceCopies)
+    RAIN_FIELDS_END
+};
+
+// The particles of an emitter (panda/particles.hlsli, Renderer3D::submitParticles): a particle is a
+// function of time computed in the vertex shader — the CPU keeps records of where and when the
+// particles were born, never the particles. The instances of a particle draw have no stream: the
+// index of the instance / particleMode.x is the record (PANDA_PARTICLE_RECORDS), the remainder the
+// slot in it. The block holds the values of the emitter the classic motion of panda/particles.hlsli
+// reads; the emitters drawn in one draw have them equal.
+struct ParticleUbo final {
+    static constexpr const char *NAME = "PANDA_PARTICLE";
+
+    // Where the mesh being drawn stands in a particle that is a world (InstancedModel::places): the
+    // particle's matrix × the place. A quad — identity.
+    glm::mat4 particlePlace{1.f};
+    // x — the lifetime (s), y — its spread (a share, 0..1), z — the speed at birth along the axis of
+    // the cone (m/s), w — its spread (a share).
+    glm::vec4 particleLife{0.f};
+    // x — the cosine of the half-angle of the cone around the +Y of the source, y — the radius around
+    // the origin the particles are born within (m), z — the turbulence (m/s²), w — the spin of the
+    // Random orientation (radians per second).
+    glm::vec4 particleShape{0.f};
+    // xyz — the acceleration (m/s²): in the world, or in the space of the source when the particles
+    // live in it; w — 0.
+    glm::vec4 particleGravity{0.f};
+    // x — the size at birth, y — at the end of the life (m); z, w — 0.
+    glm::vec4 particleSize{0.f};
+    // The color at birth and at the end of the life, as the emitter has it; a record multiplies it
+    // by its tint.
+    glm::vec4 particleStartColor{1.f};
+    glm::vec4 particleEndColor{1.f};
+    // x — the slots of a record (the divisor of the instance index); y — 1: the particles live in the
+    // world, 0: in the space of their source; z — how a particle is turned: 0 along its flight, 1 a
+    // turn of its own spinning, 2 as its source stands, 3 facing the camera; w — 0.
+    glm::uvec4 particleMode{0u};
+
+    RAIN_FIELDS_BEGIN(ParticleUbo)
+    RAIN_FIELD(particlePlace)
+    RAIN_FIELD(particleLife)
+    RAIN_FIELD(particleShape)
+    RAIN_FIELD(particleGravity)
+    RAIN_FIELD(particleSize)
+    RAIN_FIELD(particleStartColor)
+    RAIN_FIELD(particleEndColor)
+    RAIN_FIELD(particleMode)
+    RAIN_FIELDS_END
+};
+
+// A record of the particles of one source: the particles born from it one after another (a stream
+// while the emitter plays), or at once (a burst). Slot s of the record is the particle k = first + s,
+// of the age age0 − s × step; it lives while s < count and 0 ≤ age < its lifetime. The hashes of a
+// particle are of (seed, k): the same record gives the same particles.
+struct ParticleRecord {
+    // The source: rows of its affine matrix (world ← source). The particles that live in the space
+    // of the source move with it; those that live in the world take its axes at their birth.
+    glm::vec4 source[3];
+    // xyz — the origin of the particles (in the world, or in the space of the source); w — the
+    // length of the window of births (s): the particles born within it go from the origin to the
+    // place of the source as their birth moves from its beginning to its end — a moving emitter
+    // leaves a trail. 0 — every particle starts at the origin.
+    glm::vec4 from{0.f};
+    // x — the age of the first particle now (s), y — the time between two births (s; 0 — all at
+    // once), z — 0, w — the age of the end of the window of births now (s).
+    glm::vec4 time{0.f};
+    glm::uvec4 index{0u}; // x — the first particle (k of slot 0), y — the seed, z — the count, w — 0
+    glm::vec4 tint{1.f};  // multiplies the colors of the emitter
+    glm::vec4 rect{0.f, 0.f, 1.f, 1.f}; // the part of the texture a quad shows: x, y, width, height
+};
+static_assert(sizeof(ParticleRecord) == 128, "a particle record is 8 float4 of PANDA_PARTICLE_RECORDS");
+
+// The records of one particle draw: as many as fit in 16 KB, the guaranteed size of a uniform
+// block; a draw of more records is several draws.
+struct ParticleRecordsUbo final {
+    static constexpr const char *NAME = "PANDA_PARTICLE_RECORDS";
+    static constexpr uint32_t CAPACITY = 128;
+
+    glm::vec4 particleRecords[CAPACITY * sizeof(ParticleRecord) / sizeof(glm::vec4)];
+
+    RAIN_FIELDS_BEGIN(ParticleRecordsUbo)
+    RAIN_FIELD(particleRecords)
     RAIN_FIELDS_END
 };
 

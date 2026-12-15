@@ -98,6 +98,12 @@ public:
     virtual std::string page() const {
         return {};
     }
+    // Asked every frame the form is shown: what it shows has changed without it — another asset it
+    // shows values of was edited (the parent of a material). True builds the form anew; an editor
+    // remembers what it answered for.
+    virtual bool outdated() {
+        return false;
+    }
 };
 
 struct AssetKindUi final {

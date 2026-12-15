@@ -63,8 +63,7 @@ public:
     }
     std::string icon() override {
         // The file the tab edits: the icon it has in the Content Browser.
-        const Panda::WorldFile *file = m_tabs.worldFile(m_worldId);
-        return file != nullptr && file->isPrefab() ? Ic::Prefab : Ic::AssetWorld;
+        return Ic::AssetWorld;
     }
     std::shared_ptr<PandaUI::View> view() override {
         return m_host;

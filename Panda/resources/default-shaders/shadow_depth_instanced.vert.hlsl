@@ -1,5 +1,6 @@
 // Depth-only shadow map pass (CSM) for instances (mat4 stream, like default_lit_instanced).
 #include "panda/draw.hlsli"
+#include "panda/instance.hlsli"
 
 struct VSInput {
     float3 position : POSITION;
@@ -8,10 +9,7 @@ struct VSInput {
     float4 color : COLOR0;
     float light : TEXCOORD1;
     uint id : TEXCOORD2;
-    float4 iModel0 : TEXCOORD3;
-    float4 iModel1 : TEXCOORD4;
-    float4 iModel2 : TEXCOORD5;
-    float4 iModel3 : TEXCOORD6;
+    PANDA_INSTANCE_INPUTS // the instance: a matrix of the stream, or a particle (panda/instance.hlsli)
 };
 
 struct VSOutput {
@@ -21,7 +19,9 @@ struct VSOutput {
 
 VSOutput main(VSInput input) {
     VSOutput output;
-    float4x4 instMtx = float4x4(input.iModel0, input.iModel1, input.iModel2, input.iModel3);
+    // The rows of the instance matrix are its columns (panda/instance.hlsli): mul(row-vector, M^T)
+    // is equivalent to M * v.
+    const float4x4 instMtx = instanceMatrix(input);
     float4 localPos = mul(float4(input.position, 1.0), instMtx);
     float4 worldPos = mul(modelMtx, localPos);
     output.position = mul(projViewMtx, worldPos);

@@ -7,31 +7,31 @@
 
 namespace Panda {
 
-// Where an entity came from: it is a part of an instance of a prefab (context/prefabs.md). A
+// Where an entity came from: it is a part of an instance of a world (context/instances.md). A
 // world holds the entities of an instance as ordinary entities; this is the only thing that
 // tells them from the rest, and nothing that runs a world reads it — the editor does (what
-// differs from the prefab, the color of the Hierarchy), and the writer of a world file, which
+// differs from the world, the color of the Hierarchy), and the writer of a world file, which
 // turns the entities of an instance back into one entry.
-struct PrefabComponent final {
+struct InstanceComponent final {
     // The root entity of the instance this entity is a part of. On that root it is its own id.
     UUID instance = 0;
-    // The entity of the prefab it was made from: its id in the expanded prefab (PrefabAsset).
+    // The entity of the world it was made from: its id in the expanded world (WorldAsset).
     UUID source = 0;
-    // On a root — of the instance, or of an instance of another prefab nested in it — the prefab
+    // On a root — of the instance, or of an instance of another world nested in it — the world
     // asset; 0 on the entities under it.
-    AssetId prefab = 0;
+    AssetId world = 0;
 };
 
 // The key of the component in the expanded form of a world (WorldMapper).
-constexpr const char *PREFAB_LINK_KEY = "prefabLink";
-// An instance of a prefab the project does not have stands in a world as one entity that carries
+constexpr const char *INSTANCE_LINK_KEY = "instanceLink";
+// An instance of a world the project does not have stands in a world as one entity that carries
 // its entry of the file under this key, as it was read: no component type has the key, so the
 // mapper keeps the value as it is and the writer of the file puts the entry back.
-constexpr const char *PREFAB_MISSING_KEY = "missingPrefab";
+constexpr const char *MISSING_WORLD_KEY = "missingWorld";
 
 // The id of an entity of an instance other than its root: a fixed mix of the id of the root and
-// of the id the entity has in the prefab. It is the same wherever the instance is expanded — in
-// the editor, in the cook, in a game that instantiates the prefab under a root id it chose — so
+// of the id the entity has in the world. It is the same wherever the instance is expanded — in
+// the editor, in the cook, in a game that instantiates the world under a root id it chose — so
 // a reference to an entity inside an instance is a number that holds. Never 0.
 inline UUID derivedEntityId(UUID instance, UUID source) {
     uint64_t x = (static_cast<uint64_t>(static_cast<uint32_t>(instance)) << 32) | static_cast<uint32_t>(source);

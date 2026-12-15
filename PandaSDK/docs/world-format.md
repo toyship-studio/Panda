@@ -14,8 +14,14 @@ shows an error and does not touch the current world.
 }
 ```
 
-A world file is its entities and nothing else. What a world looks like is components of its
-entities: the sky (`skyComponent`: the environment map, the ambient light, the fog), the sun
+A world file is its entities and nothing else, and **they form one tree**: one entity is the
+root of the world (`"parent": 0`), every other one stands under it. The root is the world as a
+whole — what another world places when it places this one ([Worlds in worlds](instances.md)).
+A file with several entities at the top, or with none, is still read: the world gets a root made
+for them, named after the file, the log says so, and the next save writes it — a tool that
+writes a world writes the root itself.
+
+What a world looks like is components of its entities: the sky (`skyComponent`: its material, the ambient light, the fog), the sun
 (`directionalLightComponent`: its light and its shadows), the camera (`cameraComponent`: its
 exposure, bloom, ambient occlusion), the wind (`windComponent`), the time of the year
 (`seasonComponent`). What a frame of it may cost —
@@ -41,27 +47,20 @@ sky or wind added to a file by hand needs `"isMain": false`. Two that say `true`
 are a mistake: the editor and the game name them in a warning when the world is read (`World: 2
 entities have a main cameraComponent …`), the world uses one of them, and which one is not a rule
 to count on. The editor itself never makes two: a component added next to the main one comes as a
-spare, and so does a copy — a duplicate, a paste, an instance of a prefab; Main in its section
+spare, and so does a copy — a duplicate, a paste, an instance of a world; Main in its section
 makes it the main one and the others spares, in one step of Undo.
 
-- `skyComponent` — `isMain`; `material` (the material of the sky; 0 — the default sky: it shows
-  the environment map); `environmentMap` (the id of a texture asset, an equirectangular `.hdr`
-  or picture: the default sky draws it and the lit shaders take the light of the sky from it;
-  0 — the sky of the air: the engine draws the sky from the sun of the world, so the sky, its
-  light and the color of the sun follow the sun — blue by day, red at sunset, dark at night);
-  `atmosphere` — the air of a sky without a map: `haze` (the dust and the moisture in the air:
-  1 — a clear day, 4 — a summer day, 10 and more — a hazy one), `ground` (the color the land
-  under the horizon gives back: the lower half of the sky and the light from below), `sunSize`
-  (the disc of the sun across, degrees: 0.53; 0 — none); `environmentIntensity` (the exposure
-  of the sky and its light together, 1); `ambientColor`, `ambientIntensity` (a flat light from
-  everywhere added on top, white × 0.12); `fog` — `enabled` (false), `density` (the light a meter
+- `skyComponent` — `isMain`; `material` (the id of the material of the sky — its shader is a sky
+  shader, `docs/shaders.md`, "Sky shaders": it draws the sky, and the lit shaders take the light
+  of the sky from what it draws; 0 — the default sky, a studio picture; a photograph of the sky
+  is a material of the built-in shader Sky Picture with its `picture`); `ambientColor`,
+  `ambientIntensity` (a flat light from everywhere added on top, white × 0.12); `fog` —
+  `enabled` (false), `density` (the light a meter
   of air takes away at `baseHeight`: 0.002 — a hazy day, 0.01 — a misty one, 0.1 — a thick fog),
   `heightFalloff` (every this many meters up the density halves; 0 — the same at every height),
   `baseHeight` (m), `startDistance` (m), `maxOpacity` (0–1), `tint` (multiplies the light the fog
   takes from the sky), `sunScatter` (the glow around the sun, 0 — none), `affectSky`.
-- `directionalLightComponent` — `isMain`, `color`, `intensity` (under the sky of the air: the
-  light of the sun at the zenith of a clear day — lower, the air dims and warms it, and a sun
-  under the horizon lights nothing), `isEnabled`, `castShadows`,
+- `directionalLightComponent` — `isMain`, `color`, `intensity`, `isEnabled`, `castShadows`,
   `shadowStrength` (0 — no shadow, 1 — the sun does not reach a shadowed point at all),
   `shadowSoftness` (the angular radius of the sun in degrees: the edge of a shadow widens with the
   distance from its caster; 0 — a fixed filter of a few texels, 1.5).
@@ -109,14 +108,15 @@ Invariants:
   A file that gives one id to two entities, or none to one, is still read — the entity gets an
   id of its own, what names the id means the first one — and the log says which entity to fix.
 - **`rotation` is a quaternion** (x, y, z, w), not Euler angles. Identity = (0,0,0,1).
-- `relationshipComponent`: `parent: 0` is a root; `children` lists the ids of the children, and
+- `relationshipComponent`: `parent: 0` is the root (one per file); `children` lists the ids of the children, and
   the children's `parent` points to the parent — **both sides are kept consistent by hand**.
   The engine writes only the entities of the file into `children`. On load the `parent` field
   is the truth: an id without an entity leaves the lists, an entity its parent does not list is
-  added, an unknown or cyclic parent makes the entity a root, each with a warning in the log.
+  added, an unknown or cyclic parent puts the entity at the top, each with a warning in the log
+  (and the world then gets a root made for its entities at the top, as above).
 - The positions of children are in the parent's local space.
-- **The order of the entities in the file means nothing.** The Hierarchy shows siblings — the
-  roots, the children of an entity — the ones with children first, then by name; the editor
+- **The order of the entities in the file means nothing.** The Hierarchy shows the children of
+  an entity the ones with children first, then by name; the editor
   writes the file in that order, an entity and then everything under it. So a world saved twice
   is the same text, an edit is a small diff, and an entity added by hand anywhere in the array
   finds its place on the next save.
@@ -187,20 +187,16 @@ engine cannot read — a field of another type or shape than the format has: an 
 format has an array, as the `gravity` `[x, y, z]` of a particle emitter — leaves the entity
 without the component, and the log says so (`Component "…": its value is not read`).
 
-## Prefabs and instances
+## Worlds placed in worlds
 
-A prefab ([Prefabs](prefabs.md)) is a file `*.prefab` under `Assets`: an object with the
-`entities` of a world file, whose entities form one
-tree. The entity with `"parent": 0` is the root of the prefab; a file has exactly one. Everything
-an entity of a world may be, an entity of a prefab may be.
-
-A world — and a prefab — places a prefab by an entry in its `entities` that names it:
+Any world can be placed in another one ([Worlds in worlds](instances.md)): a lamp in a street, a
+street in a city. A world places another one by an entry in its `entities` that names it:
 
 ```json
 {
     "id": 4100100001,
-    "prefab": 3100002001,
-    "relationshipComponent": { "parent": 0, "children": [] },
+    "world": 3100002001,
+    "relationshipComponent": { "parent": 4100100000, "children": [] },
     "tagComponent": { "tag": "Red Lamp" },
     "transformComponent": { "position": {"x": 3, "y": 0, "z": 1}, "rotation": {"x": 0, "y": 0, "z": 0, "w": 1} },
     "overrides": [
@@ -212,18 +208,19 @@ A world — and a prefab — places a prefab by an entry in its `entities` that 
 }
 ```
 
-- `id` — the id of the root entity of the instance, like the id of any entity of the file.
-- `prefab` — the id of the prefab asset (the `id` of its `.pmeta`).
+- `id` — the id of the root entity of the instance, like the id of any entity of the file. The
+  instance is the root of the placed world, placed here with everything under it.
+- `world` — the id of the placed world asset (the `id` of its `.pmeta`).
 - `relationshipComponent` — where the instance stands in the hierarchy of the file: its `parent`,
   and in `children` the entities of the file that stand under its root (an entity added to the
-  instance). The entities of the prefab are not listed anywhere.
-- **The other keys are what the root of the instance differs in from the root of the prefab**,
-  written as the same component objects, with only what differs in them. `overrides` says the
-  same for the entities under the root: `entity` is the id of the entity **in the prefab file**
-  — for an entity of a prefab nested in that prefab, the ids on the way down: the id of the
-  nested instance in the prefab file, then the id in its own prefab.
+  instance). The entities of the placed world are not listed anywhere.
+- **The other keys are what the root of the instance differs in from the root of the placed
+  world**, written as the same component objects, with only what differs in them. `overrides`
+  says the same for the entities under the root: `entity` is the id of the entity **in the file
+  of the placed world** — for an entity of a world nested in that world, the ids on the way down:
+  the id of the nested instance in that file, then the id in its own world.
 - What "differs" is, key by key:
-  - a key replaces the value of the prefab, a key the prefab does not have adds it — a whole
+  - a key replaces the value of the placed world, a key it does not have adds it — a whole
     component under its key adds the component —, and `null` removes it
     (`"pointLightComponent": null`: this instance has no light);
   - a vector, a quaternion or a color (an object of `x`, `y`, `z`, `w`) is one value: written
@@ -233,23 +230,24 @@ A world — and a prefab — places a prefab by an entry in its `entities` that 
     is `{"scripts": {"Wheel": {"scriptFields": {"grip": {"value": 0.8}}}}}`; any other list is
     one value;
 - `"removed": true` — the instance has no such entity, nor what stands under it.
-  `"parent": <id>` — the entity stands under another entity of the file than its prefab says
-  (an entity of the file or of an instance, by its id in the world).
+  `"parent": <id>` — the entity stands under another entity of the file than its world says
+  (an entity of the file or of an instance, by its id in this world).
 - An entity of the file — or the entry of another instance — whose `parent` is an entity of an
-  instance is an **addition** to that instance: the instance differs from its prefab by it, and
-  an Apply puts it into the prefab.
+  instance is an **addition** to that instance: the instance differs from its world by it, and
+  an Apply puts it into that world.
 - What the root is called and where it stands are the instance's own: write its name
   (`tagComponent`), its `position` and its `rotation` always. They never follow the root of the
-  prefab — a prefab that renames its root does not rename its instances — and the editor does
-  not count them as a difference; the scale follows the prefab, unless the entry has one. (An
-  entry without them is read with those of the prefab; the editor writes them at the next save.)
-- An entry with nothing but `id`, `prefab`, `relationshipComponent`, the name and the place is
-  the prefab as it is. The editor writes only what differs — it compares the instance with the prefab at
-  every save — so a value set back to what the prefab has leaves the file.
+  placed world — a world that renames its root does not rename its instances — and the editor
+  does not count them as a difference; the scale follows the placed world, unless the entry has
+  one. (An entry without them is read with those of the placed world; the editor writes them at
+  the next save.)
+- An entry with nothing but `id`, `world`, `relationshipComponent`, the name and the place is
+  the placed world as it is. The editor writes only what differs — it compares the instance with
+  its world at every save — so a value set back to what the world has leaves the file.
 
 **The ids of the entities of an instance.** Only the root has an id in the file. Every other
 entity of the instance has the id **derived** from the id of the root and the id the entity has
-in the prefab — the same in the editor, in a cooked game and on every machine:
+in the placed world — the same in the editor, in a cooked game and on every machine:
 
 ```python
 def derived_id(instance, source):       # both are the uint32 ids
@@ -260,21 +258,23 @@ def derived_id(instance, source):       # both are the uint32 ids
     return (x & 0xffffffff) or 1
 ```
 
-For an entity of a nested prefab `source` is the id it has in the outer prefab — itself
-derived the same way from the id of the nested instance there. This number is what names an
-entity of an instance from outside: the `parent` of an entity added under it, an entity field
-of a script, the `connectedEntity` of a joint. The editor shows these ids nowhere special — a
-reference set in the editor is written for you; by hand, compute it. (A derived id that is
-taken — two random 32-bit numbers have met — is derived again from itself and 1, 2, …; the
-instances of a file are taken in the order of their ids.)
+For an entity of a nested world `source` is the id it has in the outer world — itself derived
+the same way from the id of the nested instance there. This number is what names an entity of an
+instance from outside: the `parent` of an entity added under it, an entity field of a script,
+the `connectedEntity` of a joint. The editor shows these ids nowhere special — a reference set in
+the editor is written for you; by hand, compute it. (A derived id that is taken — two random
+32-bit numbers have met — is derived again from itself and 1, 2, …; the instances of a file are
+taken in the order of their ids.)
 
-**References inside a prefab.** A field that names another entity of the same prefab (a wheel
-that names its chassis) holds, in the prefab file, the id that entity has in the prefab file.
-Every instance gets it pointing at its own entity. The same in an override: an id of the prefab
-means the entity of this instance.
+**References inside a placed world.** A field that names another entity of the same world (a
+wheel that names its chassis) holds, in its file, the id that entity has there. Every instance
+gets it pointing at its own entity. The same in an override: an id of the placed world means the
+entity of this instance.
 
-An instance of a prefab the project does not have is kept as it is: the world shows one entity
-named "Missing Prefab" in its place, and the entry is written back unchanged.
+An instance of a world the project does not have is kept as it is: the world shows one entity
+named "Missing World" in its place, and the entry is written back unchanged. A world that holds
+itself, directly or through another, is read with that instance left out and an error in the
+log.
 
 ## Scripts on an entity
 
@@ -296,9 +296,9 @@ named "Missing Prefab" in its place, and the entry is written back unchanged.
   do not compute them by hand.
 - `type`: 0 integer, 1 float, 2 entity, 3 texture, 4 material, 5 world, 6 font, 7 mesh, 8 asset
   (an asset of a kind a module brings: an audio clip — the manifest names the kind in `kind`).
-  `value` for entity — the id of an entity of this world, or the asset id of a **prefab** (what a
-  script makes copies of: `WorldAPI::instantiate`, scripting.md); for
-  texture/material/world/font/mesh/asset — an asset id from the registry (see assets.md); for
+  `value` for entity — the id of an entity of this world; for texture/material/world/font/mesh/
+  asset — an asset id from the registry (see assets.md; a world a script places is a field of
+  the type world: `WorldAPI::instantiate`, scripting.md); for
   integer/float — a number.
 - A list field (`"list": true` in the manifest, a `std::vector` in the class) has an array in
   `value`, of values of its `type`: `{ "name": "levels", "fieldId": 37856845, "type": 5,

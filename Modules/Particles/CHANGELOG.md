@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+- A particle that is a model is a world: `world` of the emitter, any `.world` file (it was
+  `prefab`; the engine has no `.prefab` files any more — a world is placed in a world). An
+  emitter written with `prefab` draws quads until a world is chosen for it.
+- The emitter runs on the GPU. A particle is a function of time computed by the vertex shader
+  (`panda/particles.hlsli`); the system keeps runs of births as records, never the particles,
+  and does no work per particle. The emitters of equal values and one material or world are drawn
+  together, a draw per kind and 128 records; each record is culled by the sphere its particles
+  stay in.
+- `material` replaces `texture`: a quad is drawn with a material whose shader computes
+  particles — the module's (unlit, its texture × the colors of the emitter), a particle shader of
+  the project, or a lit template of the engine (lit quads that cast shadows). Quads of an opaque
+  or masked material are drawn with the opaque world; blended ones after it. An emitter written
+  with `texture` draws plain quads of the module's material until a material is chosen (a
+  material on the template "Particle" with that texture is the old look).
+- `orientation` applies to quads too; facing the camera (3) is the default.
+- `maxParticles` keeps the newest particles of the emission; the bursts share it and have no
+  other bound.
+- An emitter that appears playing is full at once; switching `worldSpace` begins its particles
+  anew.
+- `reach` (how far the particles go, for culling; 0 — reckoned from the motion) and
+  `drawDistance` (nothing beyond it from the camera).
+- An emitter in a world a system places without entities — the world of a tree layer of a
+  terrain — emits at every copy: each copy is a still emission that has always gone on, under a
+  seed of its own place and with births of its own phase, so the copies are not in step. The
+  copies are records of the kinds of the emitters, culled by the draw distance per group and
+  per copy. A copy has nothing to start, stop or burst it: an emitter that does not play gives
+  its copies nothing.
+
 ## 0.3.0
 
 - A particle may be a prefab (`prefab` of the emitter): every particle is drawn as the meshes of

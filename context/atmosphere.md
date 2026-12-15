@@ -8,10 +8,12 @@ October 2026 (checkouts in `~/Panda/refs/photon` and `~/Panda/refs/Bliss-Shader`
 rights reserved": approaches are borrowed, code is not; the formulas named below are standard
 (Rayleigh and Mie scattering, Henyey-Greenstein, spherical harmonics) and are written anew.
 
-A finished stage leaves this document and becomes a contract in `lighting.md`, `rendering.md` or
-`vegetation.md`. Done so far: the sky of the air — a sky, its light and the color of the sun
-from one model of the air, following the sun (`lighting.md`, "The sky of the air") — and the fog
-of a world lit by that sky and shaded by the Occlusion Volume (`lighting.md`, "Fog").
+A finished stage leaves this document: a mechanism becomes a contract in `lighting.md`,
+`rendering.md` or `vegetation.md`, a look becomes the content of an example project
+(`vision.md`). Done so far: the sky as a material (`lighting.md`, "The sky"), with the air — a
+sky, its light and the color of the sun from one model of the air, following the sun — as the
+sky of the example landscape and a script of it; and the fog of a world lit by its sky and
+shaded by the Occlusion Volume (`lighting.md`, "Fog").
 
 ## 1. Premise
 
@@ -39,10 +41,11 @@ trees; it is the light and the air around them:
 
 Where the engine stands (December 2026):
 
-- The first point is done: the sun, the sky and the light of the sky come from one air and
-  follow the sun. The fog takes the sky of the horizon and the sun, and is dark where the
-  Occlusion Volume says the light does not come — one formula per pixel, no ray march, so no
-  light shafts.
+- The first point is done as the sky of a project: the air of the example landscape gives the
+  sky, its light and — by a script — the color of the sun, and they follow the sun; the engine
+  gives the mechanism (`lighting.md`, "The sky"). The fog takes the sky of the horizon and the
+  sun, and is dark where the Occlusion Volume says the light does not come — one formula per
+  pixel, no ray march, so no light shafts.
 - The Occlusion Volume covers the guaranteed radius (N/2 − 0.5) chunks: 448 m at a 2 m cell and a
   window of 8, while billboards go out to 4000 m. Beyond it the forest is lit flat: the ambient
   plus the sun on per-leaf normals, no mass (`lighting.md`, Occlusion Volume limit 2).
@@ -65,8 +68,9 @@ tonemap and auto exposure, the seasons, and the authoring in the tree authoring 
 
 ## 2. The air: what the sky of the air does not do yet
 
-Each is an addition to `Panda/Renderer/Atmosphere` and its three passes; none changes a lit
-shader.
+The air is the sky of a project (`lighting.md`, "The sky"); none of these changes a lit shader.
+The first four belong to such a sky — the haze over a distance also asks the fog pass of the
+engine to take a volume the sky makes — and the last two are mechanisms of the engine.
 
 - **The air between the camera and a far thing.** The fog of a world is set by hand and stands
   for the haze of the distance. A world with mountains kilometers away wants the haze of the air
@@ -74,9 +78,9 @@ shader.
   direction — a small volume over the view (32 × 32 × 32, Hillaire 2020) rendered when the sun
   or the camera turns, sampled by the fog pass before its own fog. It makes the far ridges blue
   and the sunset ones red without a setting.
-- **The height of the eye.** The sky map is drawn for an eye 200 m over the ground. The tables
-  hold every height already; a flight or a mountain world passes the height of the camera to the
-  map pass (and redraws the map as it climbs).
+- **The height of the eye.** The air is drawn for an eye 200 m over the ground. A flight or a
+  mountain world gives its sky the height of the camera — a field its script sets, so the map is
+  drawn again as the camera climbs.
 - **Clouds.** A layer of clouds drawn into the sky map, lit by the sun and the sky of the same
   pass: the light of the sky follows them for free. No shadows of clouds on the ground:
   `lighting.md` rejects a sun coverage mask, and that decision stays.
@@ -124,7 +128,7 @@ crown, one model for the mesh zone and the billboard zone. What is left of the P
 ### C2. Low-frequency color variation
 
 `instanceTint` (one function of `panda/flora.hlsli` for `veg_crown_instanced`,
-`veg_grass_instanced`, `flora_billboard` and `veg_leaf_fall`) gets two octaves of
+`veg_grass_instanced` and `flora_billboard`) gets two octaves of
 value noise over the world XZ (about 90 m and 270 m) that shift the hue between warm and cool and
 the brightness by ±10 %, with the amplitude `tintVariation` in the flora settings, plus a `tint`
 color per tree layer and grass layer. The billboard atlas is per species, so the variation is a

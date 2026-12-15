@@ -105,6 +105,10 @@ void setVertexLayout(VertexLayoutHandle handle);
 // locations continue the numbering. Without this call the draw call draws a single instance the
 // regular way.
 void setInstanceBuffer(VertexBufferHandle handle, VertexLayoutHandle layoutHandle, intptr_t offset, uint32_t count);
+// Instancing without instance data: `count` copies of the draw, told apart in the vertex shader by
+// SV_InstanceID (0 … count − 1); what a copy is, the shader reads from the uniform blocks of the
+// draw. 0 draws nothing.
+void setInstanceCount(uint32_t count);
 /// Cancel all encoder settings
 void discard();
 /// Submit draw call. The program is an argument of the submit (bgfx semantics): the draw state does

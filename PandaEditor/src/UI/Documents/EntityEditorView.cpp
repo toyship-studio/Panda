@@ -122,19 +122,19 @@ void EntityEditorView::addSubviews() {
     nameRow->addSubview(m_staticLabel);
     nameRow->addSubview(m_static);
     m_body->addContentSubview(nameRow);
-    // A part of an instance of a prefab says so here (rebuildPrefabStrip).
-    m_prefabStrip = std::make_shared<Panel>();
-    m_prefabStrip->setAccessibilityId("prefab");
-    m_prefabStrip->setBackgroundColor(ThemeColor::accentSoft);
-    m_prefabStrip->surface().setCornerRadius(Radius::sm);
-    m_prefabStrip->layout().setFlexDirection(FlexDirection::Column);
-    m_prefabStrip->layout().setGap(4.f);
-    m_prefabStrip->layout().setPadding(Edge::Horizontal, 8.f);
-    m_prefabStrip->layout().setPadding(Edge::Vertical, 6.f);
-    m_prefabStrip->layout().setMargin(Edge::Horizontal, 4.f);
-    m_prefabStrip->layout().setMargin(Edge::Bottom, 6.f);
-    m_prefabStrip->setCollapsed(true);
-    m_body->addContentSubview(m_prefabStrip);
+    // A part of an instance of a world says so here (rebuildInstanceStrip).
+    m_instanceStrip = std::make_shared<Panel>();
+    m_instanceStrip->setAccessibilityId("instance");
+    m_instanceStrip->setBackgroundColor(ThemeColor::accentSoft);
+    m_instanceStrip->surface().setCornerRadius(Radius::sm);
+    m_instanceStrip->layout().setFlexDirection(FlexDirection::Column);
+    m_instanceStrip->layout().setGap(4.f);
+    m_instanceStrip->layout().setPadding(Edge::Horizontal, 8.f);
+    m_instanceStrip->layout().setPadding(Edge::Vertical, 6.f);
+    m_instanceStrip->layout().setMargin(Edge::Horizontal, 4.f);
+    m_instanceStrip->layout().setMargin(Edge::Bottom, 6.f);
+    m_instanceStrip->setCollapsed(true);
+    m_body->addContentSubview(m_instanceStrip);
     m_body->addContentSubview(makeThinDivider());
 
     auto transform = std::make_shared<CollapsibleSection>("TRANSFORM");
@@ -272,12 +272,12 @@ void EntityEditorView::bindEntities(const std::vector<Panda::Entity> &entities) 
 
 void EntityEditorView::readDifference() {
     Panda::Entity primary = m_entities.empty() ? Panda::Entity() : m_entities.front();
-    m_difference = Panda::Prefabs::differenceOf(primary);
-    const Panda::Prefabs::Addition addition = Panda::Prefabs::additionOf(primary);
+    m_difference = Panda::Instances::differenceOf(primary);
+    const Panda::Instances::Addition addition = Panda::Instances::additionOf(primary);
     m_addedTo = addition.top.isValid() && addition.top == primary ? addition.instance.getId() : Panda::UUID(0);
 }
 
-/* ------------------------------ Prefabs ------------------------------ */
+/* ------------------------------ Instances of worlds ------------------------------ */
 
 namespace {
 
@@ -336,7 +336,7 @@ namespace {
 void EntityEditorView::update(double deltaTime) {
     EditorView::update(deltaTime);
     // An edit of the world — in this form, by the gizmo, an undo — may have changed what the
-    // targets differ in, from each other and from a prefab: read again when the history has
+    // targets differ in, from each other and from their world: read again when the history has
     // made a step. A gesture is a step every frame (a drag of a value merges its ticks into one):
     // within it the form reads at most a few times a second, and once more when it is over.
     constexpr double READ_INTERVAL = 0.15; // seconds
@@ -360,7 +360,7 @@ void EntityEditorView::later(std::function<void()> action) {
 }
 
 void EntityEditorView::showDifference() {
-    rebuildPrefabStrip();
+    rebuildInstanceStrip();
     const auto differs = [this](const char *field) { return m_difference.differs("transformComponent", field); };
     m_positionRow->setOverridden(differs("position"));
     m_rotationRow->setOverridden(differs("rotation"));
@@ -397,13 +397,13 @@ void EntityEditorView::markSection(MarkedSection &marked) {
     // targets say is mixed.
     std::unique_ptr<ComponentFields> values;
     if (type != nullptr) { values = std::make_unique<ComponentFields>(m_entities, *type); }
-    // What the instance differs in from its prefab here: of a component — all of it; of a script
+    // What the instance differs in from its world here: of a component — all of it; of a script
     // — what is under its own path.
-    const Panda::Prefabs::ComponentDifference *difference = m_difference.find(component);
+    const Panda::Instances::ComponentDifference *difference = m_difference.find(component);
     std::vector<std::string> places; // the places that differ, as paths in the component
     bool whole = false;              // the section itself is the instance's own (an added component or script)
     if (difference != nullptr) {
-        whole = difference->kind == Panda::Prefabs::ComponentDifference::Kind::Added;
+        whole = difference->kind == Panda::Instances::ComponentDifference::Kind::Added;
         for (const std::string &field : difference->fields) {
             if (prefix.empty() || field.rfind(prefix + "/", 0) == 0) {
                 places.push_back(field);
@@ -447,8 +447,8 @@ void EntityEditorView::markSection(MarkedSection &marked) {
     for (const std::string &field : unshown) {
         names += (names.empty() ? "" : ", ") + humanizeIdentifier(lastKey(field));
     }
-    if (whole) { names = "Added to this instance: the prefab does not have it."; }
-    if (!whole && !names.empty()) { names = "Differs from the prefab: " + names; }
+    if (whole) { names = "Added to this instance: its world does not have it."; }
+    if (!whole && !names.empty()) { names = "Differs from its world: " + names; }
     if (names.empty()) {
         if (marked.note) { marked.note->setCollapsed(true); }
         return;
@@ -466,27 +466,33 @@ void EntityEditorView::showDifferenceMenu(Point at, const std::string &component
     Context *context = getContext();
     if (context == nullptr) { return; }
     auto menu = std::make_shared<Menu>();
-    menu->addItem("Revert to Prefab", [this, component, field] { m_output->entityDidRevertPrefab(false, component, field); });
-    menu->addItem("Apply to Prefab", [this, component, field] { m_output->entityDidApplyPrefab(false, component, field, false); });
-    menu->addItem("Apply Forced", [this, component, field] { m_output->entityDidApplyPrefab(false, component, field, true); });
+    menu->addItem("Revert", [this, component, field] { m_output->entityDidRevertInstance(false, component, field); });
+    menu->addItem("Apply to " + placedWorldName(), [this, component, field] { m_output->entityDidApplyInstance(false, component, field, false); });
+    menu->addItem("Apply Forced", [this, component, field] { m_output->entityDidApplyInstance(false, component, field, true); });
     auto popup = std::make_shared<Popup>(menu, Rect(at.x, at.y, 0.f, 0.f));
     menu->setOnItemSelected([p = popup.get()] { p->dismiss(); });
     context->addOverlay(popup);
 }
 
-void EntityEditorView::rebuildPrefabStrip() {
-    m_prefabStrip->removeAllSubviews();
+std::string EntityEditorView::placedWorldName() {
+    Panda::AssetHandlerEditor *handler = Panda::AssetHandlerEditor::current();
+    const Panda::AssetId placed = m_entities.empty() ? Panda::AssetId(0) : Panda::Instances::worldOf(m_entities.front());
+    return handler != nullptr && placed != Panda::AssetId(0) ? handler->getAssetName(placed) : std::string("its world");
+}
+
+void EntityEditorView::rebuildInstanceStrip() {
+    m_instanceStrip->removeAllSubviews();
     const bool shown = (m_difference.isPart || m_addedTo != Panda::UUID(0)) && !m_entities.empty() && m_entities.front().isValid();
-    m_prefabStrip->setCollapsed(!shown);
+    m_instanceStrip->setCollapsed(!shown);
     if (!shown) { return; }
     Panda::Entity primary = m_entities.front();
     Panda::AssetHandlerEditor *handler = Panda::AssetHandlerEditor::current();
 
-    // The entity was added to an instance in the world: the instance differs from its prefab by
-    // it (with everything under it). Revert takes it out, Apply puts it into the prefab.
+    // The entity was added to an instance in the world: the instance differs from its world by
+    // it (with everything under it). Revert takes it out, Apply puts it into that world.
     if (m_addedTo != Panda::UUID(0)) {
         Panda::Entity instance = primary.getWorld()->getById(m_addedTo);
-        const std::string into = handler != nullptr ? handler->getAssetName(Panda::Prefabs::prefabOf(instance)) : "the prefab";
+        const std::string into = handler != nullptr ? handler->getAssetName(Panda::Instances::worldOf(instance)) : "its world";
         auto line = makeStripRow();
         line->setAccessibilityId("addition");
         line->addSubview(makeStripSign(Ic::Plus));
@@ -505,60 +511,60 @@ void EntityEditorView::rebuildPrefabStrip() {
         line->addSubview(makeStripButton("Apply", ButtonStyle::Accent, "Put it into " + into, "apply", [this, top] {
             later([this, top] { m_output->entityDidApplyAddition(top); });
         }));
-        m_prefabStrip->addSubview(line);
+        m_instanceStrip->addSubview(line);
     }
     if (!m_difference.isPart) { return; }
-    Panda::Entity root = Panda::Prefabs::instanceRoot(primary);
+    Panda::Entity root = Panda::Instances::instanceRoot(primary);
     const bool isRoot = root == primary;
-    const std::string prefab = handler != nullptr ? handler->getAssetName(Panda::Prefabs::prefabOf(primary)) : "Prefab";
+    const std::string placed = placedWorldName();
 
-    // Which prefab, and — for an entity under the root — which instance.
+    // Which world, and — for an entity under the root — which instance.
     auto title = makeStripRow();
-    title->addSubview(makeStripSign(Ic::Prefab));
-    auto open = makeStripLink(prefab, [this] { later([this] { m_output->entityDidOpenPrefab(); }); });
-    open->setTooltip("Open the prefab");
+    title->addSubview(makeStripSign(Ic::Instance));
+    auto open = makeStripLink(placed, [this] { later([this] { m_output->entityDidOpenWorld(); }); });
+    open->setTooltip("Open the world");
     open->setAccessibilityId("open");
     title->addSubview(open);
     if (!isRoot) {
         title->addSubview(makeStripText("in"));
-        auto select = makeStripLink(root.getName(), [this] { later([this] { m_output->entityDidSelectPrefabRoot(); }); });
+        auto select = makeStripLink(root.getName(), [this] { later([this] { m_output->entityDidSelectInstanceRoot(); }); });
         select->setTooltip("Select the root of the instance");
         title->addSubview(select);
     }
-    m_prefabStrip->addSubview(title);
+    m_instanceStrip->addSubview(title);
 
     // How much differs, and the two things to do with it: of the root — for the whole instance,
     // of an entity under it — for that entity.
-    const size_t count = isRoot ? Panda::Prefabs::differenceCount(root) : (m_difference.any() ? 1 : 0);
+    const size_t count = isRoot ? Panda::Instances::differenceCount(root) : (m_difference.any() ? 1 : 0);
     if (count > 0) {
         auto state = makeStripRow();
         auto text = makeStripText(
-            !isRoot      ? "Differs from the prefab"
-            : count == 1 ? "1 entity differs from the prefab"
-                         : std::to_string(count) + " entities differ from the prefab"
+            !isRoot      ? "Differs from its world"
+            : count == 1 ? "1 entity differs from its world"
+                         : std::to_string(count) + " entities differ from its world"
         );
         text->setAccessibilityId("differs");
         text->layout().setFlexGrow(1.f);
         state->addSubview(text);
-        const char *revertTip = isRoot ? "The instance as its prefab has it" : "The entity as its prefab has it";
+        const char *revertTip = isRoot ? "The instance as its world has it" : "The entity as its world has it";
         state->addSubview(makeStripButton("Revert", ButtonStyle::Neutral, revertTip, "revert", [this, isRoot] {
-            later([this, isRoot] { m_output->entityDidRevertPrefab(isRoot, {}, {}); });
+            later([this, isRoot] { m_output->entityDidRevertInstance(isRoot, {}, {}); });
         }));
-        auto apply = makeStripButton("Apply", ButtonStyle::Accent, "Write the difference into the prefab", "apply", {});
+        auto apply = makeStripButton("Apply", ButtonStyle::Accent, "Write the difference into " + placed, "apply", {});
         Button *applyPointer = apply.get();
-        apply->setOnClick([this, applyPointer, isRoot](Button &) {
+        apply->setOnClick([this, applyPointer, isRoot, placed](Button &) {
             Context *context = getContext();
             if (context == nullptr) { return; }
             auto menu = std::make_shared<Menu>();
-            menu->addItem("Apply to Prefab", [this, isRoot] { m_output->entityDidApplyPrefab(isRoot, {}, {}, false); });
-            menu->addItem("Apply Forced", [this, isRoot] { m_output->entityDidApplyPrefab(isRoot, {}, {}, true); });
+            menu->addItem("Apply to " + placed, [this, isRoot] { m_output->entityDidApplyInstance(isRoot, {}, {}, false); });
+            menu->addItem("Apply Forced", [this, isRoot] { m_output->entityDidApplyInstance(isRoot, {}, {}, true); });
             const Rect frame = applyPointer->getWorldFrame();
             auto popup = std::make_shared<Popup>(menu, Rect(frame.origin.x, frame.origin.y + frame.size.height, 0.f, 0.f));
             menu->setOnItemSelected([p = popup.get()] { p->dismiss(); });
             context->addOverlay(popup);
         });
         state->addSubview(apply);
-        m_prefabStrip->addSubview(state);
+        m_instanceStrip->addSubview(state);
     }
 
     // What no row of the form can show: a component or an entity the instance took off, a
@@ -569,29 +575,29 @@ void EntityEditorView::rebuildPrefabStrip() {
         text->layout().setFlexGrow(1.f);
         row->addSubview(text);
         row->addSubview(makeStripLink(action, std::move(restore)));
-        m_prefabStrip->addSubview(row);
+        m_instanceStrip->addSubview(row);
     };
     const ComponentInspectorRegistry &inspectors = editorExtensions().componentInspectors;
-    for (const Panda::Prefabs::ComponentDifference &difference : m_difference.components) {
-        if (difference.kind != Panda::Prefabs::ComponentDifference::Kind::Removed) { continue; }
+    for (const Panda::Instances::ComponentDifference &difference : m_difference.components) {
+        if (difference.kind != Panda::Instances::ComponentDifference::Kind::Removed) { continue; }
         const ComponentInspector *inspector = inspectors.find(difference.component);
         const std::string component = difference.component;
         gone("Removed: " + (inspector != nullptr ? inspector->displayName : component), "Restore", [this, component] {
-            later([this, component] { m_output->entityDidRevertPrefab(false, component, {}); });
+            later([this, component] { m_output->entityDidRevertInstance(false, component, {}); });
         });
     }
     if (m_difference.moved) {
-        gone("Moved from its place in the prefab", "Put Back", [this] {
-            later([this] { m_output->entityDidRevertPrefab(false, "parent", {}); });
+        gone("Moved from its place in its world", "Put Back", [this] {
+            later([this] { m_output->entityDidRevertInstance(false, "parent", {}); });
         });
     }
-    for (const Panda::Prefabs::RemovedEntity &removed : m_difference.removed) {
+    for (const Panda::Instances::RemovedEntity &removed : m_difference.removed) {
         const Panda::UUID source = removed.source;
         gone("Removed: " + removed.name, "Restore", [this, source] {
             later([this, source] { m_output->entityDidRestoreRemoved(source); });
         });
     }
-    for (const Panda::Prefabs::AddedEntity &added : m_difference.added) {
+    for (const Panda::Instances::AddedEntity &added : m_difference.added) {
         const Panda::UUID id = added.id;
         gone("Added: " + added.name, "Remove", [this, id] { later([this, id] { m_output->entityDidRevertAddition(id); }); });
     }
@@ -715,12 +721,12 @@ void EntityEditorView::addComponentHeaderMenu(
             });
             menu->addSeparator();
         }
-        // The component differs from the prefab of the instance: back to it, or into it.
+        // The component differs from the world of the instance: back to it, or into it.
         if (type != nullptr && m_difference.find(type->name) != nullptr) {
             const std::string component = type->name;
-            menu->addItem("Revert to Prefab", [this, component] { m_output->entityDidRevertPrefab(false, component, {}); });
-            menu->addItem("Apply to Prefab", [this, component] { m_output->entityDidApplyPrefab(false, component, {}, false); });
-            menu->addItem("Apply Forced", [this, component] { m_output->entityDidApplyPrefab(false, component, {}, true); });
+            menu->addItem("Revert", [this, component] { m_output->entityDidRevertInstance(false, component, {}); });
+            menu->addItem("Apply to " + placedWorldName(), [this, component] { m_output->entityDidApplyInstance(false, component, {}, false); });
+            menu->addItem("Apply Forced", [this, component] { m_output->entityDidApplyInstance(false, component, {}, true); });
             menu->addSeparator();
         }
         menu->addItem("Remove Component", [onRemove] { if (onRemove) { onRemove(); } });
@@ -786,7 +792,7 @@ std::shared_ptr<CollapsibleSection> EntityEditorView::buildScriptSection(Panda::
         row->setField(name);           // under scripts/<Class>/scriptFields of the component
         section->addContent(row);
     }
-    // What the instance differs in from its prefab here: the fields of this script.
+    // What the instance differs in from its world here: the fields of this script.
     m_markedSections.push_back({"scriptListComponent", "scripts/" + script.getName() + "/scriptFields", section.get(), nullptr});
     // Where the class is written: the file that registers it, opened in the external editor.
     const Panda::path_t source = editorHost().scriptSource(script.getName());

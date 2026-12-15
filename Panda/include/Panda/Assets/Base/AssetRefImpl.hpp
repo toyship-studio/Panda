@@ -22,6 +22,7 @@ using AssetRefDetail::handlerAlive;
 
 template<typename AssetType>
 AssetRef<AssetType>::~AssetRef() {
+    static_assert(std::is_base_of_v<Asset, AssetType>);
     if (m_refCounter && handlerAlive()) { --(*m_refCounter); }
 }
 
@@ -59,6 +60,7 @@ AssetRef<AssetType>::AssetRef(AssetId id)
 
 template<typename AssetType>
 AssetType *AssetRef<AssetType>::get() const {
+    static_assert(std::is_base_of_v<Asset, AssetType>);
     AssetHandler *handler = GameContext::getAssetHandler();
     if (!handler || !m_id) { return nullptr; }
     if (m_cachedAsset && m_cachedGeneration == handler->resolveGeneration()) {

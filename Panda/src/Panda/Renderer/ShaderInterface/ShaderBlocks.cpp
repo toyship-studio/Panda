@@ -117,22 +117,27 @@ OcclusionUbo OcclusionUbo::from(const OcclusionVolumeData &occlusion) {
 }
 
 EnvironmentUbo EnvironmentUbo::from(const EnvironmentData &environment) {
-    // x — exposure, y — the highest mip (blurring of reflections by roughness), z — 1 when the
-    // light of the sky is baked.
+    // x — the highest mip (blurring of reflections by roughness), y — 1 when the light of the sky
+    // is baked.
     EnvironmentUbo ubo{};
     TextureAsset *map = environment.map.get();
     const float maxMip = map ? static_cast<float>(map->getTopMip()) : 0.f;
-    // The light of the sky exists once its atlas is baked (from the map of the world, or from the
-    // sky of the air when the world has none): until then the tiles are zero and the shaders
-    // read "no light of the sky".
+    // The light of the sky exists once its atlas is baked from the map: until then the tiles are
+    // zero and the shaders read "no light of the sky".
     const bool lit = environment.lighting.get() != nullptr;
-    ubo.environmentParams = glm::vec4(std::max(environment.intensity, 0.f), maxMip, lit ? 1.f : 0.f, 0.f);
+    ubo.environmentParams = glm::vec4(maxMip, lit ? 1.f : 0.f, 0.f, 0.f);
     if (lit) {
         const EnvironmentLighting::Tiles &tiles = EnvironmentLighting::tiles();
         for (size_t index = 0; index < tiles.size(); ++index) { ubo.environmentTiles[index] = tiles[index]; }
     }
-    ubo.environmentSunDirection = glm::vec4(environment.sunDirection, environment.sunCosine);
-    ubo.environmentSunRadiance = glm::vec4(environment.sunRadiance, 0.f);
+    return ubo;
+}
+
+SkyUbo SkyUbo::from(const SkySunData &sun, bool drawsMap) {
+    SkyUbo ubo{};
+    ubo.skySun = sun.present ? glm::vec4(sun.direction, 1.f) : glm::vec4(0.f, 1.f, 0.f, 0.f);
+    ubo.skySunLight = sun.present ? glm::vec4(sun.light, sun.intensity) : glm::vec4(0.f);
+    ubo.skyParams = glm::vec4(drawsMap ? 1.f : 0.f, 0.f, 0.f, 0.f);
     return ubo;
 }
 

@@ -7,8 +7,8 @@
 #include "Panda/Extensions/Extensions.hpp"
 #include "Panda/Assets/StaticResources.hpp"
 #include "Panda/Renderer/SceneSeason.hpp"
-#include "Panda/Prefabs/PrefabAsset.hpp"
-#include "Panda/Prefabs/PrefabComponent.hpp"
+#include "Panda/Assets/WorldAsset.hpp"
+#include "Panda/Instances/InstanceComponent.hpp"
 
 #include <Rain/Rain.hpp>
 #include <entt/entt.hpp>
@@ -19,11 +19,11 @@
 namespace Panda {
 
 namespace {
-    // The prefabs a running world made instances of, held loaded while it runs: an asset nobody
-    // refers to is freed, and a game that spawns one prefab over and over would read it again
+    // The worlds a running world made instances of, held loaded while it runs: an asset nobody
+    // refers to is freed, and a game that spawns one world over and over would read it again
     // for every instance.
-    struct InstantiatedPrefabs {
-        std::unordered_map<AssetId, AssetRef<PrefabAsset>> held;
+    struct InstantiatedWorlds {
+        std::unordered_map<AssetId, AssetRef<WorldAsset>> held;
     };
 
     // Physics runs with a fixed step: the frame time is accumulated and spent in whole steps, the
@@ -102,7 +102,7 @@ void World::finishRunning() {
     PND_ASSERT(m_subtreeTracked.empty(), "ENTITIES ARE STILL TRACKED AFTER THE SYSTEMS HAVE STOPPED");
     m_isRunning = false;
     GameContext::s_runningWorld = nullptr;
-    eraseContext<InstantiatedPrefabs>();
+    eraseContext<InstantiatedWorlds>();
 }
 
 void World::runStartHooks() {
@@ -575,13 +575,13 @@ Entity World::importEntity(
     return imported;
 }
 
-Entity World::instantiate(const AssetRef<PrefabAsset> &prefab, UUID rootId, const EntityPlacement &placement) {
-    PrefabAsset *asset = prefab.get();
+Entity World::instantiate(const AssetRef<WorldAsset> &placed, UUID rootId, const EntityPlacement &placement) {
+    WorldAsset *asset = placed.get();
     Entity root = asset != nullptr ? asset->root() : Entity();
     if (!root.isValid()) { return {}; }
-    if (m_isRunning) { context<InstantiatedPrefabs>().held.try_emplace(prefab.getId(), prefab); }
+    if (m_isRunning) { context<InstantiatedWorlds>().held.try_emplace(placed.getId(), placed); }
     std::vector<Entity> copies;
-    Entity instance = copySubtree(asset->world(), root, prefab.getId(), rootId, copies);
+    Entity instance = copySubtree(asset->world(), root, placed.getId(), rootId, copies);
     settle(instance, copies, placement.parent, placement);
     return instance;
 }
@@ -640,7 +640,7 @@ void World::restoreSubtree(Entity entity) {
 }
 
 Entity World::copySubtree(
-    World &source, Entity entity, AssetId prefab, UUID rootId, std::vector<Entity> &copies, std::unordered_map<UUID, UUID> *idsOut,
+    World &source, Entity entity, AssetId placed, UUID rootId, std::vector<Entity> &copies, std::unordered_map<UUID, UUID> *idsOut,
     const std::function<bool(Entity)> &skip
 ) {
     const ComponentTypeRegistry &types = GameContext::getExtensions().components;
@@ -648,7 +648,7 @@ Entity World::copySubtree(
     // deleted child is not copied.
     std::vector<Entity> originals = source.subtree(entity, skip);
 
-    // The ids of the copies. An entity of an instance of a prefab — of the one being made, or of
+    // The ids of the copies. An entity of an instance of a world — of the one being made, or of
     // one that is copied whole — has the id derived from the root of its instance; everything
     // else gets a new one.
     std::unordered_map<UUID, UUID> ids; // the id of an original → the id of its copy
@@ -664,7 +664,7 @@ Entity World::copySubtree(
         UUID source;
     };
     std::vector<Part> parts;
-    if (prefab != AssetId(0)) {
+    if (placed != AssetId(0)) {
         give(entity, rootId != UUID(0) ? rootId : newEntityId());
         for (Entity original : originals) {
             if (!(original == entity)) { parts.push_back({original, entity.getId(), original.getId()}); }
@@ -673,7 +673,7 @@ Entity World::copySubtree(
         std::unordered_set<UUID> copied;
         for (Entity original : originals) { copied.insert(original.getId()); }
         for (Entity original : originals) {
-            const PrefabComponent *link = original.hasComponent<PrefabComponent>() ? &original.getComponent<PrefabComponent>() : nullptr;
+            const InstanceComponent *link = original.hasComponent<InstanceComponent>() ? &original.getComponent<InstanceComponent>() : nullptr;
             // A part whose root is copied too stays a part of the copy of that instance.
             if (link != nullptr && link->instance != original.getId() && copied.contains(link->instance)) {
                 parts.push_back({original, link->instance, link->source});
@@ -715,19 +715,19 @@ Entity World::copySubtree(
     for (size_t i = 0; i < originals.size(); i++) {
         Entity original = originals[i];
         Entity copy = copies[i];
-        // Where the copy came from. An instance of a prefab: every copy is a part of it, and the
-        // root of an instance nested in the prefab keeps the prefab it is of. A plain copy: a
+        // Where the copy came from. An instance of a world: every copy is a part of it, and the
+        // root of an instance nested in the world keeps the world it is of. A plain copy: a
         // part copied without the root of its instance is a part of nothing.
-        if (prefab != AssetId(0)) {
-            const AssetId nested = original.hasComponent<PrefabComponent>() ? original.getComponent<PrefabComponent>().prefab : AssetId(0);
-            PrefabComponent &link = copy.hasComponent<PrefabComponent>() ? copy.getComponent<PrefabComponent>()
-                                                                        : m_registry.emplace<PrefabComponent>(copy.m_handle);
+        if (placed != AssetId(0)) {
+            const AssetId nested = original.hasComponent<InstanceComponent>() ? original.getComponent<InstanceComponent>().world : AssetId(0);
+            InstanceComponent &link = copy.hasComponent<InstanceComponent>() ? copy.getComponent<InstanceComponent>()
+                                                                        : m_registry.emplace<InstanceComponent>(copy.m_handle);
             link.instance = entity.getId(); // the id of the original root: brought to the copy below, as any reference
             link.source = original.getId();
-            link.prefab = i == 0 ? prefab : nested;
-        } else if (copy.hasComponent<PrefabComponent>()) {
-            const PrefabComponent &link = copy.getComponent<PrefabComponent>();
-            if (!ids.contains(link.instance)) { m_registry.remove<PrefabComponent>(copy.m_handle); }
+            link.world = i == 0 ? placed : nested;
+        } else if (copy.hasComponent<InstanceComponent>()) {
+            const InstanceComponent &link = copy.getComponent<InstanceComponent>();
+            if (!ids.contains(link.instance)) { m_registry.remove<InstanceComponent>(copy.m_handle); }
         }
         // A reference between two copied entities names the copies.
         types.forEachReference(copy, [&ids](UUID &reference) {

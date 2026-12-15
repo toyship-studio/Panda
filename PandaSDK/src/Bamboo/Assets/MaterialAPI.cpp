@@ -15,6 +15,10 @@ namespace MaterialAPI {
     void setTexture(MaterialHandle handle, const char *name, TextureHandle texture) {
         Panda::ExternalCalls::material_SetTextureValue(handle.id(), name, texture.id());
     }
+
+    float getFloat(MaterialHandle handle, const char *name, float fallback) {
+        return Panda::ExternalCalls::material_GetFloatValue(handle.id(), name, fallback);
+    }
 } // namespace MaterialAPI
 
 } // namespace Bamboo

@@ -1,19 +1,19 @@
 #pragma once
 
-// What the parts of the prefabs of the authoring side (Prefabs.hpp) share: the keys of the
+// What the parts of the worlds of the authoring side (Instances.hpp) share: the keys of the
 // format, the JSON a patch is made of, the templates, the parts of instances in a world and the
-// entries. The parts: PrefabJson (JSON, the patch of an object), PrefabTemplates (a prefab as its
-// instances are compared with it; a prefab that changed), PrefabEntries (an entry ↔ the
-// entities of an instance; the files) and Prefabs (an instance in a world: what it differs in,
+// entries. The parts: InstanceJson (JSON, the patch of an object), InstanceTemplates (a world as its
+// instances are compared with it; a world that changed), InstanceEntries (an entry ↔ the
+// entities of an instance; the files) and Instances (an instance in a world: what it differs in,
 // Revert, Apply, making and unpacking one).
-#include "Panda/Prefabs/Prefabs.hpp"
+#include "Panda/Instances/Instances.hpp"
 
 #ifdef PND_EDITOR
 
 #include "Panda/Extensions/Extensions.hpp"
 #include "Panda/GameLogic/GameContext.hpp"
 #include "Panda/GameLogic/Systems/ScriptSystem.hpp"
-#include "Panda/Prefabs/PrefabComponent.hpp"
+#include "Panda/Instances/InstanceComponent.hpp"
 #include "Panda/Serialization/WorldMapper.hpp"
 
 
@@ -26,11 +26,11 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace Panda::Prefabs::Detail {
+namespace Panda::Instances::Detail {
 
 inline constexpr const char *ENTITIES = "entities";
 inline constexpr const char *ID = "id";
-inline constexpr const char *PREFAB = "prefab";
+inline constexpr const char *WORLD = "world";
 inline constexpr const char *OVERRIDES = "overrides";
 inline constexpr const char *RELATIONSHIP = "relationshipComponent";
 inline constexpr const char *PARENT = "parent";
@@ -42,9 +42,9 @@ inline constexpr const char *POSITION = "position";
 inline constexpr const char *ROTATION = "rotation";
 inline constexpr const char *TAG = "tagComponent";
 inline constexpr const char *NAME = "name";
-inline constexpr const char *MISSING = PREFAB_MISSING_KEY;
+inline constexpr const char *MISSING = MISSING_WORLD_KEY;
 
-/* ------------------------------ JSON (PrefabJson) ------------------------------ */
+/* ------------------------------ JSON (InstanceJson) ------------------------------ */
 
 UUID idOf(const Json &value);
 UUID idIn(const Json &object, const char *key);
@@ -76,27 +76,27 @@ void prune(Json &entry);
 // link, the overrides — and the name, which is the instance's own like its place.
 bool isOwnOfRoot(const char *key);
 
-/* ------------------------------ Templates (PrefabTemplates) ------------------------------ */
+/* ------------------------------ Templates (InstanceTemplates) ------------------------------ */
 
-// A prefab as the instances are compared with it: the entities of its template world as the
+// A world as the instances are compared with it: the entities of its template world as the
 // objects a world file would hold, and who is who among them.
 struct Template {
     struct Link {
         UUID instance = 0;
         UUID source = 0;
-        AssetId prefab = 0;
+        AssetId world = 0;
     };
 
     AssetId id = 0;
-    AssetRef<PrefabAsset> asset; // held: the template lives as long as it is cached
+    AssetRef<WorldAsset> asset; // held: the template lives as long as it is cached
     Json document;           // {"entities": [...]} of the template world
     UUID root = 0;
     std::vector<UUID> ids; // ascending
     std::unordered_map<UUID, const Json *> objects;
     std::unordered_map<UUID, UUID> parents; // 0 for the root
-    std::unordered_map<UUID, Link> links;   // the entities that came from a prefab nested in this one
-    std::map<std::pair<uint32_t, uint32_t>, UUID> parts; // (nested instance, id in its prefab) → id here
-    std::set<AssetId> nested;                            // the prefabs it holds instances of
+    std::unordered_map<UUID, Link> links;   // the entities that came from a world nested in this one
+    std::map<std::pair<uint32_t, uint32_t>, UUID> parts; // (nested instance, id in its world) → id here
+    std::set<AssetId> nested;                            // the worlds it holds instances of
 
     std::string nameOf(UUID entity) const {
         const auto object = objects.find(entity);
@@ -106,20 +106,20 @@ struct Template {
     }
 };
 
-bool isBeingRead(AssetId prefab);
-const Template *templateOf(AssetId prefab);
+bool isBeingRead(AssetId placed);
+const Template *templateOf(AssetId placed);
 // The ids on the way down to an entity of the template: its own id for an entity of the
-// prefab file itself, and for an entity of a prefab nested in it — the id of that instance
-// in the file, then the way down in its prefab.
+// world file itself, and for an entity of a world nested in it — the id of that instance
+// in the file, then the way down in its world.
 bool pathOf(const Template &tmpl, UUID entity, std::vector<UUID> &path);
-// The entity of the template a path names; 0 — the prefab has none there.
+// The entity of the template a path names; 0 — the world has none there.
 UUID resolvePath(const Template &tmpl, const std::vector<UUID> &path, size_t from = 0);
 Json pathJson(const std::vector<UUID> &path);
 std::vector<UUID> pathFrom(const Json &value);
 
-/* ------------------------------ The entities of instances in a world (PrefabEntries) ------------------------------ */
+/* ------------------------------ The entities of instances in a world (InstanceEntries) ------------------------------ */
 
-// The entities of one instance by their ids in the prefab — the live ones, and those under a
+// The entities of one instance by their ids in the world — the live ones, and those under a
 // tombstone (deleted by an undoable command, or left behind by an entry that has them no more).
 struct Parts {
     std::unordered_map<UUID, Entity> live;
@@ -128,10 +128,10 @@ struct Parts {
 
 std::unordered_map<UUID, Parts> partsByInstance(World &world, UUID only = UUID(0));
 bool isRootOfInstance(Entity entity);
-inline const entt::id_type PREFAB_TYPE = entt::type_hash<PrefabComponent>::value();
+inline const entt::id_type INSTANCE_TYPE = entt::type_hash<InstanceComponent>::value();
 
 // While it lives, the references between the entities of an instance are written the way a
-// file has them — by the ids of the prefab: an entity read now is compared with its prefab
+// file has them — by the ids of the world: an entity read now is compared with its world
 // like with like. What it changed it puts back, exactly: nothing may add or remove components
 // in between.
 class TemplateSpace final {
@@ -139,7 +139,7 @@ public:
     TemplateSpace(World &world, UUID instance = UUID(0)) {
         const ComponentTypeRegistry &types = GameContext::getExtensions().components;
         for (auto &[root, parts] : partsByInstance(world, instance)) {
-            std::unordered_map<UUID, UUID> sources; // the id in the world → the id in the prefab
+            std::unordered_map<UUID, UUID> sources; // the id in the world → the id in the world
             for (auto &[source, entity] : parts.live) { sources[entity.getId()] = source; }
             for (auto &[source, entity] : parts.live) {
                 types.forEachReference(entity, [&](UUID &reference) {
@@ -147,7 +147,7 @@ public:
                     if (found == sources.end() || found->second == reference) { return; }
                     m_changed.emplace_back(&reference, reference);
                     reference = found->second;
-                }, PREFAB_TYPE);
+                }, INSTANCE_TYPE);
             }
         }
     }
@@ -162,7 +162,7 @@ private:
 };
 
 // The other way: entities that were just read name the entities of their instance by the ids
-// of the prefab — from here on by the ids those have in the world.
+// of the world — from here on by the ids those have in the world.
 void resolveReferences(World &world, UUID instance = UUID(0));
 // The object a world file would hold for the entity.
 Json objectOf(Entity entity);
@@ -171,7 +171,7 @@ Json objectOf(Entity entity);
 // the object the entity has now. The id and the place in the hierarchy are not touched.
 void applyObject(Entity entity, const Json &target, const Json &current);
 
-/* ------------------------------ An entry ↔ the entities of an instance (PrefabEntries) ------------------------------ */
+/* ------------------------------ An entry ↔ the entities of an instance (InstanceEntries) ------------------------------ */
 
 struct ExpandedPart {
     UUID source = 0;
@@ -180,14 +180,14 @@ struct ExpandedPart {
     Json object;     // without relationshipComponent: the hierarchy is put separately
 };
 
-// The entities an entry stands for: those of the prefab with the patches of the entry merged
-// in, each with its id (`idFor` — by the id in the prefab) and its parent. The references
-// between them are by the ids of the prefab still.
+// The entities an entry stands for: those of the world with the patches of the entry merged
+// in, each with its id (`idFor` — by the id in the world) and its parent. The references
+// between them are by the ids of the world still.
 void expandEntry(
     const Template &tmpl, const Json &entry, const std::function<UUID(UUID)> &idFor, std::vector<ExpandedPart> &parts
 );
 // The entry of an instance from the objects of its entities (each as a world file would
-// hold it, the references between them by the ids of the prefab): the prefab, and what
+// hold it, the references between them by the ids of the world): the world, and what
 // differs. `isImplied` — the id is of an entity a file does not list (a part of an instance
 // that is not its root).
 Json buildEntry(
@@ -195,16 +195,16 @@ Json buildEntry(
     const std::function<bool(UUID)> &isImplied
 );
 // The entry of a live instance: its entities are read (the references between them by the
-// ids of the prefab) and compared with the prefab. false — not a root, or no prefab.
+// ids of the world) and compared with the world. false — not a root, or no world.
 bool readEntry(Entity root, Json &entry, const Template *&tmpl);
 
-/* ------------------------------ Places of a difference (Prefabs) ------------------------------ */
+/* ------------------------------ Places of a difference (Instances) ------------------------------ */
 
-// Places of the prefab `prefab` taken out of the difference an entry holds — an entry of an
-// instance of that prefab, or of a prefab that holds it nested or is a variant of it. true —
+// Places of the world `world` taken out of the difference an entry holds — an entry of an
+// instance of that world, or of a world that holds it nested or is a variant of it. true —
 // the entry changed.
-bool strip(Json &entry, const Json &places, AssetId prefab);
+bool strip(Json &entry, const Json &places, AssetId placed);
 
-} // namespace Panda::Prefabs::Detail
+} // namespace Panda::Instances::Detail
 
 #endif // PND_EDITOR

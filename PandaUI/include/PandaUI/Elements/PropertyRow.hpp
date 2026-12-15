@@ -91,7 +91,7 @@ public:
     // What the row edits, named the way the document of its form names it — in the form of a
     // component, the path of the field in the text of the component: `intensity`,
     // `camera/fieldOfView`, `gravity/1`. A form that compares the value with others (the other
-    // selected objects, the prefab of an instance) finds the row of a field by it. Empty — the row
+    // selected objects, the placed world of an instance) finds the row of a field by it. Empty — the row
     // names no field.
     void setField(std::string field) {
         m_field = std::move(field);
@@ -103,7 +103,7 @@ public:
     // is added to the label. The "mixed" state of the editor itself is set on it separately.
     void setMixed(bool mixed);
     // The value is the object's own where it otherwise comes from elsewhere — an instance of a
-    // prefab that differs from the prefab here: the label takes the accent color and a bar
+    // placed world that differs from its world here: the label takes the accent color and a bar
     // stands at the start of the row.
     void setOverridden(bool overridden);
     bool isOverridden() const {

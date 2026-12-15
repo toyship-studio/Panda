@@ -11,7 +11,7 @@
 
 #include <Panda/Assets/Base/AssetHandler.hpp>
 #include <Panda/Assets/Base/AssetRef.hpp>
-#include <Panda/Prefabs/Prefabs.hpp>
+#include <Panda/Instances/Instances.hpp>
 #include <Panda/Renderer/MaterialData.hpp>
 #include <cstdint>
 #include <filesystem>
@@ -45,12 +45,12 @@ public:
     // The Reimport command: the import of a model is made again whatever its file says (the
     // fields the file sets for the engine go back to its values), then the asset is read again.
     void reimport(AssetId id);
-    // A prefab changed — its file was written by the editor or changed on disk, an Apply put a
-    // difference into it — or is gone: it is read again, and so is every prefab that holds it,
+    // A world changed — its file was written by the editor or changed on disk, an Apply put a
+    // difference into it — or is gone: it is read again, and so is every world that holds it,
     // and their instances in the open worlds (setInstanceWorlds) follow, each keeping what it
-    // differs in (Prefabs::prefabChanged). `forced` — the Apply Forced that changed it.
-    void prefabChanged(AssetId id, const Prefabs::Applied *forced = nullptr);
-    // The worlds the editor holds open: where the instances of a changed prefab are.
+    // differs in (Instances::worldChanged). `forced` — the Apply Forced that changed it.
+    void worldChanged(AssetId id, const Instances::Applied *forced = nullptr);
+    // The worlds the editor holds open: where the instances of a changed world are.
     void setInstanceWorlds(std::function<std::vector<World *>()> worlds) {
         m_instanceWorlds = std::move(worlds);
     }
@@ -123,8 +123,8 @@ public:
     // The file of a world asset, with the folder of the project. Empty — there is no such asset
     // or it is not a world: the log says which.
     path_t worldFilePath(AssetId id);
-    // The file of an asset that opens in a tab of the center — a world or a prefab — with the
-    // folder of the project. Empty — the asset is neither.
+    // The file of an asset that opens in a tab of the center — a world — with the folder of the
+    // project. Empty — the asset is not one.
     path_t documentFilePath(AssetId id);
     std::string getAssetName(AssetId id); // the file name of the asset
     // Total size of the asset's files in the project (bytes; 0 — no files). Shown in the inspector;
@@ -187,6 +187,9 @@ private:
     bool followModelFile(AssetId id);
 
     Asset *loadInternal(AssetId id, bool forcedReload = false) override;
+    // The loaded materials on a shader read again take its fields (its sources or the features of
+    // the project changed): a field added to its block is theirs at once, one taken out leaves.
+    void conformMaterialsOf(AssetId shader);
 
     path_t m_projectPath;
     std::function<std::vector<World *>()> m_instanceWorlds;

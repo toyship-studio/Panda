@@ -174,7 +174,7 @@ bool DocumentBackups::write(uint32_t key, uint64_t revision, const path_t &file,
     copy.file = file;
     copy.stamp = stamp;
     copy.revision = revision;
-    copy.name = std::to_string(key) + (file.extension() == ".prefab" ? ".prefab" : ".world");
+    copy.name = std::to_string(key) + ".world";
     // The text first, then the list that names it: a list never names a copy that is not there.
     const auto previous = m_copies.find(key);
     const bool listed = previous != m_copies.end() && previous->second.file == file &&

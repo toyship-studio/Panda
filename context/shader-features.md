@@ -29,7 +29,7 @@ The catalog is `Panda/Renderer/ShaderFeatures.hpp` (a closed enum with a static 
 | `lamps` | the lamp arrays at the end of `PANDA_LIGHTS` | point lights and spots | collecting the nearest of them every frame; the loop over them in every lit pixel | `lights` |
 | `shadows` | `PANDA_SHADOWS`, `shadowMap`, `lampShadowMap` | the cascades of the sun, the tiles of the lamps that cast shadows | the cascade depth passes and the atlas; a depth pass per spot and six per point light that casts | `lights` |
 | `occlusion` | `PANDA_OCCLUSION`, `occlusionVolume` | the volume window | the chunk bakes, the 3D texture | `lights` |
-| `environment` | `PANDA_ENVIRONMENT`, `environmentMap`, `environmentLighting` | exposure, top mip, presence, the tiles of the light atlas, the disc of the sun | the map of the world — or the sky of the air, drawn again when its sun moves — and the bake of its light when it changes | |
+| `environment` | `PANDA_ENVIRONMENT`, `environmentMap`, `environmentLighting` | top mip, presence, the tiles of the light atlas | the sky material drawn into the map of the world when it or its sun changes, and the bake of its light | |
 | `wind` | `PANDA_WIND` | direction, gust travel, flutter phase | the phases, the `windStrength` / `windGustiness` system fields | |
 | `ssao` | `PANDA_SSAO`, `ssaoMap` | the view-projection of the last frame, intensity | two half-resolution passes over the depth of the frame | |
 
@@ -42,7 +42,8 @@ out and keeps the sun with its shadows.
 
 Engine blocks that are not features: `PANDA_FRAME` (the time; bound with the fields of every
 material draw, `MaterialAsset::bindFields`), `PANDA_VIEW` (the camera position; bound with the
-scene blocks), `PANDA_DRAW` (the matrices of a draw and the box of its mesh), `PANDA_POST` (a
+scene blocks), `PANDA_DRAW` (the matrices of a draw and the box of its mesh), `PANDA_SKY` (the
+main sun and the pass of a draw of the sky material, `panda/sky.hlsli`), `PANDA_POST` (a
 postprocessing pass).
 `MATERIAL_FIELDS` is the material's own block.
 
@@ -54,7 +55,8 @@ the settings, the system material field names. New fields go to the end of a blo
 is never removed or renamed (a changed meaning is a new field, the old one keeps being filled); a
 new capability is a new block of a new feature, never a reshaped existing block. A feature
 controls only whether its data is computed and compiled in; it never changes a name, a layout or
-the meaning of a field.
+the meaning of a field. The rule binds from the first public release; until then no shader
+outside the engine depends on it, and a block is reshaped when that makes the engine simpler.
 
 The name of a block is written once, on its struct (`LightsUbo::NAME`): `bindBlock(ubo)` binds by
 it, the generator writes the `cbuffer` and derives the file from it (`PANDA_SHADOWS` →

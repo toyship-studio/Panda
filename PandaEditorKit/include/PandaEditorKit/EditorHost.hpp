@@ -42,7 +42,7 @@ public:
     // The document data has been recreated as a whole (resize, import): the history described the
     // previous data — a reset, as on reload.
     virtual void clearAssetUndoStack(Panda::AssetId id) = 0;
-    // The asset in its document: a world or a prefab in a world tab, an asset with a form in a tab
+    // The asset in its document: a world in a world tab, an asset with a form in a tab
     // of its own, a file the editor has no form for in the external editor; the Content Browser
     // shows where it lies. What a double click on a reference field does.
     virtual void openAsset(Panda::AssetId id) = 0;

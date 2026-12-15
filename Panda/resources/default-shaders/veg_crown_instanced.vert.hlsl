@@ -4,6 +4,7 @@
 // as a whole, windStrength = 0 disables the branch).
 
 #include "panda/draw.hlsli"
+#include "panda/instance.hlsli"
 
 #include "panda/fields/veg_crown.hlsli"
 
@@ -21,12 +22,7 @@ struct VSInput {
     float4 color : COLOR0;
     float light : TEXCOORD1;
     uint id : TEXCOORD2;
-    // Instance data (second vertex stream, per-instance step): the columns of the instance
-    // transform matrix (glm column-major). The locations continue the vertex ones.
-    float4 iModel0 : TEXCOORD3;
-    float4 iModel1 : TEXCOORD4;
-    float4 iModel2 : TEXCOORD5;
-    float4 iModel3 : TEXCOORD6;
+    PANDA_INSTANCE_INPUTS // the instance: a matrix of the stream, or a particle (panda/instance.hlsli)
 };
 
 struct VSOutput {
@@ -62,16 +58,16 @@ float3 crownWindOffset(float gust, float windWeight, uint id) {
 
 VSOutput main(VSInput input) {
     VSOutput output;
-    // The rows of the assembled matrix = the glm columns → this is the transposed instance matrix;
-    // mul(row-vector, M^T) is equivalent to M * v.
-    float4x4 instMtx = float4x4(input.iModel0, input.iModel1, input.iModel2, input.iModel3);
+    // The rows of the instance matrix are its columns (panda/instance.hlsli): mul(row-vector, M^T)
+    // is equivalent to M * v.
+    const float4x4 instMtx = instanceMatrix(input);
     float4 localPos = mul(float4(input.position, 1.0), instMtx);
     float3 localNormal = mul(input.normal, (float3x3) instMtx);
     float4 worldPos = mul(modelMtx, localPos);
     // The crown stands still in its volume: the place is taken before the wind moves the card.
     const float2 radii = crownRadiiOf(
-        meshBoxHalf, mul(modelMtx, float4(input.iModel0.xyz, 0.0)).xyz, mul(modelMtx, float4(input.iModel1.xyz, 0.0)).xyz,
-        mul(modelMtx, float4(input.iModel2.xyz, 0.0)).xyz
+        meshBoxHalf, mul(modelMtx, float4(instMtx[0].xyz, 0.0)).xyz, mul(modelMtx, float4(instMtx[1].xyz, 0.0)).xyz,
+        mul(modelMtx, float4(instMtx[2].xyz, 0.0)).xyz
     );
     output.crownRadii = radii;
     output.crownPoint = crownPlace(
@@ -89,10 +85,13 @@ VSOutput main(VSInput input) {
     output.worldPos = worldPos.xyz;
     output.worldNormal = normalize(mul((float3x3) modelMtx, localNormal));
     output.fragTexCoord = input.texCoord;
-    output.fragTint = instanceTint(mul(modelMtx, float4(input.iModel3.xyz, 1.0)).xz);
+    // The tone jitter is for the trees a system scatters; trees that are entities drawn together
+    // keep the tone they have alone (DrawUbo::instanceCopies).
+    output.fragTint = instanceCopies.x > 0.5 ? instanceTint(mul(modelMtx, float4(instMtx[3].xyz, 1.0)).xz)
+                                             : float3(1.0, 1.0, 1.0);
     output.fragLight = input.light;
     output.fragGust = gust;
     output.fragCard = input.id;
-    output.fragYear = seasonTreeYear(mul(modelMtx, float4(input.iModel3.xyz, 1.0)).xz);
+    output.fragYear = seasonTreeYear(mul(modelMtx, float4(instMtx[3].xyz, 1.0)).xz);
     return output;
 }

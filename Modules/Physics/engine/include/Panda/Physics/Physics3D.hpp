@@ -18,6 +18,7 @@ struct b3ShapeId;
 namespace Panda {
 
 class World;
+struct CopyGroup;        // Panda/Extensions/ComponentTypes.hpp
 struct MeshColliderCook; // the box3d geometry of a mesh collider (Physics3D.cpp)
 
 // Result of a kinematic character step (Physics3D::moveCharacter).
@@ -214,17 +215,19 @@ public:
     void unregisterBody(uint32_t bodyIndex) {
         m_bodyEntityMap.erase(bodyIndex);
     }
-    // For world systems that give colliders to what no entity of this world stands for (a
-    // terrain: every tree of a layer is a copy of a prefab): the colliders `owner` carries — an
-    // entity of any world, of the template of a prefab among them — as shapes of a STATIC body
-    // the system owns, placed by the pose and the scale of the owner relative to the body. A ray
-    // that hits them names the entity the body is registered for. The shapes are appended to
-    // outShapes — they go with the body, or the system destroys them — and the geometry the mesh
-    // shapes among them point into to outCooks: the system keeps it while the shapes live.
-    void addStaticShapes(
-        const b3BodyId &body, Entity owner, const glm::vec3 &position, const glm::quat &rotation, const glm::vec3 &scale,
-        std::vector<b3ShapeId> &outShapes, std::vector<std::shared_ptr<MeshColliderCook>> &outCooks
-    );
+    // The kinds of colliders, as a set (placeCopies).
+    static constexpr uint32_t BOX_COLLIDERS = 1u;
+    static constexpr uint32_t SPHERE_COLLIDERS = 2u;
+    static constexpr uint32_t CAPSULE_COLLIDERS = 4u;
+    static constexpr uint32_t MESH_COLLIDERS = 8u;
+    static constexpr uint32_t ALL_COLLIDERS = 15u;
+    // The colliders on copies of a world a system placed without entities (ComponentType::copies of
+    // the collider kinds; the trees of a terrain layer): the colliders of the `kinds` the part of the
+    // group carries, at every copy, as shapes of a static body of the owner — one for all its
+    // groups, registered for it: what touches a copy touches the owner. clearCopies takes the shapes
+    // of a group away (CopyGroup::EVERY_GROUP — all of the owner's), and the body with the last.
+    void placeCopies(const CopyGroup &group, uint32_t kinds);
+    void clearCopies(UUID owner, uint64_t key);
 
 private:
     bool canUse(Entity entity);
@@ -244,13 +247,15 @@ private:
         Entity body, Entity owner, const glm::vec3 &relativePosition, const glm::quat &relativeRotation,
         const glm::vec3 &scale, RuntimeBodyData &runtimeData
     );
-    // The shapes themselves, for a body of an entity and for a body of a world system alike.
-    // named — the entity a ray that hits them names (invalid — the one the body is registered
-    // for); remember — the owner is an entity of the simulation: its components get the shapes.
+    // The shapes themselves — of the colliders of the `kinds` the owner carries — for a body of an
+    // entity and for the body of copies alike. named — the entity a ray that hits them names
+    // (invalid — the one the body is registered for); remember — the owner is an entity of the
+    // simulation: its components get the shapes.
     void createShapes(
         const b3BodyId &bodyId, bool staticBody, Entity owner, Entity named, bool remember,
         const glm::vec3 &relativePosition, const glm::quat &relativeRotation, const glm::vec3 &scale,
-        std::vector<b3ShapeId> *outShapes, std::vector<std::shared_ptr<MeshColliderCook>> &outCooks
+        std::vector<b3ShapeId> *outShapes, std::vector<std::shared_ptr<MeshColliderCook>> &outCooks,
+        uint32_t kinds = ALL_COLLIDERS
     );
     // Whether the entity, or an entity under it without a body of its own, carries a collider.
     bool hasShapesInSubtree(Entity entity);
@@ -288,6 +293,17 @@ private:
     // reference: a cook dropped from here (the mesh was set again) lives on with the bodies built
     // from it.
     std::map<std::tuple<AssetId, uint32_t, uint32_t>, std::shared_ptr<MeshColliderCook>> m_meshCooks;
+    // The colliders of copies (placeCopies): by owner, its static body and the shapes of each of its
+    // groups (b3ShapeId, packed) with the geometry their mesh shapes point into.
+    struct CopiesGroup {
+        std::vector<uint64_t> shapes;
+        std::vector<std::shared_ptr<MeshColliderCook>> cooks;
+    };
+    struct CopiesBody {
+        uint8_t body[8]; // b3BodyId
+        std::unordered_map<uint64_t, CopiesGroup> groups;
+    };
+    std::unordered_map<UUID, CopiesBody> m_copies;
     uint32_t m_physicsWorldId = 0;
     uint32_t m_writePass = 0; // counts the passes of writeTransforms
     bool m_stepping = false; // between beginStep and the end of step

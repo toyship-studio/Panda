@@ -81,7 +81,7 @@ namespace Ic {
     inline constexpr const char *FilePng = "file-png";
     inline constexpr const char *FileCpp = "file-cpp";
     inline constexpr const char *AssetWorld = "asset-world";
-    inline constexpr const char *Prefab = "prefab";
+    inline constexpr const char *Instance = "instance"; // a world placed in a world: the root of an instance
     inline constexpr const char *FileGeneric = "file";
     inline constexpr const char *FileFont = "file-font";
 

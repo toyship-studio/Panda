@@ -8,7 +8,8 @@ Studio project made by cmake) and the **cooked data** it is built with
 
 1. Open **File → Export Game** (the export button of the toolbar opens the same window).
 2. Choose what is exported: the world the game starts in — the **Start World** row; it is the
-   same setting as **Settings → Project → World** (`startWorld` of
+   same setting as **Settings → Project → World** and as **Set as Start World** in the menu of
+   a world file in the Content Browser (`startWorld` of
    `.Panda/project.json`) — the target, which is one of the platforms this machine can build,
    and Debug or Release. The target and the configuration are remembered with the project
    (`.Panda/session.json`).
@@ -64,19 +65,16 @@ The game starts in the start world and carries **what it can reach from there**:
 
 - the start world and every asset it uses — models, materials, their shaders and textures, the
   environment map, the fonts and sounds its entities and scripts are given;
-- the worlds its scripts are given (a `WorldHandle` field of a script, or a list of them), with
-  everything those use, and so on;
-- the prefabs its scripts are given (an `EntityHandle` field that holds a prefab: what
-  `WorldAPI::instantiate` makes copies of), with everything those use;
+- the worlds its scripts are given (a `WorldHandle` field of a script, or a list of them: a
+  world to go to, or one `WorldAPI::instantiate` places), with everything those use, and so on;
 - the engine's own shaders and the registry of the game.
 
 There is no list of scenes to keep: a world is in the game because the game can get to it.
 
-**A game has no instances of prefabs.** The cook writes every world with its instances already
+**A game has no instances of worlds.** The cook writes every world with its instances already
 expanded — plain entities, as if they had been placed by hand — so nothing is merged when a
-world loads, and a prefab that only stands in worlds is not in the game at all. A prefab a
-script is given is cooked the same way: its entities, with the prefabs nested in it expanded
-([Prefabs](prefabs.md)).
+world loads, and a world that only stands in other worlds is not in the game as a file of its
+own ([Worlds in worlds](instances.md)).
 
 **An asset nothing reaches is left out.** A texture you tried and dropped, a test world, a model
 that is not placed anywhere stay in the project and do not grow the game. The cook says so
@@ -107,7 +105,7 @@ project is not in the game and not in the registry.
 
 | File | What it is |
 | --- | --- |
-| `Assets.pak` | every file the game reads, in one file: the worlds, the prefabs its scripts copy, the materials, the textures, the models, the shaders, the files of the module kinds |
+| `Assets.pak` | every file the game reads, in one file: the worlds, the materials, the textures, the models, the shaders, the files of the module kinds |
 | `project.bin` | where the game starts, its name, the shader features of the project |
 | `modules.txt` | the modules the game links |
 

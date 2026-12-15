@@ -38,9 +38,9 @@ Scripts talk to the engine through a stable ABI — the editor and SDK versions 
   change, and moves the two volumes every frame.
 - `Components/ParticleEmitterComponentAPI.hpp` — the particle emitter of an entity: switching
   its emission, and particles at once (`emit`, `emitAt`: a puff, a splash, the chips of what
-  broke — at a place of the world, tinted, each showing a part of the emitter's texture);
-  provided by the Particles module. The rate, the sizes, the colors and the texture are set in
-  the inspector.
+  broke — at a place of the world, tinted, each showing a part of the texture of the emitter's
+  material); provided by the Particles module. The rate, the sizes, the colors and the material
+  are set in the inspector.
 - `UI/` — PandaUI from scripts; `UI/FontAPI.hpp` — a font of the project (a `FontHandle`
   field) in that UI; the look of a game — `docs/ui.md`.
 - `Async.hpp` — background jobs (the work/complete model).

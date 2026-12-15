@@ -13,7 +13,7 @@
 namespace Panda {
 
 // Automatic baking of impostor atlases for flora models (InstancedModel — an imported mesh, or
-// the meshes of a prefab, each at its place): the plant as seen from TILES view
+// the meshes of a world, each at its place): the plant as seen from TILES view
 // angles around the vertical axis, into two atlases — color (premultiplied: rgb·coverage,
 // α = silhouette) and world normals (for a veg_crown crown — the normal of EVERY leaf in its
 // own pass: the billboard is lit by the same foliage and the same Cook-Torrance as the mesh).

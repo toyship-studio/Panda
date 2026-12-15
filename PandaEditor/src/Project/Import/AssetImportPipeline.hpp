@@ -67,7 +67,6 @@ private:
     void registerMaterialAsset(const path_t &path);
     void registerMeshAsset(const path_t &path);
     void registerWorldAsset(const path_t &path);
-    void registerPrefabAsset(const path_t &path);
     void registerPostprocessingAsset(const path_t &path);
     // A file asset without settings: id and location (world, postfx, plugin kinds).
     void registerPlainAsset(const path_t &path, AssetType type);
@@ -82,6 +81,9 @@ private:
     // keeps its shader and values, but for what the file says for the engine itself; one the
     // import changes nothing in is not written.
     void createMaterialsFromGltf(AssetId meshAssetId);
+    // The material at a path relative to the project, registered here when the scan has not come
+    // to its file yet; 0 — no file there, or not a material.
+    AssetId materialOfPath(const path_t &relativePath);
 
     AssetHandlerEditor &m_handler;
     std::map<path_t, RegisterFunc> m_registerByExtension;

@@ -39,12 +39,12 @@ public:
     virtual void hierarchyDidRequestPaste() = 0;
     virtual void hierarchyDidRequestDelete(const std::vector<Panda::UUID> &entityIds) = 0;
     virtual void hierarchyDidReparent(const std::vector<Panda::UUID> &itemIds, Panda::UUID newParentId) = 0; // 0 = to root
-    // Prefabs (context/prefabs.md): the entity with everything under it becomes a prefab and an
-    // instance of it; the instances the entities are parts of become plain entities; the prefab
-    // an entity is a part of opens in its tab.
-    virtual void hierarchyDidRequestCreatePrefab(Panda::UUID entityId) = 0;
+    // Worlds placed in worlds (context/instances.md): the entity with everything under it becomes
+    // a world and an instance of it; the instances the entities are parts of become plain
+    // entities; the world an entity is a part of an instance of opens in its tab.
+    virtual void hierarchyDidRequestSaveAsWorld(Panda::UUID entityId) = 0;
     virtual void hierarchyDidRequestUnpack(const std::vector<Panda::UUID> &entityIds) = 0;
-    virtual void hierarchyDidRequestOpenPrefab(Panda::UUID entityId) = 0;
+    virtual void hierarchyDidRequestOpenWorld(Panda::UUID entityId) = 0;
 };
 
 // What the tree shows of a world besides the world itself: the open branches, where it is
@@ -69,8 +69,8 @@ public:
     void setWorld(Panda::World *world); // tree source; reload() after structural changes
     void reload();                      // re-read the tree (recomputes the root entities)
     void setRootTitle(std::string title); // root name = the name of the open world file
-    // A prefab is one tree: the Hierarchy shows that entity and what is under it, and nothing
-    // else of its world. 0 — a world: every entity without a parent.
+    // A world is one tree: the Hierarchy shows its root entity and what is under it, and
+    // nothing else. 0 — every entity without a parent (the game plays).
     void setRootEntity(Panda::UUID entity);
     void setSelectedEntities(const std::vector<Panda::UUID> &entityIds); // programmatic highlight of the selection
     void expandEntity(Panda::UUID entityId, bool expanded);
@@ -95,7 +95,7 @@ private:
     HierarchyPanelOutput *m_output;
     Panda::World *m_world = nullptr;
     std::string m_rootTitle = "World";
-    Panda::UUID m_rootEntity = 0; // of a prefab: its root
+    Panda::UUID m_rootEntity = 0; // the root of the world; 0 — the synthetic top (in Play)
     // The rows under the root of the tree, recomputed in reload(): the root entities, or — while
     // the search has text — every entity whose name has it, as a flat list by name.
     std::vector<std::uint32_t> m_rootChildren;

@@ -36,7 +36,7 @@ public:
         World &world, Rain::Decoder &decoder, std::istream &stream, std::vector<Entity> &added
     );
     // One tree of the world — `root` and everything under it — as it is, with its ids, in the
-    // format of a fragment: `{"entities": [...]}`. What the file of a prefab holds.
+    // format of a fragment: `{"entities": [...]}`. What the file of a world holds.
     static void saveTree(World &world, Entity root, Rain::Encoder &encoder, std::ostream &stream);
     // One entity in the form the `entities` of a world file hold it: an object with its id and
     // its components by the names of their types.
@@ -55,7 +55,7 @@ public:
     static bool loadComponent(Entity entity, const ComponentType &type, Rain::Decoder &decoder, std::istream &stream);
 
     // The same as JSON values (Rain::Value): the form of the file, for the code that works on it
-    // without the types of what it holds — the prefabs, whose patches are differences of such
+    // without the types of what it holds — the worlds, whose patches are differences of such
     // values. No text is written or read on the way.
     static Rain::Value save(const World &world);
     static bool load(World &world, const Rain::Value &value);

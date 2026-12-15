@@ -7,6 +7,7 @@
 #include "Panda/Renderer/Renderer3D.hpp"
 #include "Panda/Terrain/TerrainAsset.hpp"
 #include "Panda/Terrain/FloraDistances.hpp"
+#include "Panda/Terrain/TerrainCopies.hpp"
 #include "Panda/Terrain/TerrainPhysics.hpp"
 
 #include <Foundation/Profile.hpp>
@@ -17,6 +18,8 @@ namespace {
 
     void submit(World &world, Renderer3D &renderer, const glm::vec3 &cameraPosition, const glm::mat4 &viewProj) {
         PANDA_PROFILE_SCOPE_N("World: terrain");
+        // A world that does not run has no update: its copies follow the terrain here.
+        if (renderer.getMode() == RenderingMode::DEFAULT) { TerrainCopies::sync(world); }
         TypeContext &project = GameContext::getProjectSettings();
         const FloraDistances &flora = project.get<FloraDistances>();
         const TerrainLodSettings &lodSettings = project.get<TerrainLodSettings>();
@@ -70,20 +73,43 @@ namespace {
         return !any ? 0 : version != 0 ? version : 1;
     }
 
+    // The copies of the trees of a running world follow the terrain whether it is drawn or not:
+    // what collides does not wait for a picture.
+    void update(World &world, double) {
+        TerrainCopies::sync(world);
+    }
+
+    void start(World &world) {
+        TerrainPhysics::start(world);
+        TerrainCopies::start(world);
+    }
+
+    void stop(World &world) {
+        TerrainCopies::stop(world);
+        TerrainPhysics::stop(world);
+    }
+
+    void entityRemoved(World &world, Entity entity) {
+        TerrainCopies::entityRemoved(world, entity);
+        TerrainPhysics::entityRemoved(world, entity);
+    }
+
 } // namespace
 
 WorldSystem worldSystem() {
     WorldSystem system;
     system.name = "terrain";
+    system.update = update;
     system.submit = submit;
     system.collectOccluders = collectOccluders;
     system.occluderVersion = occluderVersion;
-    // The terrain bodies live in the 3D world of the physics system: they are created after it
-    // starts and destroyed before it stops (the stop hooks run in the reverse order).
+    // The terrain bodies and the colliders of its trees live in the 3D world of the physics
+    // system: they are created after it starts and destroyed before it stops (the stop hooks run
+    // in the reverse order).
     system.after = {"physics"};
-    system.start = TerrainPhysics::start;
-    system.stop = TerrainPhysics::stop;
-    system.entityRemoved = TerrainPhysics::entityRemoved;
+    system.start = start;
+    system.stop = stop;
+    system.entityRemoved = entityRemoved;
     system.entityRestored = TerrainPhysics::entityRestored;
     system.transformChanged = TerrainPhysics::transformChanged;
     return system;

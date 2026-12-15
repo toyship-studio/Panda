@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Panda/GameLogic/Components/BaseComponents.hpp"
 #include "Panda/GameLogic/Systems/LightingSystem.hpp"
 #include "Panda/GameLogic/Systems/RenderSystem.hpp"
 #include "Panda/Renderer/PostprocessingPipeline.hpp"
@@ -12,6 +13,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace Panda {
@@ -69,6 +71,14 @@ public:
     void setClearColor(uint32_t color) {
         m_clearColor = color;
     }
+    // The sky a world without a main sky is shown under: a stage — the World view of the editor,
+    // where a part (a lamp, a tree) is lit and stands before something while it is made. The
+    // world does not change: the Game view and the game show it as it is. Empty — none.
+    void setStageSky(std::optional<SkyComponent> sky) {
+        m_stageSky = std::move(sky);
+    }
+    // The sky of a frame of the world through this view: its main sky, or the stage; null — none.
+    const SkyComponent *skyOf(World &world) const;
 
     // A frame of the world through the camera, as passes of the Miren frame being built: the
     // light is fitted to the camera, then the shadow passes and the scene into the targets of the
@@ -154,6 +164,7 @@ private:
     uint32_t m_width = 0, m_height = 0;             // asked for
     uint32_t m_targetWidth = 0, m_targetHeight = 0; // of the targets as they are
     uint32_t m_clearColor = 0x000000ff;
+    std::optional<SkyComponent> m_stageSky;
     Miren::ViewId m_sceneView = 0; // of the frame that was just rendered
 
     Renderer2D m_renderer2d;

@@ -2,6 +2,7 @@
 #include "Project/Import/TextureCompressor.hpp"
 #include "Project/Loader/AssetHandlerEditor.hpp"
 #include <Panda/Assets/BuiltinAssets.hpp>
+#include <Panda/Assets/MaterialAsset.hpp>
 
 #include <Panda/Assets/Base/AssetImporterBase.hpp>
 #include <Panda/Base/ColorSpace.hpp>
@@ -96,19 +97,31 @@ namespace {
             const path_t *picture = std::get_if<path_t>(&engineField.value);
             switch (field->type) {
                 case MaterialFieldType::FLOAT:
-                    if (number != nullptr) { field->value = *number; }
+                    if (number != nullptr) {
+                        field->value = *number;
+                        field->inherited = false;
+                    }
                     break;
                 case MaterialFieldType::UINT:
-                    if (number != nullptr) { field->value = static_cast<uint32_t>(std::max(*number, 0.f) + 0.5f); }
+                    if (number != nullptr) {
+                        field->value = static_cast<uint32_t>(std::max(*number, 0.f) + 0.5f);
+                        field->inherited = false;
+                    }
                     break;
                 case MaterialFieldType::VEC4:
                 case MaterialFieldType::COLOR:
-                    if (vector != nullptr) { field->value = *vector; }
+                    if (vector != nullptr) {
+                        field->value = *vector;
+                        field->inherited = false;
+                    }
                     break;
                 case MaterialFieldType::TEXTURE:
                     if (picture != nullptr) {
                         const AssetRef<Asset> texture = findImportedTexture(pathIndex, *picture);
-                        if (texture.getId() != 0) { field->value = texture; }
+                        if (texture.getId() != 0) {
+                            field->value = texture;
+                            field->inherited = false;
+                        }
                     }
                     break;
                 default: break;
@@ -170,15 +183,16 @@ namespace {
                 if (!existingRef || existingRef->getId() == 0) { continue; }
             }
             fieldIt->value = existingField.value;
+            fieldIt->inherited = existingField.inherited;
         }
         return mergedData;
     }
 
     // The two are the same material: compared as the editor writes them.
-    bool sameFields(const MaterialData &one, const MaterialData &other) {
-        const auto text = [](const MaterialData &data) {
+    bool sameFields(const MaterialData &one, const MaterialData &other, bool hasParent) {
+        const auto text = [hasParent](const MaterialData &data) {
             MaterialDataDto dto;
-            AssetsMapper::toDto(data, dto);
+            AssetsMapper::toFileDto(data, hasParent, dto);
             std::ostringstream stream;
             Rain::JsonEncoder().encode(stream, dto);
             return stream.str();
@@ -199,7 +213,6 @@ AssetImportPipeline::AssetImportPipeline(AssetHandlerEditor &handler)
     m_registerByExtension.emplace(".gltf", &AssetImportPipeline::registerMeshAsset);
     m_registerByExtension.emplace(".world", &AssetImportPipeline::registerWorldAsset);
     m_registerByExtension.emplace(".postfx", &AssetImportPipeline::registerPostprocessingAsset);
-    m_registerByExtension.emplace(".prefab", &AssetImportPipeline::registerPrefabAsset);
 }
 
 bool AssetImportPipeline::supportsExtension(const path_t &extension) const {
@@ -346,10 +359,6 @@ void AssetImportPipeline::registerWorldAsset(const path_t &path) {
 
 void AssetImportPipeline::registerPostprocessingAsset(const path_t &path) {
     registerPlainAsset(path, AssetType::POSTPROCESSING);
-}
-
-void AssetImportPipeline::registerPrefabAsset(const path_t &path) {
-    registerPlainAsset(path, AssetType::PREFAB);
 }
 
 void AssetImportPipeline::registerPlainAsset(const path_t &path, AssetType type) {
@@ -500,6 +509,17 @@ void AssetImportPipeline::importTexturesFromGltfMeta(const AssetInfo::MeshSettin
     }
 }
 
+AssetId AssetImportPipeline::materialOfPath(const path_t &relativePath) {
+    auto registered = m_handler.m_registeredAssets.find(relativePath);
+    if (registered == m_handler.m_registeredAssets.end() && std::filesystem::exists(m_handler.m_projectPath / relativePath)) {
+        registerAsset(m_handler.m_projectPath / relativePath);
+        registered = m_handler.m_registeredAssets.find(relativePath);
+    }
+    if (registered == m_handler.m_registeredAssets.end()) { return 0; }
+    const auto info = m_handler.m_registry.find(registered->second);
+    return info != m_handler.m_registry.end() && info->second.type == AssetType::MATERIAL ? info->first : AssetId(0);
+}
+
 void AssetImportPipeline::createMaterialsFromGltf(AssetId meshAssetId) {
     const path_t gltfRelativePath = m_handler.assetPath(meshAssetId);
     const AssetInfo::MeshSettings &meshMeta = std::get<AssetInfo::MeshSettings>(m_handler.m_registry.at(meshAssetId).settings);
@@ -533,6 +553,8 @@ void AssetImportPipeline::createMaterialsFromGltf(AssetId meshAssetId) {
         // before keeps its shader and its values (a reimport adds only what it lacks).
         AssetId shader = BuiltinAsset::PBR_SHADER;
         AssetId existingShader = 0;
+        AssetId parent = 0;
+        AssetId existingParent = 0;
         MaterialData existingMaterialData;
         std::ifstream existingMaterialFile(m_handler.m_projectPath / materialPath);
         const bool madeBefore = existingMaterialFile.is_open();
@@ -543,6 +565,7 @@ void AssetImportPipeline::createMaterialsFromGltf(AssetId meshAssetId) {
             existingMaterialFile.close();
             AssetsMapper::toData(existingMaterialData, existingMaterialDataDto);
             shader = existingShader = existingMaterialDataDto.shader;
+            parent = existingParent = existingMaterialDataDto.parent.value_or(0);
         }
         // What the file says for the engine itself (extras.panda) is the exception: the shader it
         // names and the fields it sets follow the file at every import — they are tuned in the
@@ -560,8 +583,28 @@ void AssetImportPipeline::createMaterialsFromGltf(AssetId meshAssetId) {
                 );
             }
         }
+        // So does the parent it names: a .mat next to it, which the import registers when the scan
+        // has not come to it yet.
+        if (!materialMeta.pandaParent.empty()) {
+            const AssetId named = materialOfPath(materialMeta.pandaParent);
+            if (named != 0 && named != materialAssetId) {
+                parent = named;
+            } else {
+                LOG_WARN_EDITOR(
+                    "The material %s names %s as its parent, which is not a material of the project.",
+                    materialPath.string().c_str(), materialMeta.pandaParent.string().c_str()
+                );
+            }
+        }
         MaterialData materialData = buildMaterialDataFromGltf(materialMeta, m_handler.m_registeredAssets);
         if (madeBefore) { materialData = mergeMaterialDataPreservingExisting(materialData, existingMaterialData); }
+        // A field a material with a parent made before does not hold is one it takes: a reimport
+        // leaves it to the parent, but for what the file says for the engine (below).
+        if (madeBefore && parent != 0) {
+            for (MaterialField &field : materialData.inputs) {
+                if (!existingMaterialData.hasField(field.name)) { field.inherited = true; }
+            }
+        }
         // The fields of a material are those of its shader: of a built-in one — its template, in
         // its order; of a shader of the project — the ones the material has (the import knows no
         // others, and adds none).
@@ -571,18 +614,24 @@ void AssetImportPipeline::createMaterialsFromGltf(AssetId meshAssetId) {
             materialData.conformTo(existingMaterialData);
         }
         applyEngineFields(materialData, materialMeta, m_handler.m_registeredAssets);
+        // A material made before without a parent that its file now gives one takes what it has
+        // as the parent has it, as when a parent is named in the editor: the copies go.
+        if (madeBefore && existingParent == 0 && parent != 0) {
+            MaterialAsset probe(materialData, AssetRef<ShaderAsset>(shader));
+            if (probe.setParent(AssetRef<MaterialAsset>(parent))) { materialData = probe.getData(); }
+        }
         // An import writes only what it changes: a material that is all of this already — as the
         // editor loads it, with the fields of its shader — stays as it is on disk and in memory
         // (a file written is a file read again, cooked again and seen by version control).
-        bool changes = !madeBefore || shader != existingShader;
+        bool changes = !madeBefore || shader != existingShader || parent != existingParent;
         if (!changes) {
             MaterialData loaded = existingMaterialData;
             if (const MaterialData *fieldsTemplate = AssetHandlerEditor::builtinShaderFieldTemplate(existingShader)) {
                 loaded.conformTo(*fieldsTemplate);
             }
-            changes = !sameFields(loaded, materialData);
+            changes = !sameFields(loaded, materialData, parent != 0);
         }
-        if (changes && !m_handler.documents().saveMaterial(materialInfo, materialData, shader)) { continue; }
+        if (changes && !m_handler.documents().saveMaterial(materialInfo, materialData, shader, parent)) { continue; }
 
         // A slot is bound only if it is still empty: a reimport does not overwrite the user's replacement.
         AssetInfo::MeshSettings &liveMeshMeta = std::get<AssetInfo::MeshSettings>(m_handler.m_registry.at(meshAssetId).settings);

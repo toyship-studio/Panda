@@ -16,22 +16,22 @@ namespace Panda {
 class Renderer3D;
 
 // A thing a system draws many times without making an entity of each copy: the trees of a
-// terrain, the particles of an emitter. It is the meshes of an imported model, or of a prefab —
-// every mesh the entities of the prefab draw, each where it stands under the root — and it is
+// terrain, the particles of an emitter. It is the meshes of an imported model, or of a world —
+// every mesh the entities of the world draw, each where it stands under the root — and it is
 // drawn with streams of instance matrices: one draw call per mesh, whatever the number of copies.
 //
 // A mesh of the model stands at a `place` in it. The system keeps one stream of matrices per
 // place — where a copy stands × the place — so the meshes that share a place (every primitive
 // of an imported model does) share a stream.
 //
-// What else a prefab holds — lights, scripts, colliders — is not a part of the picture: a system
-// that wants more of a prefab reads its template itself (the terrain gives the colliders of a
-// tree prefab to the physics).
+// What else a world holds — lights, scripts, colliders — is not a part of the picture: a system
+// that places copies of a world gives them to the kinds of its components as well
+// (ComponentCopies: the colliders and the emitters of the trees of a terrain).
 class InstancedModel final {
 public:
     struct Part {
         uint32_t place = 0; // index into places()
-        // The material the entity of the prefab names itself, or the one given for a whole
+        // The material the entity of the world names itself, or the one given for a whole
         // imported model; empty — the material of the slot of the imported mesh, as it is at the
         // moment of the draw, and without one the instanced lit material of the engine.
         AssetRef<MaterialAsset> material;
@@ -61,10 +61,10 @@ public:
     // An imported model as it is: every primitive, with the material of its slot — or with
     // `material`, when it is given, for all of them. Empty while the mesh is not loaded.
     static InstancedModel ofMesh(const AssetRef<Asset> &mesh, const AssetRef<Asset> &material);
-    // The meshes of a prefab. Where the root of the prefab stands and how it is turned are left
-    // out — a copy stands where the system puts it; its scale stays. Empty while the prefab is
+    // The meshes of a world. Where the root of the world stands and how it is turned are left
+    // out — a copy stands where the system puts it; its scale stays. Empty while the world is
     // not loaded, and when it draws nothing.
-    static InstancedModel ofPrefab(const AssetRef<Asset> &prefab);
+    static InstancedModel ofWorld(const AssetRef<Asset> &placed);
 
     bool empty() const {
         return m_parts.empty();
@@ -81,7 +81,7 @@ public:
         outMax = m_boundsMax;
         return m_bounded;
     }
-    // What the model was made of, to compare: another source — or the same prefab loaded again —
+    // What the model was made of, to compare: another source — or the same world loaded again —
     // is another stamp. 0 — there is no source: none is named, or it is not loaded yet.
     uint64_t stamp() const {
         return m_stamp;
@@ -89,7 +89,7 @@ public:
     // The stamp a model of the source would have now, without making it: a system that holds a
     // model asks whether its source is still the one.
     static uint64_t stampOfMesh(const AssetRef<Asset> &mesh, const AssetRef<Asset> &material);
-    static uint64_t stampOfPrefab(const AssetRef<Asset> &prefab);
+    static uint64_t stampOfWorld(const AssetRef<Asset> &placed);
     // The meshes that stand at the place, each as `count` instances of the stream (matrices,
     // StaticResources::instanceMat4Layout; the final transform is model × instance). The stream
     // begins `offset` bytes into the buffer: a system that keeps its streams passes 0, one that

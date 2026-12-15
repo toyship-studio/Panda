@@ -74,7 +74,10 @@ namespace {
             block<WindUbo>("WindUbo", ShaderFeature::Wind),
             block<SsaoUbo>("SsaoUbo", ShaderFeature::Ssao),
             block<DrawUbo>("DrawUbo"),
+            block<SkyUbo>("SkyUbo"),
             block<PostUbo>("PostUbo"),
+            block<ParticleUbo>("ParticleUbo"),
+            block<ParticleRecordsUbo>("ParticleRecordsUbo"),
         };
     }
 

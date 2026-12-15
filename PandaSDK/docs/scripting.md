@@ -68,24 +68,25 @@ REGISTER_SCRIPT(MoveScript)
 - The world. A game runs one world at a time, and a script never names it: `WorldAPI` acts in
   the world the script runs in, an `EntityHandle` is an entity of that world. `WorldAPI::load`
   replaces the world with another world file at the end of the frame. How the world looks is
-  components of its entities: a day that turns to night turns its sun — a sky that names no
-  environment map follows it by itself — or changes its sky
-  (`SkyComponentAPI::setEnvironmentMap`, `setAmbientColor`, … of the entity of the sky);
+  components of its entities: a day that turns to night turns its sun — a sky shader that
+  follows the sun redraws the sky and its light by itself — and may set the fields of the sky
+  material (`MaterialAPI::setFloat`, … of the material; `MaterialAPI::getFloat` reads one as the
+  material draws it) or the ambient of the sky (`SkyComponentAPI::setAmbientColor`, …);
   `SkyComponentAPI::setMain`, `CameraComponentAPI::setMain`, `DirectionalLightComponentAPI::setMain`
   make another one the main one of the world (a sky of the night, the camera of a cutscene).
 - `WorldAPI::destroyEntity` may be called from any callback, for any entity, the script's own
   included: the entity is destroyed after the callbacks that are running now, and until then it
   is still in the world.
-- `WorldAPI::instantiate(original)` makes a copy of what an `EntityHandle` names, with everything
-  under it: a new instance of a **prefab** (a field of the type `EntityHandle` takes a prefab in
-  the inspector), or a duplicate of an entity of the world. With a parent and a place —
-  `instantiate(original, parent)`, `instantiate(original, position, rotation)`,
-  `instantiate(original, parent, position, rotation)` — the copy stands there before its
-  scripts start. The copy is whole when the call returns: its bodies are in the simulation, its
+- `WorldAPI::instantiate(world)` places a world — a `WorldHandle` of a field — in the running
+  one: a new instance of it, with everything under its root. `WorldAPI::instantiate(entity)`
+  duplicates an entity of the running world, with everything under it. With a parent and a
+  place — `instantiate(…, parent)`, `instantiate(…, position, rotation)`,
+  `instantiate(…, parent, position, rotation)` — the copy stands there before its scripts
+  start. The copy is whole when the call returns: its bodies are in the simulation, its
   scripts are created with the values of their fields and have had their `start`, and what its
   entities name of each other (a script field, a joint) are the entities of the copy. An
-  invalid handle comes back when the original is neither a prefab nor an entity. See
-  [Prefabs](prefabs.md).
+  invalid handle comes back when the world or the entity is not there. See
+  [Worlds in worlds](instances.md).
 - A transform set from a script is a teleport: the body stops and nothing draws the way from the
   old place. The bodies of the entities under it are teleported with it: a car whose wheels are
   children of the chassis is moved by moving the chassis. `CharacterMoverAPI::move` from
@@ -148,10 +149,7 @@ the code would name nothing it can see. So:
   }
   ```
 
-- an `EntityHandle` is the id of an entity and may be made from one: entities are not cooked. A
-  prefab is an asset, and a handle that names one comes from a field like any asset: the cook
-  packs the prefabs the fields of the game name, and a prefab named by a number in the code is
-  not in the game.
+- an `EntityHandle` is the id of an entity and may be made from one: entities are not cooked.
 
 A handle a call returns — `SpriteRendererComponentAPI::getTexture`, a mesh or a texture the
 script created with `AssetManagerAPI` — is used like the handle of a field.

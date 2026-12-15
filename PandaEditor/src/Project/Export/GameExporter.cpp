@@ -11,8 +11,8 @@
 #include "Panda/Serialization/ShaderReflectionDataMapper.hpp"
 #include "Panda/Serialization/ReferenceCollector.hpp"
 #include "Panda/Serialization/WorldMapper.hpp"
-#include <Panda/Prefabs/PrefabComponent.hpp>
-#include <Panda/Prefabs/Prefabs.hpp>
+#include <Panda/Instances/InstanceComponent.hpp>
+#include <Panda/Instances/Instances.hpp>
 #include <Panda/Extensions/Extensions.hpp>
 #include <Panda/GameLogic/GameContext.hpp>
 
@@ -60,11 +60,6 @@ Panda::path_t getRuntimePostfxPath(Panda::path_t dataPath) {
 Panda::path_t getRuntimeWorldPath(Panda::path_t worldPath) {
     worldPath.replace_extension(".pworld");
     return Panda::path_t("Worlds") / worldPath;
-}
-
-Panda::path_t getRuntimePrefabPath(Panda::path_t prefabPath) {
-    prefabPath.replace_extension(".pprefab");
-    return Panda::path_t("Prefabs") / prefabPath;
 }
 
 // The name of a kind as the report says it ("texture", "terrain").
@@ -348,7 +343,6 @@ void GameExporter::use(AssetHandlerEditor &assetHandler, AssetId id) {
 bool GameExporter::cookWorld(AssetHandlerEditor &assetHandler, AssetId id, Rain::Encoder &references) {
     const path_t worldPath = assetHandler.assetPath(id);
     const path_t sourcePath = assetHandler.getProjectPath() / worldPath;
-    const bool prefab = assetHandler.getInfo(id).type == AssetType::PREFAB;
     std::ifstream sourceFile(sourcePath);
     if (!sourceFile.is_open()) {
         LOG_ERROR_EDITOR("Export: %s could not be opened.", worldPath.generic_string().c_str());
@@ -357,33 +351,22 @@ bool GameExporter::cookWorld(AssetHandlerEditor &assetHandler, AssetId id, Rain:
     std::stringstream text;
     text << sourceFile.rdbuf();
     // Entities live only in a world: editor JSON → temporary world → runtime binary. The
-    // instances of prefabs the file holds are entities there, and that is how a game gets them:
-    // it has no instances to read (context/prefabs.md).
+    // instances of worlds the file holds are entities there, and that is how a game gets them:
+    // it has no instances to read (context/instances.md). One root, as the editor would read it:
+    // the same file is the world a game goes to and the template a game places.
     World scratch;
-    if (!Prefabs::load(scratch, text.str())) {
+    if (!Instances::load(scratch, text.str(), worldPath.stem().string())) {
         LOG_ERROR_EDITOR("Export: %s could not be read.", worldPath.generic_string().c_str());
         return false;
     }
     std::vector<Entity> parts;
-    for (auto handle : scratch.getAllEntitiesWith<PrefabComponent>()) { parts.push_back(scratch.entity(handle)); }
-    for (Entity part : parts) { part.removeComponent<PrefabComponent>(); }
+    for (auto handle : scratch.getAllEntitiesWith<InstanceComponent>()) { parts.push_back(scratch.entity(handle)); }
+    for (Entity part : parts) { part.removeComponent<InstanceComponent>(); }
     std::ostringstream stream(std::ios::binary);
     std::ostringstream sink;
-    if (prefab) {
-        // A prefab a script is given: its one tree, for World::instantiate.
-        const std::vector<UUID> roots = scratch.orderedChildren(UUID(0));
-        if (roots.empty()) {
-            warn("The prefab " + worldPath.generic_string() + " holds no entity: a script that makes a copy of it gets nothing.");
-        } else {
-            WorldMapper::saveTree(scratch, scratch.getById(roots.front()), m_binaryEncoder, stream);
-            WorldMapper::saveTree(scratch, scratch.getById(roots.front()), references, sink);
-        }
-        addBytes(getRuntimePrefabPath(worldPath).generic_string(), stream.str(), kindName(AssetType::PREFAB), worldDetail(scratch));
-        return true;
-    }
     WorldMapper::save(scratch, m_binaryEncoder, stream);
     addBytes(getRuntimeWorldPath(worldPath).generic_string(), stream.str(), kindName(AssetType::WORLD), worldDetail(scratch));
-    WorldMapper::save(scratch, references, sink); // what it names: its assets, the worlds and the prefabs its scripts are given
+    WorldMapper::save(scratch, references, sink); // what it names: its assets, the worlds its scripts are given and it places
     return true;
 }
 
@@ -407,9 +390,9 @@ bool GameExporter::collectUsage(AssetHandlerEditor &assetHandler, const ExportSe
         references.clear();
         references.encode(sink, info); // its import settings: the materials of a model
         const path_t file = projectPath / assetHandler.assetPath(id);
-        if (info.type == AssetType::WORLD || info.type == AssetType::PREFAB) {
+        if (info.type == AssetType::WORLD) {
             if (!cookWorld(assetHandler, id, references)) { return false; }
-            worlds += info.type == AssetType::WORLD ? 1 : 0;
+            worlds++;
         } else if (info.type == AssetType::MATERIAL) {
             MaterialDataDto data;
             if (readJsonFile(file, data)) { references.encode(sink, data); }
@@ -468,8 +451,6 @@ void GameExporter::exportAssetRegistry(AssetHandlerEditor &assetHandler) {
             entry.source.path = getRuntimeMeshPath(editorPath);
         } else if (info.type == AssetType::WORLD) {
             entry.source.path = getRuntimeWorldPath(editorPath);
-        } else if (info.type == AssetType::PREFAB) {
-            entry.source.path = getRuntimePrefabPath(editorPath);
         } else if (info.type == AssetType::POSTPROCESSING) {
             entry.source.path = getRuntimePostfxPath(editorPath);
         } else if (const AssetKind *kind = GameContext::getExtensions().assetKinds.find(info.type);
@@ -499,7 +480,9 @@ void GameExporter::exportMaterials(AssetHandlerEditor &assetHandler) {
         // an engine update), and MATERIAL_FIELDS is packed in the order of the fields: the game
         // gets the fields the shader declares, in its order and of its types — the template of a
         // built-in shader, the reflection of a project one (where `// @color` makes a vector a
-        // color), as the editor does when it loads a material.
+        // color), as the editor does when it loads a material. A field the .mat of a material
+        // with a parent does not hold goes as inherited: the game takes it from the parent, as
+        // the editor does.
         MaterialData declared;
         if (MaterialData *fieldsTemplate = AssetHandlerEditor::builtinShaderFieldTemplate(dataDto.shader)) {
             declared = *fieldsTemplate;
@@ -511,6 +494,10 @@ void GameExporter::exportMaterials(AssetHandlerEditor &assetHandler) {
             AssetsMapper::toData(data, dataDto);
             data.conformTo(declared);
             AssetsMapper::toDto(data, dataDto); // the fields anew, the shader stays
+        }
+        if (dataDto.parent.value_or(0) == 0) {
+            dataDto.parent.reset();
+            for (MaterialFieldDto &field : dataDto.inputs) { field.inherited = false; }
         }
 
         std::ostringstream stream(std::ios::binary);

@@ -26,6 +26,8 @@ public:
     void setAsset(Panda::AssetId asset);
     // The form rereads the document (undo/redo, a reload); the editor instance survives.
     void rebuild();
+    // The editor of the kind is asked whether what it shows changed without it (AssetEditor::outdated).
+    void update(double deltaTime) override;
 
 private:
     void addSubviews() override;

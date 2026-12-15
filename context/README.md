@@ -22,7 +22,8 @@ contract moves.
   runtime and the SDK.
 - `rendering.md`: the Miren input model and 3D textures, the shader toolchain (slangc, shader
   includes, global UBOs generated from C++ structs), system material fields and scene wind.
-- `lighting.md`: sun shadows (CSM), the Occlusion Volume, the world environment map.
+- `lighting.md`: sun shadows (CSM), lamps, ambient occlusion, the Occlusion Volume, the fog, the
+  sky as a material and the light it gives (the environment map and its bake).
 - `shader-features.md`: the scene data a project enables — the feature catalog and the `PANDA_*`
   blocks, the names as a fixed contract, `shaderFeatures` of the project settings, how a feature is
   switched off (compile and compute; the blocks are always bound), the scene shaders compiled
@@ -33,9 +34,10 @@ contract moves.
   (vertices, tiles, fields), what a tree or grass export has to look like, the impostor baker.
 - `plugins.md`: modules (engine systems) and plugins (editor data), the engine and editor
   registries, the package layout and manifest.
-- `prefabs.md`: prefabs — an instance as an entry of a file and as entities of a world, what
-  differs as a patch found at save time, derived ids, the template asset, Apply and Revert, the
-  editor side, the script side.
+- `instances.md`: worlds placed in worlds — one root per world file, an instance as an entry
+  of a file and as entities of a world, what differs as a patch found at save time, derived
+  ids, the template of a world asset, Apply and Revert, the stage of the editor, the script
+  side, copies that are not entities.
 - `export.md`: how a project becomes a game — the cook (what the game uses, from the start
   world; what is left out and how it is said), the pack and the files of a game (`AssetPack`,
   `GameFiles`), the check run of a built game.
@@ -56,6 +58,11 @@ contract moves.
 - `atmosphere.md`: the look of a landscape, what is ahead: what the sky of the air does not do
   yet, foliage as a lit mass (C), volumetric light (D); what else the Photon shader pack has to
   teach.
+- `particles.md`: particles and copies of a world: the emitter on the GPU without state (a
+  particle as a function of time, records of births, one draw per kind without a stream, quads
+  of any particle material), the emitter on the copies a system places (each a still emission
+  of its own seed and phase), an effect of a project on them (the falling leaves of a crown, the
+  season from the parent of a material).
 - `roadmap.md`: finished directions in one line each and what is ahead.
 
 User-facing documentation shipped with the SDK is in `PandaSDK/docs/`; the same pages become the

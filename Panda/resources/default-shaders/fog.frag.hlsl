@@ -110,11 +110,11 @@ float4 main(PSInput input) : SV_Target0 {
     light = ambientColorIntensity.rgb * ambientColorIntensity.a;
 #endif
 #if PANDA_FEATURE_ENVIRONMENT
-    if (environmentParams.z > 0.5) {
+    if (environmentParams.y > 0.5) {
         const float2 heading = direction.xz / max(length(direction.xz), 1.0e-4);
         const float3 low = float3(heading.x * HORIZON.x, HORIZON.y, heading.y * HORIZON.x);
         const float3 whole = environmentTile(4, float2(0.5, 0.0));
-        light = lerp(environmentTile(0, environmentUv(low)), whole, smoothstep(0.7, 1.0, abs(direction.y))) * environmentParams.x;
+        light = lerp(environmentTile(0, environmentUv(low)), whole, smoothstep(0.7, 1.0, abs(direction.y)));
     }
 #endif
     light *= fogColor.rgb * reached.x;

@@ -4,12 +4,16 @@
 #include "Panda/TerrainEditor/TerrainDocumentOps.hpp"
 #include "Panda/TerrainEditor/TerrainIcons.hpp"
 
+#include <PandaEditorKit/EditorExtensions.hpp>
 #include <PandaEditorKit/EditorHost.hpp>
 #include <PandaEditorKit/Widgets/FormWidgets.hpp>
 #include <PandaEditorKit/Widgets/Icons.hpp>
 #include <PandaEditorKit/Widgets/Typography.hpp>
 
 #include <Foundation/Foundation.hpp>
+#include <Panda/Assets/WorldAsset.hpp>
+#include <Panda/Extensions/Extensions.hpp>
+#include <Panda/GameLogic/GameContext.hpp>
 #include <Panda/Terrain/TerrainAsset.hpp>
 
 #include <algorithm>
@@ -617,6 +621,30 @@ namespace {
         container.addSubview(makeFormButtonRow({add}));
     }
 
+    // What of a tree world its trees do not have — its lights, its scripts, its sounds: the kinds
+    // of components that do not work on copies, as the inspector names them.
+    std::string leftOutOfTrees(const Panda::AssetRef<Panda::Asset> &world) {
+        Panda::WorldAsset *placed = world.as<Panda::WorldAsset>().get();
+        if (placed == nullptr) { return {}; }
+        Panda::Entity root = placed->root();
+        if (!root.isValid()) { return {}; }
+        std::string names;
+        for (const std::string &key : Panda::GameContext::getExtensions().components.leftOutOfCopies(root)) {
+            std::string name;
+            if (const ComponentInspector *inspector = editorExtensions().componentInspectors.find(key)) {
+                name = inspector->displayName;
+            } else if (key == "scriptListComponent") {
+                name = "Scripts";
+            } else {
+                const std::string suffix = "Component";
+                const bool named = key.size() > suffix.size() && key.compare(key.size() - suffix.size(), suffix.size(), suffix) == 0;
+                name = humanizeIdentifier(named ? key.substr(0, key.size() - suffix.size()) : key);
+            }
+            names += (names.empty() ? "" : ", ") + name;
+        }
+        return names;
+    }
+
     void buildTreeLayerPage(View &container, const Form &form, size_t i) {
         const Panda::TreeLayer &layer = form.flora->trees[i];
         addPath(
@@ -636,8 +664,8 @@ namespace {
             });
         };
 
-        // ---- What a tree is: a prefab — its meshes where they stand under its root, and its
-        // colliders for the physics of the terrain — or one imported mesh.
+        // ---- What a tree is: a world — its meshes where they stand under its root, and what
+        // else of it works on copies (its colliders, its emitters) — or one imported mesh.
         auto what = makeFormSection("LAYER");
         auto nameField = std::make_shared<TextField>();
         nameField->setText(layer.name);
@@ -647,14 +675,17 @@ namespace {
             rebuild(); // the path of the page says the name
         });
         what->addContent(std::make_shared<PropertyRow>("Name", nameField));
-        addAssetRow(*what, "Prefab", "prefab", static_cast<uint32_t>(layer.prefab.getId()),
+        addAssetRow(*what, "World", "world", static_cast<uint32_t>(layer.world.getId()),
             [flora, emit, i, rebuild = host.rebuild](uint32_t asset) {
-                flora->trees[i].prefab = assetRefOf(asset);
+                flora->trees[i].world = assetRefOf(asset);
                 emit();
-                rebuild(); // a prefab leaves no place for a mesh
+                rebuild(); // a world leaves no place for a mesh
             }
-        )->setHelp("The meshes and the colliders of the prefab");
-        if (layer.prefab.getId() == 0) {
+        )->setHelp("Its meshes, colliders and emitters");
+        if (layer.world.getId() != 0) {
+            const std::string leftOut = leftOutOfTrees(layer.world);
+            if (!leftOut.empty()) { what->addContent(makeFormWarning("Not on the trees: " + leftOut + ".")); }
+        } else {
             addAssetRow(*what, "Mesh", "mesh", static_cast<uint32_t>(layer.mesh.getId()), [flora, emit, i](uint32_t asset) {
                 flora->trees[i].mesh = assetRefOf(asset);
                 emit();

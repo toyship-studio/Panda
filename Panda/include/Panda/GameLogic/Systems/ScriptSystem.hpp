@@ -19,7 +19,7 @@ namespace ScriptSystem {
     void syncWithManifest(World &world);
     // Play start: script instances, id binding and passing field values to the DLL.
     void instantiate(World &world);
-    // Entities that appeared in a running world (a duplicate, an instance of a prefab): their
+    // Entities that appeared in a running world (a duplicate, an instance of a world): their
     // script instances with the values of the fields, then `start` of each in class order.
     void instantiate(World &world, const std::vector<Entity> &entities);
     void start(const std::vector<Entity> &entities);

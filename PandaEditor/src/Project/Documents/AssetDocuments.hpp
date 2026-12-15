@@ -46,8 +46,9 @@ public:
     bool setMaterialShader(AssetId materialId, AssetId shaderId);
 
     // --- Writing document files ---
-    // The .mat: the shader and the fields.
-    bool saveMaterial(const AssetInfo &info, const MaterialData &materialData, AssetId shader);
+    // The .mat: the shader, the parent and the fields — with a parent, the values the material
+    // has of its own (AssetsMapper::toFileDto).
+    bool saveMaterial(const AssetInfo &info, const MaterialData &materialData, AssetId shader, AssetId parent = 0);
     bool savePostprocessing(const AssetInfo &info, PostprocessingAsset &asset);
 
     // --- Factories of new documents (unique name in the directory; return the id, 0 — error) ---

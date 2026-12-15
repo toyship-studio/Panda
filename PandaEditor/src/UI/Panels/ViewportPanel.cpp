@@ -274,8 +274,8 @@ void ViewportPanelView::viewportViewDidRectSelect(Point start, Point current, bo
 
 bool ViewportPanelView::canAcceptDrop(const DragInfo &drag) {
     const std::string &t = drag.payload.type;
-    // What a drop here means something for: a model and a prefab become entities, a world opens.
-    return !drag.payload.items.empty() && (t == "asset.mesh" || t == "asset.prefab" || t == "asset.world");
+    // What a drop here means something for: a model becomes entities, a world an instance.
+    return !drag.payload.items.empty() && (t == "asset.mesh" || t == "asset.world");
 }
 
 void ViewportPanelView::dragEntered(const DragInfo &) {

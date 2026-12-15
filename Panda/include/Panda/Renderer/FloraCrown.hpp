@@ -9,9 +9,9 @@ namespace Panda {
 // The crown of a plant as a volume of leaves: the box of its foliage — the parts of a model that
 // are drawn with the crown shader — taken as a ball round about the vertical. One shape for
 // everything that reads a tree as a volume: the billboard of the tree (FloraImposter), the
-// Occlusion Volume (the crowns of the terrain flora), the leaves the tree drops (FloraLeafFall)
-// and, part by part, the crown shader itself, which takes the box of the mesh it draws
-// (meshBoxCenter / meshBoxHalf of PANDA_DRAW). The shader side is panda/foliage.hlsli.
+// Occlusion Volume (the crowns of the terrain flora) and, part by part, the crown shader itself,
+// which takes the box of the mesh it draws (meshBoxCenter / meshBoxHalf of PANDA_DRAW). The
+// shader side is panda/foliage.hlsli.
 struct FloraCrown final {
     // How much of the sun a meter of a crown takes when its material does not say (a model
     // whose foliage is drawn with another shader): the default of the crown template.

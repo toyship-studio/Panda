@@ -33,11 +33,47 @@ that draws the world) is filled once, in `WorldView::render`, after the simulati
 frame: for every runtime mesh, greyboxing primitive and
 primitive of an imported mesh its world transform (the hierarchy is walked here and nowhere
 else), its bounds and its resolved material. Every pass culls against its own frustum and
-submits from the list (`MeshList::submit`). The world systems of the modules (terrain, flora,
-particles) still submit for themselves in every pass. What they draw many times — a tree of a
-layer, a particle that is a prefab — is an `InstancedModel`: the meshes of an imported model or
-of a prefab (the `MeshList` of its template), each at its place in the model, drawn with a
-stream of instance matrices per place (`context/prefabs.md`).
+submits from the list (`MeshList::submit`).
+
+**Entities of one mesh and one material are drawn together.** The list sorts its meshes by
+kind once a frame — the mesh (a runtime mesh, a primitive shape, a primitive of an imported
+mesh) and the material — and a kind of two or more is one instanced draw in each pass: every
+entity is still culled on its own, the matrices of those in sight go to the transient buffer of
+the frame, and `Renderer3D::submitEntities` draws them with the instanced variant of the
+material's shader. The picking pass draws a kind the same way, the id of each entity coming with
+its matrix (`ids_instanced.vert`). A kind is drawn so when its shader has an instanced variant
+(`ShaderAsset::hasInstancedVariant`: the templates of the engine) and its vertex is the common
+one, the only one the instanced depth and picking programs know; a blended kind stays sorted one
+by one, and the one entity of a kind in sight — or what the transient buffer has no room for — is
+drawn alone. The selection outline of the editor draws the selected entities one by one. A world
+placed a hundred times costs a draw per mesh of it in each pass, not one per entity.
+
+The draw block says what the instances of a draw are (`DrawUbo::instanceCopies`): x = 1 —
+copies a system scatters (the trees and the tufts of a terrain, particles), which a shader may
+vary by their places (the tone of a tree, the dissolve of a tuft by its distance); x = 0 —
+entities drawn together, each as it looks alone, and a draw without instances.
+
+The world systems of the modules (terrain, flora, particles) still submit for themselves in
+every pass. What they draw many times — a tree of a
+layer, a particle that is a world — is an `InstancedModel`: the meshes of an imported model or
+of a world (the `MeshList` of its template), each at its place in the model, drawn with a
+stream of instance matrices per place (`context/instances.md`).
+
+**Particles are drawn without a stream of instances** (`context/particles.md`). A draw of them
+(`Renderer3D::submitParticles`: a quad with a material, or a part of the `InstancedModel` of a
+world) binds the values of the emitters of one kind (`PANDA_PARTICLE`, `Panda::ParticleUbo`) and
+up to 128 records (`PANDA_PARTICLE_RECORDS`, `Panda::ParticleRecord`, 16 KB) and asks Miren for
+`records × slots` instances with no buffer (`Miren::setInstanceCount`). The vertex shader takes
+the index of the instance — the input of the semantic `PANDA_PARTICLE_ID` — and
+`panda/particles.hlsli` computes its particle: the record is the index divided by the slots
+(`particleMode.x`), the slot the remainder, and a slot without a living particle collapses to
+a point. Miren draws every instance from 0, so the index needs no base: through Slang it is the
+instance index of SPIR-V as it is (`SV_VulkanInstanceID` — Slang's `SV_InstanceID` subtracts a
+base instance, which GLSL ES cannot read), and the GLSL is converted without the uniform of the
+base (`support_nonzero_base_instance` off in MirenTools); the D3D11 bake compiles `SV_InstanceID`
+itself. A quad whose material's shader has a particle variant (a template of the engine: lit
+quads) is drawn by the variant, in the scene and the shadow passes; any other shader of a quad
+material is a particle shader as it is, of the scene pass only.
 
 **Blended surfaces** (a material with `alphaMode` 2). `MeshList::submit` draws the
 opaque meshes first and then every blended one — a runtime mesh, a primitive, a primitive of an
@@ -69,9 +105,9 @@ goes first.
 
 The order of a frame of a view:
 
-1. The light is fitted to the camera (`LightingSystem::update`). The sky of the air is drawn
-   here when its sun has moved (up to three small passes), and a map of the environment whose
-   light atlas is missing or behind is baked, in a pass of its own.
+1. The light is fitted to the camera (`LightingSystem::update`). The sky material is drawn into
+   the environment map here when it or its sun has changed, and the light of the map is baked a
+   frame later, each in a pass of its own (`context/lighting.md`, "The sky").
 2. The shadow cascades of the sun, the shadow tiles of the lamps.
 3. The scene: color (RGBA16F, linear light, not clamped) and emissive (RGBA16F), depth. What
    the editor draws over the world (the grid, the helper icons) goes into the same pass; its
@@ -148,10 +184,7 @@ be expressed. Public API: `Miren/include/Miren/Miren.hpp`.
   - A program is resolved only where a variant is chosen: `ShaderAsset::getInstancedMirenHandle()`
     and `Renderer3D::bindShadowDepthProgram()`, which returns the program for `submit`.
   - `FullscreenQuad::submit(viewId, program)`.
-  - Instanced draws go through one point, `Renderer3D::drawInstancedPrimitive()`. A
-    `submitInstanced` with a shader of its own is a pass of its own over what a material
-    describes — the shader declares the field block of the material's shader, as a shadow
-    variant does; the scene pass only (the falling leaves over a crown material).
+  - Instanced draws go through one point, `Renderer3D::drawInstancedPrimitive()`.
 - Deliberately not done:
   - PSO cache warm-up: only if the first draw call of a program starts to stutter.
   - An explicit facade (PSO, bind groups, command buffers). The point to revisit it is
@@ -364,7 +397,7 @@ D3D11: HLSL → [expand] → HLSL' is the cooked shader; D3DCompile at runtime (
     whole block each); see "Material fields: the shader declares them" below;
   - `season.hlsli`: the seasons of foliage — `seasonTreeYear`, `seasonLeafYear`, `leafSeason`
     and `seasonShedding`, how fast a crown sheds at a time of the year (`context/vegetation.md`,
-    "Seasons" and "Leaf fall");
+    "Seasons"; a particle shader of the falling leaves asks it, `context/particles.md`, §3);
   - `flora.hlsli`: `instanceTint`, the tone of a plant by the place it stands at;
   - `coverage.hlsli`: what a cutout surface decides about a fragment by — `textureMip` (the mip
     of a texture at the pixel), `maskAlpha` (the alpha of a mask as its cutoff has to see it at
@@ -443,10 +476,17 @@ D3D11: HLSL → [expand] → HLSL' is the cooked shader; D3DCompile at runtime (
   (`ShaderTemplateRegistry`, `AssetHandlerEditor::builtinShaderFieldTemplate`); for a shader of
   the project — its reflection (`ShaderReflectionDataMapper::toMaterialData`: the members of the
   block in declaration order, then the textures). The editor conforms a material when it loads
-  it, when its shader is changed, at the import of a model and when the export cooks it; the
-  runtime does when a shader is compiled again (`MaterialAsset::updateFields`). A `.mat` written
-  under an older set of fields is therefore read right, and a field may be added to a template
-  or to a project shader anywhere.
+  it, when its shader is changed or compiled again (its sources or the shader features of the
+  project changed: the loaded materials on it, `AssetHandlerEditor::conformMaterialsOf`), at
+  the import of a model and when the export cooks it (`MaterialAsset::updateFields`); the form
+  of an open material follows its fields. A `.mat` written under an older set of fields is
+  therefore read right, and a field may be added to a template or to a project shader anywhere.
+- A texture field of a template is empty: the default of a field is what a `.mat` that does not
+  name it gets, and what a material tab shows for it — "None", not a texture of the engine that
+  has no file to show. A field without a texture is drawn with its fallback
+  (`MaterialAsset::bindFields`: white, a flat normal for `normalTexture`), so an empty field
+  and the placeholder draw the same. The built-in materials of the engine name what they draw
+  with themselves (the studio picture of the default sky, the checker of a primitive).
 - A template whose block several shaders declare (the stages of a program, an instanced variant,
   a shadow variant, the impostor passes) has ONE declaration of it, a file of `panda/fields/`
   that all of them include. `StaticResources::checkTemplateFields(includeRoot)` compares those
@@ -455,11 +495,18 @@ D3D11: HLSL → [expand] → HLSL' is the cooked shader; D3DCompile at runtime (
   not a shifted block found by eye. The templates of the Terrain and Particles modules and the
   billboard shaders still keep hand copies of their blocks (open).
 - A shader may name variants the renderer swaps in (`ShaderAsset`): the instanced one
-  (`setInstancedVariant` — a draw of instances) and the shadow one (`setShadowVariant` — the
-  depth pass of a caster whose geometry or coverage the built-in depth shaders cannot reproduce:
-  the billboard of an impostor, a crown that drops its leaves; `getShadowMirenHandle(instanced)`
-  takes the depth variant of the instanced variant for an instanced caster). A variant is bound
-  with the fields of the material, so it declares the same block.
+  (`setInstancedVariant` — a draw of instances), the particle one (`setParticleVariant` — a draw
+  of particles) and the shadow one (`setShadowVariant` — the depth pass of a caster whose
+  geometry or coverage the built-in depth shaders cannot reproduce: the billboard of an
+  impostor, a crown that drops its leaves; `getShadowMirenHandle(variant)` takes the depth
+  variant of the instanced or the particle variant for such a caster). A variant is bound with
+  the fields of the material, so it declares the same block.
+- The instanced and the particle variant of a template are one vertex source. It reads its
+  instance through `panda/instance.hlsli` — `PANDA_INSTANCE_INPUTS` in its input,
+  `instanceMatrix(input)` for the matrix: the four rows of the instance stream, or, where the file
+  of the particle variant defines `PANDA_PARTICLE_VARIANT` before it includes the instanced one,
+  the index of the instance and the matrix of its particle (`particleMatrix(particleOf(id))`). The
+  lit, PBR, crown (with its shadow), grass and depth shaders of the engine have both variants.
 
 ### Why this design
 
@@ -494,7 +541,43 @@ resolves it.
   `editorHost().showMain(component)`; "Wind"). A tooltip does not work on a disabled view (it is
   excluded from hit testing), which is why the hint is a line of its own.
 - The system values of today are `windStrength` and `windGustiness`, published by the scene wind
-  (next section), and `seasonPhase`, published by the scene season (the section after it).
+  (two sections below), and `seasonPhase`, published by the scene season (the section after it).
+
+## Parents of materials
+
+A material may name another as its parent (`parent` of the `.mat`, an asset id; as the variants
+of Unity's materials) and take from it every field the two share by name and shape, whatever
+their shaders. The case it is made for: the crowns of the variations of a tree species take the
+season from one crown material of the species, and the fall of its leaves can take it from there
+as well (`context/particles.md`, §3).
+
+- **A field is resolved** from the world first (a system field, the section above), then from the
+  material when the field is its own (an override), then from the nearest ancestor that has it
+  as its own, then from the value of the farthest ancestor that has it at all
+  (`MaterialAsset::resolve`, `valueOf`). A vector and a color are one shape; a runtime field is
+  neither taken nor given. A chain is at most 16 materials long (`MAX_PARENTS`); a parent that
+  would close a circle is refused (`setParent` answers false; `takesFrom`).
+- **Own or taken** is `MaterialField::inherited`. The file of a material with a parent holds the
+  parent and its own fields only — a field the file does not name is taken
+  (`MaterialData::conformTo` marks it so) —; a material without a parent holds all its fields
+  (`AssetsMapper::toFileDto` writes either).
+- **Naming a parent** (`MaterialAsset::setParent`; the Parent row of the material tab) keeps the
+  look: a field whose value is what the parent gives becomes taken, the others stay own.
+  **Clearing it** copies what was taken into the material. An edit in the tab makes a field own;
+  an own field is marked as an override of an instance is, and Revert of its context menu hands it
+  back to the parent. The tab of a child follows the edits of its ancestors
+  (`AssetEditor::outdated`).
+- **The block of fields** of a child is built again when an ancestor changes: `parentsStamp()`
+  mixes the ancestors and their versions, and only a material with a parent computes it. A parent
+  is found when its child is drawn (an `AssetRef`), not when the child is loaded, so a circle
+  written into files cannot recurse.
+- **The cook** writes a child as the editor loads it — all its fields, a taken one with
+  `"inherited": true`, and the parent, which the references of the export follow (a parent goes
+  into the game with its child).
+- **The import** of a glTF takes the parent its material names (`extras.panda.parent`,
+  `PandaSDK/docs/assets.md`): a new material holds as its own the roles of the glTF spec and the
+  fields the file sets, and takes the rest; a material made before keeps its overrides, and one
+  made before without a parent takes the parent as if it were named in the tab.
 
 ## Scene wind
 
@@ -560,7 +643,8 @@ the crown template has, and the foliage that has seasons lives by it
 ## Open items
 
 - A draw is still expensive on the way to the GPU: Renderer3D looks the render traits of a
-  material up by field name for every draw (`alphaMode`, `doubleSided`). With the mesh list the
+  material up by field name for every draw (`MaterialAsset::alphaMode`, `isDoubleSided`; with
+  parents the lookup walks the chain). With the mesh list the
   passes no longer pay for the registry; this is what is left of the cost of a shadow pass on
   the app thread.
 - Antialiasing is FXAA alone: geometry thinner than a pixel still shimmers. MSAA needs
@@ -620,9 +704,11 @@ Then (each widens what kind of scene works):
 8. **Color grading.** The look of a game is set after the tonemap curve: white balance,
    contrast, saturation, a lookup table. It belongs to the Tonemap pass as fields of the camera
    (3D textures exist and wait for it).
-9. **The cost of a draw.** Opaque surfaces are drawn in registry order: no front-to-back order
-   for the depth test to reject hidden pixels, no grouping by material. A sort key per draw
-   (program, material, depth) in `MeshList` is cheap and removes both.
+9. **The cost of a draw.** Opaque surfaces are drawn kind by kind, in no order of depth: no
+   front-to-back order for the depth test to reject hidden pixels, and the kinds of one material
+   are not grouped. A sort key per draw (program, material, depth) in `MeshList` is cheap and
+   removes both. A frame holds at most 4096 draws (`MAX_DRAW_CALLS` of Miren): what is over it
+   is not drawn, and Miren logs it every frame.
 10. **Decals** (a bullet hole, a puddle, a road marking): projected boxes over the opaque scene.
 11. **Levels of detail and culling by occlusion** for meshes: a world of many props draws all
     of them at full detail whenever they are in the frustum.

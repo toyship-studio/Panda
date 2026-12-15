@@ -13,8 +13,8 @@ document with unsaved edits is left as it is; saving it asks which version stays
 ## The window
 
 A tab is one file. On the left, the whole height of the window, are the files of the project
-(the Content Browser). In the center are the tabs of the files you opened: a world, a prefab, a
-material, a texture. The tab of a world is all of the world: its tree on the left, the world
+(the Content Browser). In the center are the tabs of the files you opened: a world, a material,
+a texture. The tab of a world is all of the world: its tree on the left, the world
 itself in the middle, the inspector of the selected entities on the right — and its Save, its Undo and the
 dot that says it has unsaved edits are of that one file. The output of the builds (Output, CMake,
 Statistics, Profiler) waits under the center until it is needed: a build shows it, and so do its
@@ -97,14 +97,15 @@ publishes none says so, a class the last script build does not have is marked, a
 under the section opens the source of the class in your text editor (Settings → Editor →
 External Tools).
 
-**Prefabs.** A prefab — a tree of entities kept in a file of its own and placed in worlds any
-number of times — opens in a tab of the center like a world and is edited the same way, with a
-tree of its own; it is not played. In a world the entities of an instance of a prefab are drawn
-in the accent color, and the inspector of such an entity marks what it has of its own, with
-Revert and Apply next to it. Everything about them is on its own page: [Prefabs](prefabs.md).
+**Worlds in worlds.** A world has one root, the top row of its tree, and any world can be
+placed in another one any number of times — a lamp in a street, a car in a level. In a world
+the entities of an instance of another world are drawn in the accent color, and the inspector
+of such an entity marks what it has of its own, with Revert and Apply next to it. A part such as
+a lamp is edited and played in its own tab like any world. Everything about it is on its own
+page: [Worlds in worlds](instances.md).
 
 A click on a file in the Content Browser selects it; a double click (or Open in its menu) opens
-it — a world or a prefab in a world tab, a material, a texture or a model in a tab of its own, a
+it — a world in a world tab, a material, a texture or a model in a tab of its own, a
 shader in your text editor. A world tab comes back as you left it: the open branches of its
 tree, the selection. The tabs can be dragged into another order. A world tab closes like any
 other tab; with the last one closed the center is empty — the "+" in the middle makes a new

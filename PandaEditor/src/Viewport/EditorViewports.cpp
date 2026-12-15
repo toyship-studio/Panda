@@ -10,6 +10,13 @@ namespace Panda {
 
 namespace {
     const Size INITIAL_SIZE{100.f, 100.f}; // before the panels have a layout
+
+    // The stage of the editor camera: a world without a sky of its own — a lamp, a tree, a car — is
+    // lit by the sky of a studio (the default sky material: the studio picture) and stands before
+    // it while it is made.
+    SkyComponent stageSky() {
+        return SkyComponent{};
+    }
 }
 
 EditorViewports::EditorViewports()
@@ -54,6 +61,10 @@ void EditorViewports::beginFrame(
     // The debug wireframe is a display option of the Scene; the Game shows the game.
     m_view.renderer3D().setForceWireframe(settings.wireframe && isSceneLive());
     Camera *mainCamera = isGameLive() ? world.findMainCamera() : nullptr;
+    // The stage goes with the editor camera: the Scene, and the Game of a world without a main
+    // camera — a part made to be placed in others plays as it is seen while it is made, not in
+    // the dark. The game camera shows the game.
+    m_view.setStageSky(mainCamera == nullptr ? std::optional<SkyComponent>(stageSky()) : std::nullopt);
     m_gameHasCamera = !isGameLive() || mainCamera != nullptr;
     m_sceneCameraFrame = mainCamera == nullptr;
     m_mainCameraFrame = mainCamera != nullptr;

@@ -59,10 +59,26 @@ Large directions that are still ahead. Finished work is one line with a pointer 
   editor nobody sits at (`--unattended`) is driven through its MCP server by a test that lives
   outside this repository (`context/pandaui.md`, "Elements: what a UI test sees";
   `context/architecture.md`, "Editor: the MCP server").
-- **Prefabs**: a tree of entities in a file of its own, placed in worlds and in other prefabs;
-  an instance is a reference and what differs, found when the file is written; a prefab opens
-  in a tab like a world; Revert, Apply and Apply Forced; a script makes copies of a prefab an
-  entity field holds; a game is cooked with its instances expanded (`context/prefabs.md`).
+- **Worlds placed in worlds** (December 2026: the prefab format went): one kind of file, the
+  world, with one root; any world is placed in another, an instance is a reference and what
+  differs, found when the file is written; Revert, Apply and Apply Forced; the World view puts
+  a world without a sky on a stage; a script places a world in the running one (additive
+  loading, with the ids of an instance); a game is cooked with its instances expanded
+  (`context/instances.md`).
+- **Entities drawn together** (December 2026): the entities of one mesh and one material are one
+  instanced draw in each pass, picking included (`context/rendering.md`).
+- **The particle emitter on the GPU** (December 2026): a particle is a function of time computed
+  by the vertex shader from records of births; the emitters of one kind are one draw, without a
+  stream of instances; a quad takes any particle material — a particle shader of a project, or a
+  lit template that casts shadows (`context/particles.md`, §1–2).
+- **What copies of a world have** (December 2026): a field of the type of a component says it;
+  the trees of a terrain layer carry the colliders and the emitters of their world, placed by
+  cells and following edits of the trees and of the relief; the editor names what a tree world
+  holds that its trees do not (`context/instances.md`, `context/particles.md`, §4).
+- **The parent of a material and the effects of a project** (December 2026): a material takes
+  from its parent what it does not set; the falling leaves left the engine for a particle effect
+  a project builds — an emitter in the world of a tree, its material a child of the crown
+  material (`context/rendering.md`, "Parents of materials"; `context/particles.md`, §3).
 
 ## Ahead (order is open to discussion)
 
@@ -75,9 +91,9 @@ Large directions that are still ahead. Finished work is one line with a pointer 
    document model, the module author guide) is done. Later a Bamboo API reference generated from
    the SDK headers, on the documentation site and as help inside the editor.
 2. **The look of a landscape**: foliage as a lit mass to the horizon, the air over a distance,
-   volumetric light (`context/atmosphere.md`). The sky of the air — the sun, the sky and its
-   light from one model, following the sun — and the fog lit by it are done
-   (`context/lighting.md`).
+   volumetric light (`context/atmosphere.md`). The sky as a material, with the air — the sun,
+   the sky and its light from one model, following the sun — as the sky of the example
+   landscape, and the fog lit by any sky are done (`context/lighting.md`, "The sky").
 3. **Richer scenes and editor UI polish**: models through `scripts/fbx_to_gltf.sh`, vegetation
    assets.
 4. **Sound** (in progress, `context/audio.md`): the Audio module on miniaudio — clips as assets,
@@ -85,38 +101,37 @@ Large directions that are still ahead. Finished work is one line with a pointer 
    editor side are done; ahead are music across world switches, import settings per clip, a clip
    field type for scripts, the iOS audio session.
 5. **Demo games**: bring workflows to production quality regularly (quality, not quantity).
-6. **Loading a world into a running one** (additive): the engine side exists, the script API and
-   the rules for the ids of the loaded entities do not (`context/architecture.md`, "Open items").
-7. **Prefabs, next steps** (`context/prefabs.md`, "Open items").
-8. **Input actions**: a mapping layer over raw input (mobile, gamepad, remapping).
-9. **Cooking, next steps** (`context/export.md`, "Open items"): the shaders of one backend per
+6. **Worlds placed in worlds, next steps**: the open items of `context/instances.md`.
+7. **Input actions**: a mapping layer over raw input (mobile, gamepad, remapping).
+8. **Cooking, next steps** (`context/export.md`, "Open items"): the shaders of one backend per
    export target, a cook that reuses unchanged entries. Deferred: a cached snapshot of the asset
    registry in `.Panda/` (path → id, mtime), needed only at tens of thousands of assets; a cache
    is never the truth and never goes into git.
-10. **Skeletal animation**: import, runtime pose, clips, skinning, preview.
-11. **UI and text**: clipboard and IME basics, accessibility for people (the elements of a
+9. **Skeletal animation**: import, runtime pose, clips, skinning, preview.
+10. **UI and text**: clipboard and IME basics, accessibility for people (the elements of a
     window exist for UI tests; a bridge to the screen reader of a system does not), richer
     controls. A view hierarchy debugger for game UI in the editor (Play → Pause → snapshot of all UI windows →
     tree, properties and a frozen preview) is planned but not started.
-12. **Editor scene UX, next steps**: better hierarchy, prefab workflow, scene operations.
+11. **Editor scene UX, next steps**: better hierarchy, the workflow of placed worlds, scene
+    operations.
     The command palette exists (⇧⌘P: the commands of the editor and the items of the menus);
     theme selection and "go to an asset or an entity" are its next lists. Copy
     and paste of components in the inspector — also the way to carry values tuned in Play over
     to the world being edited (Play edits are discarded on Stop, and Save in Play does not save
     them). Undecided: auto save on a timeout (the doubt is terrain, whose `.terrain` file is
     rewritten as a whole); if done, a timeout in Settings plus a debounce.
-13. **Editor structure**: `EditorLayer` is wide rather than long (it implements several output
+12. **Editor structure**: `EditorLayer` is wide rather than long (it implements several output
     protocols at once); the viewports moved out into `EditorViewports`, the rest of the split by
     axis of change is analyzed but not done.
-14. **Vulkan**: not implemented; on Apple use MoltenVK to check performance; do not block
+13. **Vulkan**: not implemented; on Apple use MoltenVK to check performance; do not block
     export or mobile on it (the GLES path exists).
-15. **Android**: do not name mobile logic iOS-specific; the GLES path suits Android too.
-16. **Swift scripting**: possible with a flat C ABI; not a priority, do not complicate ahead.
-17. **Dev tools** (independent of each other): debug drawing (the engine has none: command
+14. **Android**: do not name mobile logic iOS-specific; the GLES path suits Android too.
+15. **Swift scripting**: possible with a flat C ABI; not a priority, do not complicate ahead.
+16. **Dev tools** (independent of each other): debug drawing (the engine has none: command
     buffers rendered under a dev flag, wanted in the script ABI), compound undo
     (`BeginCompound` / `EndCompound` in `CommandHistory`: multi-selection and "add component plus
     defaults" in one Cmd+Z), a dev build of the game separate from `PND_EDITOR`.
-18. **Editor localization**: `tr()` across the editor plus string plugins, once the UI settles.
-19. **Vegetation as a module**: the flora impostors and the vegetation material templates out of
+17. **Editor localization**: `tr()` across the editor plus string plugins, once the UI settles.
+18. **Vegetation as a module**: the flora impostors and the vegetation material templates out of
     the core into `dev.pandaengine.vegetation`, which Terrain and the authoring tools depend on
     (`context/plugins.md`, open items).

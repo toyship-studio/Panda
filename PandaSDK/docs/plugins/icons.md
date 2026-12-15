@@ -11,7 +11,7 @@ comes back when the plugin is removed. A plugin may replace one icon or all of t
 - White alpha masks: the shape is the alpha channel, the color channels are white. The editor
   colors the icon itself (muted at rest, accent when active), so a colored PNG loses its colors.
 - The canvas of the originals: 48×48 for the editor icons, 168×168 for the file previews
-  (`file-*`, `asset-world`, `prefab`). Draw on the same canvas with the same margins as the
+  (`file-*`, `asset-world`, `instance`). Draw on the same canvas with the same margins as the
   original to keep the toolbar even — open the originals from the repository
   (`PandaEditor/resources/ui/editor-icons/`, `ui/file-icons/`) and use them as the template.
 - A name the editor does not have is accepted and kept; nothing shows it today.
@@ -31,7 +31,7 @@ one per PNG of the editor. For the current preview:
 | Status | `info`, `warning`, `error` |
 | Settings and tools | `tune`, `configure`, `hammer`, `plugins` |
 | Panels (the visibility strip) | `panel-hierarchy`, `panel-inspector`, `panel-content-browser`, `panel-output`, `panel-statistics`, `panel-profiler`, `panel-world-settings`, `panel-viewport`, `panel-cmake`, `panel-bottom-dock` |
-| File previews (168×168) | `file`, `file-png`, `file-cpp`, `asset-world`, `prefab` |
+| File previews (168×168) | `file`, `file-png`, `file-cpp`, `asset-world`, `instance` (the root of a placed world in the Hierarchy) |
 | Terrain module | `terrain`, `flora-tree`, `flora-bush`, `flora-grass-mesh`, `flora-tuft`, `flora-rock` |
 
 Modules bring their own icons (the Terrain group above) and a plugin replaces them the same way.

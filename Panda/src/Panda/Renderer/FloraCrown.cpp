@@ -1,6 +1,7 @@
 #include "Panda/Renderer/FloraCrown.hpp"
 
 #include "Panda/Assets/StaticResources.hpp"
+#include "Panda/Math/Math.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -19,12 +20,9 @@ FloraCrown FloraCrown::of(const InstancedModel &model) {
         MaterialAsset *material = draw.material.get();
         // The template is told by its program: a material the import made has an id of its own.
         if (material == nullptr || material->getShaderAsset()->getMirenHandle().id != crownProgram.id) { continue; }
-        // The box of the placed mesh: its center and its extents through abs(M).
-        const glm::mat4 &place = model.places()[part.place];
-        const glm::vec3 middle = glm::vec3(place * glm::vec4((draw.boundsMin + draw.boundsMax) * 0.5f, 1.f));
-        const glm::vec3 half = (draw.boundsMax - draw.boundsMin) * 0.5f;
-        const glm::mat3 axes(place);
-        const glm::vec3 extents = glm::abs(axes[0]) * half.x + glm::abs(axes[1]) * half.y + glm::abs(axes[2]) * half.z;
+        // The box of the placed mesh.
+        glm::vec3 middle, extents;
+        Math::transformedBox(model.places()[part.place], draw.boundsMin, draw.boundsMax, middle, extents);
         boxMin = found ? glm::min(boxMin, middle - extents) : middle - extents;
         boxMax = found ? glm::max(boxMax, middle + extents) : middle + extents;
         if (!found) {

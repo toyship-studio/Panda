@@ -1,7 +1,7 @@
 #include "Panda/Serialization/WorldMapper.hpp"
 #include "Panda/Extensions/Extensions.hpp"
 #include "Panda/GameLogic/GameContext.hpp"
-#include "Panda/Prefabs/PrefabComponent.hpp"
+#include "Panda/Instances/InstanceComponent.hpp"
 #include "Panda/Serialization/ComponentDtos.hpp"
 
 #include <Rain/Coders/JsonDecoder.hpp>
@@ -78,7 +78,7 @@ namespace {
                 issues.foreignDropped.insert(name);
                 continue;
             }
-            if (name != PREFAB_MISSING_KEY) { issues.foreignKept.insert(name); } // kept on purpose: nothing to tell
+            if (name != MISSING_WORLD_KEY) { issues.foreignKept.insert(name); } // kept on purpose: nothing to tell
             ForeignComponents &foreign = entity.hasComponent<ForeignComponents>()
                                              ? entity.getComponent<ForeignComponents>()
                                              : entity.addComponent<ForeignComponents>();
@@ -113,7 +113,7 @@ namespace {
 
     struct WorldDocument {
         World *world = nullptr;
-        // Not 0 — the entities of one tree, from this root down, and no others (a prefab).
+        // Not 0 — the entities of one tree, from this root down, and no others (a world).
         UUID root = 0;
 
         static void encode(const char *key, Rain::Encoder *encoder, const WorldDocument &document) {

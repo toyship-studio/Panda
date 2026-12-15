@@ -76,7 +76,7 @@ namespace {
         ScriptListComponentDto dto;
         if (!decoder.decode("scriptListComponent", dto)) { return; }
         // The component says what the scripts of the entity are: read into an entity that has
-        // some — an instance of a prefab brought to its entry (Prefabs::setEntry), a component
+        // some — an instance of a world brought to its entry (Instances::setEntry), a component
         // set by its text — it replaces them, it does not join them.
         entity.getComponent<ScriptListComponent>().scripts.clear();
         for (ExternalScriptDto &scriptDto : dto.scripts) {
@@ -102,26 +102,26 @@ namespace {
         }
     }
 
-    // --- The link to a prefab: where an entity of an instance came from (context/prefabs.md).
+    // --- The link to a world: where an entity of an instance came from (context/instances.md).
 
-    void encodePrefab(Rain::Encoder &encoder, Entity entity) {
-        const PrefabComponent &prefab = entity.getComponent<PrefabComponent>();
-        PrefabComponentDto dto;
-        dto.instance = prefab.instance;
-        dto.source = prefab.source;
-        dto.prefab = prefab.prefab;
-        encoder.encode(PREFAB_LINK_KEY, dto);
+    void encodeInstance(Rain::Encoder &encoder, Entity entity) {
+        const InstanceComponent &placed = entity.getComponent<InstanceComponent>();
+        InstanceComponentDto dto;
+        dto.instance = placed.instance;
+        dto.source = placed.source;
+        dto.world = placed.world;
+        encoder.encode(INSTANCE_LINK_KEY, dto);
     }
-    void decodePrefab(Rain::Decoder &decoder, Entity entity) {
-        PrefabComponentDto dto;
-        if (!decoder.decode(PREFAB_LINK_KEY, dto)) { return; }
-        PrefabComponent &prefab = entity.addComponent<PrefabComponent>();
-        prefab.instance = dto.instance;
-        prefab.source = dto.source;
-        prefab.prefab = dto.prefab;
+    void decodeInstance(Rain::Decoder &decoder, Entity entity) {
+        InstanceComponentDto dto;
+        if (!decoder.decode(INSTANCE_LINK_KEY, dto)) { return; }
+        InstanceComponent &placed = entity.addComponent<InstanceComponent>();
+        placed.instance = dto.instance;
+        placed.source = dto.source;
+        placed.world = dto.world;
     }
-    void prefabEntityRefs(Entity entity, const EntityRefVisitor &visit) {
-        visit(entity.getComponent<PrefabComponent>().instance);
+    void instanceEntityRefs(Entity entity, const EntityRefVisitor &visit) {
+        visit(entity.getComponent<InstanceComponent>().instance);
     }
 
     // --- Static tag: a bool in the file (in old worlds every entity has false).
@@ -288,9 +288,6 @@ namespace {
         SkyComponentDto dto;
         dto.isMain = sky.isMain;
         dto.material = sky.material.getId();
-        dto.environmentMap = sky.environmentMap.getId();
-        dto.environmentIntensity = sky.environmentIntensity;
-        dto.atmosphere = sky.atmosphere;
         dto.ambientColor = sky.ambientColor;
         dto.ambientIntensity = sky.ambientIntensity;
         dto.fog = sky.fog;
@@ -302,9 +299,6 @@ namespace {
         SkyComponent &sky = entity.addComponent<SkyComponent>();
         sky.isMain = dto.isMain;
         sky.material = AssetRef<Asset>(dto.material);
-        sky.environmentMap = AssetRef<Asset>(dto.environmentMap);
-        sky.environmentIntensity = dto.environmentIntensity;
-        sky.atmosphere = dto.atmosphere;
         sky.ambientColor = dto.ambientColor;
         sky.ambientIntensity = dto.ambientIntensity;
         sky.fog = dto.fog;
@@ -391,29 +385,37 @@ void registerCoreComponentTypes(ComponentTypeRegistry &registry) {
     registry.add(builtin(componentType<TransformComponent>("transformComponent", encodeTransform, decodeTransform)));
     // The kinds a world uses one of (BaseComponents.hpp): the camera, the sun, the sky, the wind,
     // the season.
+    // What the copies of a world a system places keep as it is (ComponentType::copies): the
+    // meshes, which the system draws with them, and the marks.
+    auto kept = [](ComponentType type) {
+        type.copies.kept = true;
+        return type;
+    };
     registry.add(mainComponentType<CameraComponent>("cameraComponent", encodeCamera, decodeCamera));
     registry.add(mainComponentType<DirectionalLightComponent>(
         "directionalLightComponent", encodeDirectionalLight, decodeDirectionalLight
     ));
     registry.add(componentType<PointLightComponent>("pointLightComponent", encodePointLight, decodePointLight));
     registry.add(componentType<SpriteRendererComponent>("spriteRendererComponent", encodeSprite, decodeSprite));
-    registry.add(componentType<ImportedSubmeshComponent>(
+    registry.add(kept(componentType<ImportedSubmeshComponent>(
         "importedSubmeshComponent", encodeImportedSubmesh, decodeImportedSubmesh
-    ));
+    )));
     registry.add(mainComponentType<SkyComponent>("skyComponent", encodeSky, decodeSky));
     registry.add(mainComponentType<WindComponent>("windComponent", encodeWind, decodeWind));
     registry.add(mainComponentType<SeasonComponent>("seasonComponent", encodeSeason, decodeSeason));
-    registry.add(componentType<PrimitiveMeshComponent>("primitiveMeshComponent", encodePrimitiveMesh, decodePrimitiveMesh));
+    registry.add(kept(componentType<PrimitiveMeshComponent>(
+        "primitiveMeshComponent", encodePrimitiveMesh, decodePrimitiveMesh
+    )));
     ComponentType scripts = componentType<ScriptListComponent>("scriptListComponent", encodeScripts, decodeScripts);
     scripts.entityRefs = scriptEntityRefs;
     registry.add(builtin(scripts));
-    registry.add(componentType<IsStaticComponent>("isStatic", encodeStatic, decodeStatic));
-    ComponentType prefab = componentType<PrefabComponent>(PREFAB_LINK_KEY, encodePrefab, decodePrefab);
-    prefab.entityRefs = prefabEntityRefs;
-    registry.add(prefab);
+    registry.add(kept(componentType<IsStaticComponent>("isStatic", encodeStatic, decodeStatic)));
+    ComponentType placed = componentType<InstanceComponent>(INSTANCE_LINK_KEY, encodeInstance, decodeInstance);
+    placed.entityRefs = instanceEntityRefs;
+    registry.add(kept(placed));
     // Not written: the runtime mesh (lives only in memory), the undo tombstone, the blobs of
     // foreign plugins (the mapper writes them by their own keys).
-    registry.add(unserialized<RuntimeMeshComponent>("runtimeMeshComponent"));
+    registry.add(kept(unserialized<RuntimeMeshComponent>("runtimeMeshComponent")));
     registry.add(unserialized<DeletedComponent>("deletedComponent"));
     registry.add(unserialized<ForeignComponents>("foreignComponents"));
 }

@@ -407,10 +407,12 @@ void EditorLayer::syncViewports() {
         m_gameNative = gameNative;
     }
     if (m_gameTexture.isValid()) { m_editorController->setGameViewportTexture(m_gameTexture, flip); }
+    // A world without a main camera is shown through the editor camera, on its stage: the note
+    // says the frame is not the picture of a game.
+    const bool noWorld = !hasWorld() && !isPlaying();
+    const bool noCamera = !noWorld && m_viewports.isGameLive() && !m_viewports.gameHasCamera();
     m_editorController->setGameViewportMessage(
-        !hasWorld() && !isPlaying()                                ? "No world is open"
-        : m_viewports.isGameLive() && !m_viewports.gameHasCamera() ? "No main camera in the world: the editor camera is shown"
-                                                                   : ""
+        noWorld ? "No world is open" : noCamera ? "No main camera: the editor camera is shown" : "", /*overFrame*/ noCamera
     );
 }
 
@@ -598,14 +600,6 @@ void EditorLayer::play() {
         LOG_WARN_EDITOR("Nothing to play: no world is open (File \xE2\x86\x92 New \xE2\x86\x92 World, or open a world file).");
         return;
     }
-    // A prefab is a part of worlds, not a place a game runs in.
-    if (m_documents.activeWorld()->isPrefab()) {
-        LOG_WARN_EDITOR(
-            "%s is a prefab and is not played: bring the tab of a world to the front.",
-            m_documents.activeWorld()->name().c_str()
-        );
-        return;
-    }
     // The game code runs in this process: a crash of it must not take the unsaved edits along.
     m_documents.backUp();
     m_play.begin(editingWorld());
@@ -620,6 +614,7 @@ void EditorLayer::play() {
     if (m_editorController) {
         m_editorController->openGameView();
         m_editorController->setActiveWorld(panelsWorld()); // panels → the live world
+        showDocumentName(); // the Hierarchy shows what the game makes beside the root too
     }
     syncViewports(); // the Game surface has its size before the game starts
     m_play.run();
@@ -634,6 +629,7 @@ void EditorLayer::stop() {
     if (m_editorController) {
         m_editorController->setActiveWorld(panelsWorld()); // panels → the editing world
         m_editorController->showWorldView();                // back to editing: the World view, with its panels
+        showDocumentName();
     }
     // Play is a simulation: its asset mutations (script ABI, e.g. terrain digging) do not
     // survive Stop — the affected assets are reloaded from disk. Unsaved EDITOR edits
@@ -708,7 +704,6 @@ void EditorLayer::closeWorld(WorldFile &world) {
 
 void EditorLayer::openWorldAsset(AssetId worldAssetId) {
     AssetHandlerEditor *assetHandler = AssetHandlerEditor::current();
-    // A world, or a prefab: both are documents of the center (WorldFile).
     const path_t worldPath = assetHandler != nullptr ? assetHandler->documentFilePath(worldAssetId) : path_t();
     if (worldPath.empty()) { return; }
     // Nothing is dropped: the world opens in a tab of its own next to the open ones. The game
@@ -728,13 +723,14 @@ void EditorLayer::newWorld() {
     m_documents.newWorld();
 }
 
-// What the Hierarchy says it shows: the name of the document in front, and of a prefab its one
-// tree.
+// What the Hierarchy shows: the tree of the root of the document in front — in Play everything at
+// the top of the playing world, what the game made beside the root too, under the name of the
+// document.
 void EditorLayer::showDocumentName() {
     if (!m_editorController) { return; }
     WorldFile *active = m_documents.activeWorld();
-    Entity prefabRoot = active != nullptr ? active->prefabRoot() : Entity();
-    m_editorController->setWorldDisplayName(worldDisplayName(), prefabRoot.isValid() ? prefabRoot.getId() : UUID(0));
+    Entity root = active != nullptr && !isPlaying() ? active->root() : Entity();
+    m_editorController->setWorldDisplayName(worldDisplayName(), root.isValid() ? root.getId() : UUID(0));
 }
 
 std::string EditorLayer::worldDisplayName() {
@@ -793,9 +789,12 @@ EditorCameraSettings EditorLayer::documentsEditorCamera() {
 // it is.
 void EditorLayer::documentsLookAtWorld() {
     World &world = editingWorld();
-    // A prefab has no camera of its own to look from: the editor camera frames its entities.
-    if (isEditingPrefab()) {
-        Entity root = m_documents.activeWorld()->prefabRoot();
+    // A world without a camera of its own to look from — a part of other worlds, as a rule: the
+    // editor camera frames its entities.
+    Entity camera = world.findMainCameraEntity();
+    if (!camera.isValid()) {
+        Entity root = m_documents.activeWorld()->root();
+        if (!root.isValid()) { return; }
         glm::vec3 low(0.f), high(0.f);
         bool any = false;
         for (Entity entity : world.subtree(root)) {
@@ -810,8 +809,6 @@ void EditorLayer::documentsLookAtWorld() {
         }
         return;
     }
-    Entity camera = world.findMainCameraEntity();
-    if (!camera.isValid()) { return; }
     const glm::mat4 transform = world.getWorldSpaceTransformMatrix(camera);
     glm::mat3 axes(transform);
     for (int i = 0; i < 3; ++i) { axes[i] = glm::normalize(axes[i]); }

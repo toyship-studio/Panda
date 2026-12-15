@@ -18,8 +18,10 @@ public:
 
     // The output texture of the Game surface; flipVertical for bottom-left-origin render targets.
     void setTexture(PandaUI::TextureHandle texture, bool flipVertical);
-    // A caption over the frame ("No main camera in the world"); empty — none.
-    void setMessage(const std::string &text);
+    // What the surface says: in its middle while it has no frame to show ("No world is open"), or
+    // — `overFrame` — as a note on a plate at the top of the frame ("No main camera…"), readable
+    // over any picture. Empty — nothing.
+    void setMessage(const std::string &text, bool overFrame = false);
 
 protected:
     bool pointerDown(PandaUI::PointerEvent &event) override;
@@ -27,6 +29,7 @@ protected:
 private:
     std::shared_ptr<PandaUI::ImageView> m_image;
     std::shared_ptr<PandaUI::Label> m_message;
+    std::shared_ptr<PandaUI::Label> m_note;
 };
 
 } // namespace Editor

@@ -2,7 +2,9 @@
 
 #include "App/EditorLayer.hpp"
 #include "Preview/AssetPreviews.hpp"
+#include "Project/Documents/FileDocuments.hpp"
 #include "Project/Loader/AssetHandlerEditor.hpp"
+#include "Project/Settings/ProjectSettings.hpp"
 #include "Project/System/SystemTools.hpp"
 #include "UI/EditorController.hpp"
 #include "UI/EditorDialogs.hpp"
@@ -12,11 +14,12 @@
 
 #include <PandaEditorKit/EditorExtensions.hpp>
 #include <PandaEditorKit/Selection.hpp>
+#include <PandaEditorKit/SettingsCommands.hpp>
 #include <Fern/Files/AtomicWrite.hpp>
 #include <PandaUI/Core/Clipboard.hpp>
 
 #include <Panda/Assets/BuiltinAssets.hpp>
-#include <Panda/Prefabs/Prefabs.hpp>
+#include <Panda/Instances/Instances.hpp>
 
 #include <algorithm>
 #include <filesystem>
@@ -40,14 +43,14 @@ void AssetActions::contentDidRequestOpen(Panda::AssetId asset) {
 }
 
 void AssetActions::contentDidRequestAddToWorld(const std::vector<Panda::AssetId> &assets) {
-    // Models and prefabs become entities of the world: each kind its own way.
+    // Models become entities of the world on screen, worlds instances in it.
     Panda::AssetHandlerEditor *handler = Panda::AssetHandlerEditor::current();
-    std::vector<Panda::AssetId> meshes, prefabs;
+    std::vector<Panda::AssetId> meshes, worlds;
     for (Panda::AssetId asset : assets) {
-        (handler && handler->getInfo(asset).type == Panda::AssetType::PREFAB ? prefabs : meshes).push_back(asset);
+        (handler && handler->getInfo(asset).type == Panda::AssetType::WORLD ? worlds : meshes).push_back(asset);
     }
     if (!meshes.empty()) { m_workspace.entities().instantiateMeshes(meshes); }
-    if (!prefabs.empty()) { m_workspace.entities().instantiatePrefabs(prefabs); }
+    if (!worlds.empty()) { m_workspace.entities().placeWorlds(worlds); }
 }
 
 namespace {
@@ -191,6 +194,16 @@ void AssetActions::contentAddFileItems(Menu &menu, Panda::AssetId asset) {
     if (!handler) { return; }
     const Panda::path_t relative = handler->assetPath(asset);
     if (relative.empty()) { return; }
+    // The world the game starts in: the setting the Export window shows, set from the file — a
+    // project has many worlds, and most of them are parts of others.
+    if (const std::string world = relative.generic_string();
+        handler->getInfo(asset).type == Panda::AssetType::WORLD && m_app.documents().projectSettings().startWorld != world) {
+        menu.addItem("Set as Start World", [world] {
+            editSettings<Panda::ProjectSettings>(Panda::SettingsScope::Project, [&world](Panda::ProjectSettings &settings) {
+                settings.startWorld = world;
+            });
+        });
+    }
     m_workspace.addFileItems(menu, handler->getProjectPath() / relative);
     // The id a world or a material references the asset by (hand edits of the text files).
     const std::string id = std::to_string(static_cast<uint32_t>(asset));
@@ -210,22 +223,22 @@ CreateActions AssetActions::contentCreateActions(const Panda::path_t &directory)
                            const Panda::AssetId shader = Panda::BuiltinAsset::PBR_SHADER;
                            created(handler->documents().createMaterialAsset(directory, shader), "material");
                        }});
-    // A prefab starts as one entity named after its file, and opens in its tab.
-    actions.push_back({"Prefab", [this, directory] {
+    // An empty world is its root alone, named after its file — a part to place in other worlds,
+    // or a level to build from nothing (File → New → World starts one with a camera and a light).
+    actions.push_back({"Empty World", [this, directory] {
                            Panda::AssetHandlerEditor *handler = Panda::AssetHandlerEditor::current();
                            if (!handler) { return; }
-                           const Panda::path_t path = uniqueAssetPath(directory, "Prefab", ".prefab");
+                           const Panda::path_t path = uniqueAssetPath(directory, "World", ".world");
                            Panda::World scratch;
                            Panda::Entity root = scratch.instantiateEntity();
                            root.setName(path.stem().string());
                            std::string error;
-                           if (!Fern::writeFileAtomically(path, Panda::Prefabs::save(scratch, root), &error)) {
-                               LOG_ERROR_EDITOR("The prefab is not made: %s.", error.c_str());
+                           if (!Fern::writeFileAtomically(path, Panda::Instances::save(scratch, root), &error)) {
+                               LOG_ERROR_EDITOR("The world is not made: %s.", error.c_str());
                                return;
                            }
-                           const Panda::AssetId prefab = handler->documents().registerCreatedAsset(path);
-                           created(prefab, "prefab");
-                           if (prefab) { m_workspace.worldTabs().open(prefab); }
+                           const Panda::AssetId world = handler->documents().registerCreatedAsset(path);
+                           created(world, "world");
                        }});
     actions.push_back({"Postprocessing", [this, directory] {
                            Panda::AssetHandlerEditor *handler = Panda::AssetHandlerEditor::current();
@@ -337,8 +350,6 @@ void AssetActions::contentDidRequestImport(const std::vector<Panda::AssetId> &as
             m_app.documentActions().reloadWorldAsset(id);
             continue;
         }
-        // A prefab: its open document the same way, and — below — the prefab its instances are made of.
-        if (handler->getInfo(id).type == Panda::AssetType::PREFAB) { m_app.documentActions().reloadWorldAsset(id); }
         handler->reimport(id);
         // The pictures of the asset are of what it was: its thumbnail and its open previews.
         if (auto *previews = Panda::AssetPreviews::shared()) { previews->invalidate(id); }

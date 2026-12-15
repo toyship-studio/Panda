@@ -538,10 +538,10 @@ void EditorController::projectWillClose() {
     selectionChanged();
 }
 
-void EditorController::setWorldDisplayName(const std::string &name, Panda::UUID prefabRoot) {
+void EditorController::setWorldDisplayName(const std::string &name, Panda::UUID root) {
     if (m_hierarchyView) {
         m_hierarchyView->setRootTitle(name);
-        m_hierarchyView->setRootEntity(prefabRoot);
+        m_hierarchyView->setRootEntity(root);
     }
 }
 
@@ -692,8 +692,8 @@ void EditorController::updateChromeFromState(bool isEditMode) {
     const bool canRedo = stack && stack->canRedo();
     // Play is there whenever the world is edited: without the scripts of the project it explains
     // what is missing (toolbarDidTapPlay) instead of being a dead button.
-    // Nothing to play without a world, and a prefab is not one.
-    const bool canPlay = isEditMode && m_panelsWorld != nullptr && !m_app.isEditingPrefab();
+    // Nothing to play without a world.
+    const bool canPlay = isEditMode && m_panelsWorld != nullptr;
     const bool canStop = !isEditMode;                  // Stop: only while the world is running
 
     if (canUndo != m_tbCanUndo) { m_tbCanUndo = canUndo; m_toolbarView->setCanUndo(canUndo); }
@@ -869,7 +869,7 @@ void EditorController::openAsset(Panda::AssetId id) {
     if (handler == nullptr || !handler->hasAsset(id)) { return; }
     revealAsset(id);    // where the asset lives (going into its folder clears the grid)
     selectAssets({id}); // and its cell is highlighted
-    // A world and a prefab are documents of the center; an asset with a form has a tab of its own;
+    // A world is a document of the center; an asset with a form has a tab of its own;
     // a file the editor has no form for goes to the external editor of the settings.
     if (!handler->documentFilePath(id).empty()) {
         m_worldTabs->open(id);
@@ -960,15 +960,13 @@ void EditorController::viewportDidDropAssets(const std::vector<std::uint32_t> &a
         m_entityActions->instantiateMeshes(ids);
         return;
     }
-    // A prefab dropped onto the viewport becomes an instance in the world on screen.
-    if (kind == "prefab") {
+    // A world dropped onto the viewport becomes an instance in the world on screen (a double
+    // click in the Content Browser opens it).
+    if (kind == "world") {
         std::vector<Panda::AssetId> ids;
         for (std::uint32_t id : assetIds) { ids.push_back(Panda::AssetId(id)); }
-        m_entityActions->instantiatePrefabs(ids);
-        return;
+        m_entityActions->placeWorlds(ids);
     }
-    // A world dropped onto the viewport opens, as a double click on it in the Content Browser does.
-    if (kind == "world" && !assetIds.empty()) { m_worldTabs->open(Panda::AssetId(assetIds.front())); }
 }
 
 /* ----------------------------- Toolbar output ---------------------------- */
@@ -1367,8 +1365,8 @@ void EditorController::registerCommands() {
     entityCommand("entity.selectAll", "Select All", [this] {
         if (!m_panelsWorld) { return false; }
         std::vector<Panda::UUID> ids;
-        // Of a prefab — the entities of its tree: what else its world holds is not a part of it.
-        const Panda::Entity root = m_entityActions->prefabRoot();
+        // The entities of the tree of the world: in Play also what the game made beside it.
+        const Panda::Entity root = m_entityActions->documentRoot();
         for (auto handle : m_panelsWorld->getAllEntitiesWith<Panda::IdComponent>()) {
             Panda::Entity entity = m_panelsWorld->entity(handle);
             if (!m_panelsWorld->isValidEntt(handle)) { continue; }
@@ -1385,60 +1383,60 @@ void EditorController::registerCommands() {
         return true;
     });
 
-    // Prefabs (context/prefabs.md): what the menus of the Hierarchy and of the entity form do,
-    // by name — for the palette, a key and an agent. They act on the selection: the first
-    // selected entity, and for Revert and Apply the whole instance it is a part of.
-    command("prefab.create", "Prefab", "Create Prefab from Selection", [this] {
+    // Worlds placed in worlds (context/instances.md): what the menus of the Hierarchy and of the
+    // entity form do, by name — for the palette, a key and an agent. They act on the selection:
+    // the first selected entity, and for Revert and Apply the whole instance it is a part of.
+    command("world.saveSelection", "World", "Save Selection as World", [this] {
         Panda::Entity entity = m_entityActions->primaryTarget();
         if (!entity.isValid()) { return false; }
-        m_entityActions->createPrefab(entity.getId());
+        m_entityActions->saveAsWorld(entity.getId());
         return true;
     });
-    command("prefab.unpack", "Prefab", "Unpack Prefab", [this] {
+    command("instance.unpack", "Instance", "Unpack Instance", [this] {
         const std::vector<Panda::UUID> ids = m_entityActions->targetIds();
         if (ids.empty()) { return false; }
-        m_entityActions->unpackPrefabs(ids);
+        m_entityActions->unpackInstances(ids);
         return true;
     });
-    command("prefab.open", "Prefab", "Open Prefab of Selection", [this] {
+    command("instance.openWorld", "Instance", "Open World of Selection", [this] {
         Panda::Entity entity = m_entityActions->primaryTarget();
-        if (!Panda::Prefabs::instanceRoot(entity).isValid()) { return false; }
-        m_entityActions->openPrefabOf(entity.getId());
+        if (!Panda::Instances::instanceRoot(entity).isValid()) { return false; }
+        m_entityActions->openWorldOf(entity.getId());
         return true;
     });
     // The instance of the selection: the one it is a part of, or the one it was added to.
     const auto selectedInstance = [this] {
         Panda::Entity primary = m_entityActions->primaryTarget();
-        Panda::Entity root = Panda::Prefabs::instanceRoot(primary);
-        return root.isValid() ? root : Panda::Prefabs::additionOf(primary).instance;
+        Panda::Entity root = Panda::Instances::instanceRoot(primary);
+        return root.isValid() ? root : Panda::Instances::additionOf(primary).instance;
     };
-    command("prefab.revert", "Prefab", "Revert Instance to Prefab", [this, selectedInstance] {
+    command("instance.revert", "Instance", "Revert Instance", [this, selectedInstance] {
         Panda::Entity root = selectedInstance();
         if (!root.isValid()) { return false; }
-        m_entityActions->revertPrefab(root.getId(), {});
+        m_entityActions->revertInstance(root.getId(), {});
         return true;
     });
-    command("prefab.apply", "Prefab", "Apply Instance to Prefab", [this, selectedInstance] {
+    command("instance.apply", "Instance", "Apply Instance to Its World", [this, selectedInstance] {
         Panda::Entity root = selectedInstance();
         if (!root.isValid()) { return false; }
-        m_entityActions->applyPrefab(root.getId(), {}, /*forced*/ false);
+        m_entityActions->applyInstance(root.getId(), {}, /*forced*/ false);
         return true;
     });
-    command("prefab.applyForced", "Prefab", "Apply Instance to Prefab, Forced", [this, selectedInstance] {
+    command("instance.applyForced", "Instance", "Apply Instance to Its World, Forced", [this, selectedInstance] {
         Panda::Entity root = selectedInstance();
         if (!root.isValid()) { return false; }
-        m_entityActions->applyPrefab(root.getId(), {}, /*forced*/ true);
+        m_entityActions->applyInstance(root.getId(), {}, /*forced*/ true);
         return true;
     });
-    // The prefabs selected in the Content Browser, as instances in the world on screen.
-    command("prefab.addToWorld", "Prefab", "Add Selected Prefabs to World", [this] {
+    // The worlds selected in the Content Browser, as instances in the world on screen.
+    command("world.place", "World", "Place Selected Worlds", [this] {
         Panda::AssetHandlerEditor *handler = Panda::AssetHandlerEditor::current();
-        std::vector<Panda::AssetId> prefabs;
+        std::vector<Panda::AssetId> worlds;
         for (Panda::AssetId asset : selection().assets()) {
-            if (handler != nullptr && handler->getInfo(asset).type == Panda::AssetType::PREFAB) { prefabs.push_back(asset); }
+            if (handler != nullptr && handler->getInfo(asset).type == Panda::AssetType::WORLD) { worlds.push_back(asset); }
         }
-        if (prefabs.empty() || m_panelsWorld == nullptr) { return false; }
-        m_entityActions->instantiatePrefabs(prefabs);
+        if (worlds.empty() || m_panelsWorld == nullptr) { return false; }
+        m_entityActions->placeWorlds(worlds);
         return true;
     });
 
@@ -1572,8 +1570,8 @@ bool EditorController::maximizeFocusedDock() {
 // the registry as a tombstone until its command leaves the history: it is not counted.
 int EditorController::liveEntityCount() const {
     int total = 0;
-    // A prefab is the tree under its root: what else its world holds is not a part of it.
-    if (Panda::Entity root = m_entityActions->prefabRoot(); root.isValid() && m_panelsWorld == root.getWorld()) {
+    // A world is the tree under its root (in Play the game may make more beside it).
+    if (Panda::Entity root = m_entityActions->documentRoot(); root.isValid() && m_panelsWorld == root.getWorld()) {
         return static_cast<int>(m_panelsWorld->subtree(root).size());
     }
     if (m_panelsWorld) {

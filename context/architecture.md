@@ -317,8 +317,8 @@ The reference implementation is `PandaEditor/src/UI/`. There are three layers:
   `PandaEditor/src/UI`:
   `EntityActions` — the Hierarchy and the inspector (create, duplicate, copy and paste, delete,
   reparent, rename, the transform, components, scripts; every edit a command of the world's
-  history; and the prefabs: instances, Create Prefab, Unpack, Revert, Apply —
-  `context/prefabs.md`, "The editor"); `AssetActions` — the Content Browser (select, create, rename, move, duplicate, import of
+  history; and the worlds placed in worlds: instances, Save as World, Unpack, Revert, Apply —
+  `context/instances.md`, "The editor"); `AssetActions` — the Content Browser (select, create, rename, move, duplicate, import of
   files, reimport, delete — assets and folders — and the question before a deletion); `WorldTabs` — the open worlds as
   tabs of the center; `Panda::ProjectBuilds` — the CMake panel. The toolbar and the viewport
   overlay are answered by the coordinator itself. A part changes the model and EXPLICITLY asks
@@ -334,8 +334,8 @@ The reference implementation is `PandaEditor/src/UI/`. There are three layers:
   (`EditorController::syncSelection` → `selectionChanged`); a single selected entity is revealed in the Hierarchy — its
   ancestors expand and the tree scrolls to its row when it is out of view
   (`HierarchyPanelView::revealEntity` → `TreeView::revealItem`, applied after the rows are
-  rebuilt). A multi-selection has no primary entity and moves nothing. For a prefab the tree is
-  the tree of its root alone (`setRootEntity`). **A world tab comes back as it was left**: when
+  rebuilt). A multi-selection has no primary entity and moves nothing. The tree is the tree of
+  the root of the world (`setRootEntity`); in Play the synthetic top of the running world. **A world tab comes back as it was left**: when
   another world takes its place (`FileDocumentsOutput::documentsWillActivateWorld`) the tab keeps
   what it shows of its world — the open branches of the tree, where it is scrolled, its search, the
   selected entities (`WorldTabState`; `HierarchyPanelView::captureState`) — and gets it back when
@@ -398,11 +398,10 @@ itself. Everything of the model is in one place, `PandaEditor/src/Project/Docume
 
 - `FileDocument.hpp` — the interface and `DiskStamp`;
 - `WorldFile` — a world and its `.world` file (and the pose of the editor camera in it). A
-  prefab is a document of the same class (`isPrefab`, by the file): its `.prefab` holds one
-  tree of entities, the document holds them in a world of their own under `prefabRoot()`, with
-  a sky to stand under that is no part of the file. Both are read and written through
-  `Prefabs::load` / `Prefabs::save`, where the instances of prefabs a file holds become
-  entities and back (`context/prefabs.md`);
+  world has one root (`root()`), and under it any number of entities. It is read and written
+  through `Instances::load` / `Instances::save`, where the instances of worlds a file holds
+  become entities and back, and a file with several entities at the top gets a root made for
+  it (`context/instances.md`);
 - `SettingsFile` — a settings scope and its JSON file: `settings.json` of the user (the editor
   scope, written on every change) and `.Panda/project.json` (the project scope, edits wait for
   Save, and the file is written on Save only — never at the close of a project or the exit, so
@@ -413,7 +412,8 @@ itself. Everything of the model is in one place, `PandaEditor/src/Project/Docume
 - `FileDocuments` — the one owner: the two settings files and the open worlds, the asset
   documents on demand, and `list()` — every document that needs attention in the order of
   a reload (the settings, the assets, the worlds). It follows up the reads and writes of its
-  documents for the project (the start world, the asset registry) and tells the editor through
+  documents for the project (the asset registry; the start world — a project without one takes
+  the first world read or saved that has a main camera) and tells the editor through
   `FileDocumentsOutput` (`EditorLayer`): another world is active, the active world got another
   content, a settings file was read or written (the editor applies its scope, the loader the
   shader features of the project), the pose of the editor camera. `EditorLayer` owns it;
@@ -441,12 +441,10 @@ the panels follow, and the tab of the new one gets back what it kept) and `docum
 the editor camera: the editor looks at it from its main camera (`documentsLookAtWorld`). The
 game plays a copy of the active world, so that world does not change while the game runs: a tab
 click is refused, a command that changes it (open, new, closing the active tab) stops the game
-first. The active document may be a prefab (`EditorLayer::isEditingPrefab`): everything that
-edits a world edits it, Play is off, the tree shows its one tree, and the entity actions keep
-its one root (new entities,
-pasted ones and models go under it; it is not deleted, moved or duplicated). A saved prefab
-reaches the instances in the other open documents at once
-(`AssetHandlerEditor::prefabChanged`).
+first. The entity actions keep the one root of the active world (new entities, pasted ones,
+placed worlds and models go under it; it is not deleted, moved or duplicated); while the game
+plays they leave the running world alone in that. A saved world reaches its instances in the
+other open documents at once (`AssetHandlerEditor::worldChanged`).
 
 Three operations are written once over them, in `DocumentActions`, whatever the file is:
 
@@ -455,8 +453,8 @@ Three operations are written once over them, in `DocumentActions`, whatever the 
   read it is never overwritten in silence: the save asks which version stays
   (`resolveConflict`: Save / Discard / Cancel). A file is written whole or not at all
   (`Fern::writeFileAtomically`: a new file next to it, flushed, renamed over it — the same for
-  every file the editor writes for the user: sidecars, the keymap, the sessions, a prefab
-  applied, the files of a new asset): a full disk, a read-only file or a crash on the way
+  every file the editor writes for the user: sidecars, the keymap, the sessions, a world an
+  Apply wrote into, the files of a new asset): a full disk, a read-only file or a crash on the way
   leave the old file as it was, the document stays unsaved and the log says why. The scrap
   of such a write (`.<name>.<process>-<n>~`) is what the disk watch leaves alone.
 - **The reload from disk** rereads what changed there. The user has no command for it: the
@@ -470,7 +468,7 @@ Three operations are written once over them, in `DocumentActions`, whatever the 
   switch) leaves a settings file changed on disk alone.
 - **Backups** (`FileDocuments::backUp`, `DocumentBackups`): the game code runs in the editor's
   process, and a crash of it — or of the editor, or a kill — must not take the unsaved edits
-  along. Every open world and prefab with unsaved edits has a copy of its text aside: not in the
+  along. Every open world with unsaved edits has a copy of its text aside: not in the
   project — in the user data directory, a folder per session of the project
   (`Backups/<project>-<hash of its path>/session-<time>/`: the texts and `backups.json`, which
   names the file of each copy, or none for a world that has no file yet, and the time of that
@@ -489,7 +487,7 @@ Three operations are written once over them, in `DocumentActions`, whatever the 
   of the file, else a new document of it, a new world for one without a file — made over the
   file as it was then: a file changed on disk since is asked about at Save, the usual conflict.
   Another editor with the same project open keeps its own folder, locked, and is never taken for
-  a crash. The copies cover the worlds and prefabs, where the long work is; the edits of an asset
+  a crash. The copies cover the worlds, where the long work is; the edits of an asset
   form and of the settings are not copied.
 
 **Tab documents** (`Document`, `PandaEditorKit/Document.hpp`) are what the tab chrome
@@ -499,7 +497,7 @@ Three operations are written once over them, in `DocumentActions`, whatever the 
 and the close question (Save / Don't Save / Cancel) come from this interface. The context menu
 of a tab — and of an asset in the Content Browser — starts with the file: its path (a click
 copies it), Open in External Editor and Reveal in File Manager. A tab whose file is an asset of
-the project (a world, a prefab, a material) has Reveal in Content Browser too: the browser comes
+the project (a world, a material) has Reveal in Content Browser too: the browser comes
 forward, opens the folder of the file and blinks its cell. The external editor is a
 setting of the editor scope (`externalTools.editor`: a command such as `zed`, a path, or empty
 for the system default; `SystemTools::openInEditor`); a binary asset opens its text sidecar
@@ -579,8 +577,8 @@ The tab documents:
   texture, material, postprocessing, mesh — register theirs in `CoreAssetEditors` the same way
   as the modules). It opens by a double click on the file (Open in its menu, a double click on a
   well that names the asset — the tooltip of the well says so —, Go to: `EditorHost::openAsset`);
-  a click only selects. A world or a
-  prefab opens in a world tab, a file the editor has no form for in the external editor. A form
+  a click only selects. A world opens in a world tab, a file the editor has no form for in the
+  external editor. A form
   with much in it is pages one enters (`FormPageRow`, `makeFormPath` of the Kit): a row per part,
   the path back over the page; `AssetEditor::page` names the page a build made, and the tab shows
   another page from its top and the same one where it was scrolled to. A row of a form whose
@@ -709,8 +707,8 @@ on the moved assets; the icons stay in the folder they show and the moved cells 
 Unity), the list opens the folder they went into (VS Code).
 
 A click on a file selects it; a double click opens its document
-(`ContentBrowserOutput::contentDidRequestOpen` → `EditorController::openAsset`): a `.world` or a
-`.prefab` in a world tab (`WorldTabs::open`; a world that is open only comes forward), an asset
+(`ContentBrowserOutput::contentDidRequestOpen` → `EditorController::openAsset`): a `.world` in a
+world tab (`WorldTabs::open`; a world that is open only comes forward), an asset
 with a form in a tab of its own (`EditorTabs::openAsset`), a file without a form in the external
 editor. There are no preview tabs: a tab is a document that was asked for. A world tab is
 dragged to another place of its bar, not to another dock (`TabDrag::WithinBar`): what a world
@@ -810,7 +808,10 @@ the switch is that world as the editor shows it. In the code the two are `Viewpo
   the input of the game (`Panda::Input` and the game UI get the game's events while the Game
   renders; `Input`'s viewport frame is always the Game surface's). No editor layer ever lands in
   it. In EDIT it is a still view of the main camera over the editing world; a world without a
-  main camera is shown through the editor camera with a caption.
+  main camera is shown through the editor camera, on the stage of that camera
+  (`context/instances.md`, "The stage"), with a note over the top of the frame
+  (`GameViewportView::setMessage`: the frame is not the picture of a game) — a part made to be
+  placed in other worlds plays as it is seen while it is made.
 - **One world render per frame: the viewport the tab shows, while it is on screen.** The World
   view and the Game are never on screen together, and the world is drawn once, through one
   `WorldView` (`EditorViewports`) sized to the viewport that is *live*: the one the middle of the
@@ -1169,9 +1170,14 @@ What follows from the rules:
   terrain, particles) → meshes. Core geometry is submitted by `RenderSystem` (`Frustum`,
   `submitSky` / `submitSprites`, `MeshList`). The core knows nothing about terrain. What a
   system draws many times without entities — the trees of a terrain layer, the particles of an
-  emitter of a prefab — is an `InstancedModel` (`Panda/Renderer/InstancedModel`): the meshes of
-  an imported model or of a prefab, each at its place, as streams of instance matrices
-  (`context/prefabs.md`). The scene
+  emitter of a world — is an `InstancedModel` (`Panda/Renderer/InstancedModel`): the meshes of
+  an imported model or of a world, each at its place — the trees as streams of instance matrices
+  (`context/instances.md`), the particles without a stream, each computed by the particle variant
+  of the shader (`context/particles.md`). The sky of a frame is the main sky of the world, or — for a world
+  without one — the stage sky of the view (`WorldView::setStageSky`: what the editor shows
+  through its own camera); `LightingSystem::update` and `RenderSystem::submitSky` take it as
+  given, and a sky that names no material is drawn with the default one
+  (`RenderSystem::skyMaterialOf`). The scene
   blocks of the frame (`SceneBlocks`: the camera, the lights, the shadows, the environment,
   the wind) are assembled once (`Renderer3D::setLighting`) and given to the view of each pass
   that reads them when it begins.
@@ -1199,11 +1205,11 @@ What follows from the rules:
   `false`: a duplicate gets a new id and its children are rebuilt).
 - **A copy of entities is one operation** (`World::copySubtree`) with three faces:
   `duplicateEntity` (next to the original), `importEntity` (from another world: a paste) and
-  `instantiate` (from the world of a prefab asset: a new instance, every copy marked with
-  `PrefabComponent`). A copy points at its own entities: a component type says which of its
+  `instantiate` (from the template of a world asset: a new instance, every copy marked with
+  `InstanceComponent`). A copy points at its own entities: a component type says which of its
   fields name entities (`ComponentType::entityRefs` — the scripts: fields of the type entity;
   the joints of the Physics module), and a reference between two copied entities is brought to
-  the copies; one to an entity outside stays. The entities of an instance of a prefab get ids
+  the copies; one to an entity outside stays. The entities of an instance of a world get ids
   derived from the id of its root (`derivedEntityId`). In a running world the copy lives at
   once (`settle`): it takes its place first (`EntityPlacement`), then the systems get its
   entities (`entityRestored`) and its scripts are created and started
@@ -1212,6 +1218,11 @@ What follows from the rules:
   entity another id together with everything that names it. A new component is one line of
   type registration (`CoreComponentTypes.cpp` in the core, or the registration function of a
   module).
+- **Copies without entities.** A system that places a world many times (the trees of a terrain
+  layer) makes no entities: the kind of a component says what such a copy has
+  (`ComponentType::copies` — kept as it is, given the copies, as the colliders and the emitter
+  are, or left out, which the editor names); `context/instances.md`, "Copies that are not
+  entities".
 - **The main one of a kind.** A world has no settings: what it looks like is components of its
   entities. A world uses one camera, one sun, one sky, one wind and one season
   (`BaseComponents.hpp`): of each
@@ -1222,9 +1233,9 @@ What follows from the rules:
   (`ComponentType::isMain` / `setMain`), and nothing that adds to a world takes the place of what
   the world uses: a component made by name next to the main one is a spare, in a world without
   one the main one (the editor's Add Component the same way — `toggleComponentPresence`), and so
-  is a **copy** that joins the world — a duplicate, a paste, an instance of a prefab
+  is a **copy** that joins the world — a duplicate, a paste, an instance of a world
   (`World::joinAsSpares`, from `duplicateEntity` / `importEntity` / `instantiate`): the duplicate
-  of the camera is a spare camera, a prefab with a camera put into a world that has one brings a
+  of the camera is a spare camera, a world with a camera placed in a world that has one brings a
   spare. Two main ones are therefore a mistake only a file can hold — a component is the main one
   unless its file says otherwise: the reader of a world names them in a warning
   (`WorldMapper`, `World::findMains`), the inspector marks the one that is not used, and which one
@@ -1344,13 +1355,17 @@ keeps its time, and a build recompiles only what a changed header reaches.
   the window being minimized (`Fern` `WindowMinimized` / `WindowRestored`) and later from the
   background of a mobile platform. v38 appended `world_Instantiate` to `ScriptHostApi`
   (`WorldAPI::instantiate`): a copy of what a handle names — a duplicate of an entity of the
-  world, or a new instance of the prefab whose asset id the handle is. v39 appended
+  world, or a new instance of the world whose asset id the handle is (`instantiate(WorldHandle,
+  …)` of the SDK). v39 appended
   `haptics_Play` (`Bamboo::Haptics::play`, through `Fern::playHaptic`). v40: a world has no
   lighting settings any more — the four calls of `WorldLightingAPI` are calls of the sky of an
   entity in their places (`skyComponent_SetAmbientColor`, `…AmbientIntensity`,
   `…EnvironmentIntensity`, `…EnvironmentMap`: `Bamboo::SkyComponentAPI`), and `entity_SetMain`
   is appended (the main one of a kind: `SkyComponentAPI::setMain`, `CameraComponentAPI::setMain`,
-  `DirectionalLightComponentAPI::setMain`).
+  `DirectionalLightComponentAPI::setMain`). v41: the sky is a material (`context/lighting.md`,
+  "The sky") — `…EnvironmentIntensity` and `…EnvironmentMap` leave the table, and
+  `material_GetFloatValue` is appended (`MaterialAPI::getFloat`: the value a material draws
+  with, its own or its parent's).
 - Binding is direct: `InnerScriptHook` (the engine-side implementation,
   `Panda/src/Panda/ScriptEngine/InnerScriptHook.cpp`) and `OuterScriptHook` (the SDK-side host
   binding, `PandaSDK/src/Panda/OuterScriptHook.cpp`), with no hidden architecture. Every entity
@@ -1393,12 +1408,12 @@ keeps its time, and a build recompiles only what a changed header reaches.
 
 - `EntityAPI` and `WorldAPI` (loading a world by `WorldHandle`, `findAllByTag`), `Input`
   (keyboard, mouse, touch and multi-touch), `ScriptFieldType::WORLD` for references to worlds.
-- **A script makes entities from a prefab.** A field of the type `EntityHandle` holds an entity
-  of the world or a prefab — then its value is the id of the prefab asset: one field type for
-  "what to make copies of", as in Unity, and no handle type of its own. `WorldAPI::instantiate`
-  looks for an entity of the running world first and for a prefab asset then (an entity never
-  gets the id of an asset: `World::newEntityId`). The cook finds the prefab like any reference:
-  the id passes through `ReferenceCollector` and is an asset of the project.
+- **A script places a world in the running one.** A field of the type `WorldHandle` names a
+  world — to go to (`WorldAPI::load`) or to place (`WorldAPI::instantiate(world, …)`: a new
+  instance, its entities with the ids of an instance); `instantiate(entity, …)` duplicates an
+  entity of the world. The host call takes either id: an entity of the running world first, a
+  world asset then (an entity never gets the id of an asset: `World::newEntityId`). The cook
+  finds the world like any reference: the id passes through `ReferenceCollector`.
 - 3D physics from scripts (`Rigidbody3DComponentAPI`, `Physics3DAPI`, `WheelJoint3DComponentAPI`,
   `CharacterMoverAPI`): `context/physics.md`.
 - Published script fields get their values from the world only: `ScriptSystem::instantiate`
@@ -1449,7 +1464,7 @@ keeps its time, and a build recompiles only what a changed header reaches.
   `EditorUI::fontFamilyForAsset`, cached by the hash of the bytes so a Reload shows the new face).
 - Rain is the serialization library. `Rain::UUID` must be written fully qualified (it conflicts
   with the platform `UUID` on MSVC). The binary coder is for cooked runtime data. Data worked on
-  without its type — the file form the prefabs diff and patch, a section of a module that is not
+  without its type — the file form the instances of worlds diff and patch, a section of a module that is not
   loaded, the messages of the MCP server, the keymap — is a JSON value of Rain (`Rain::Value`,
   `parseJson`/`writeJson`; `JsonEncoder::encodeValue`, `JsonDecoder::decodeValue` and the value
   entries of `WorldMapper` go between typed data and values without text). RapidJSON is private
@@ -1752,10 +1767,9 @@ second way to do what a text file already does. The user-facing page is
 - `EditorMcp` (`PandaEditor/src/App/EditorMcp`): the tools of the editor — `status`, `logs`,
   `screenshot`, `reload`, `focus`, `save`, `play`, `stop`, `build`, `export`, `camera`, `open_world`,
   `open_project`, `show`, `command`, `ui`, `pointer`, `key`, `game_input`, `restart`, `quit`.
-  `open_world` opens a prefab too, and `status` marks such a document (`prefab`); what the
-  editor does with prefabs is commands (`prefab.create`, `prefab.unpack`, `prefab.open`,
-  `prefab.revert`, `prefab.apply`, `prefab.applyForced`, `prefab.addToWorld`) — an instance
-  itself is written as text. `build` starts a build
+  What the editor does with worlds placed in worlds is commands (`world.saveSelection`,
+  `world.place`, `instance.unpack`, `instance.openWorld`, `instance.revert`, `instance.apply`,
+  `instance.applyForced`) — an instance itself is written as text. `build` starts a build
   of the project (`ProjectBuilds::start`) and answers when it has ended with what cmake said
   (`ProjectBuilds::lastOutput`): the compiler errors of an agent's own code come back in the
   answer, where the CMake panel alone would have them. `export` is the game as it will ship:
@@ -1865,10 +1879,6 @@ second way to do what a text file already does. The user-facing page is
 
 ## Open items
 
-- Worlds: a game cannot yet load a second world file into the running world (additive
-  loading). The engine side exists (`WorldMapper::loadEntities`, `World::importEntity`); the
-  script API and the rules for the ids of the loaded entities do not. A prefab is the way to
-  bring a group of entities into a running world today (`WorldAPI::instantiate`).
 - Worlds: an open world that is not active keeps what its systems built for drawing (the
   meshes of a terrain) until its tab closes. Releasing it on deactivation is
   a hook the world systems do not have yet.

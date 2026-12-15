@@ -1,0 +1,65 @@
+{
+    "shader": 1079266713,
+    "inputs": [
+        {
+            "name": "zenith",
+            "type": 4,
+            "value": {
+                "x": 0.25,
+                "y": 0.46,
+                "z": 0.8,
+                "w": 1.0
+            }
+        },
+        {
+            "name": "horizon",
+            "type": 4,
+            "value": {
+                "x": 0.7,
+                "y": 0.8,
+                "z": 0.9,
+                "w": 1.0
+            }
+        },
+        {
+            "name": "ground",
+            "type": 4,
+            "value": {
+                "x": 0.55,
+                "y": 0.5,
+                "z": 0.44,
+                "w": 1.0
+            }
+        },
+        {
+            "name": "sunset",
+            "type": 4,
+            "value": {
+                "x": 1.0,
+                "y": 0.52,
+                "z": 0.24,
+                "w": 1.0
+            }
+        },
+        {
+            "name": "night",
+            "type": 4,
+            "value": {
+                "x": 0.1,
+                "y": 0.13,
+                "z": 0.24,
+                "w": 1.0
+            }
+        },
+        {
+            "name": "brightness",
+            "type": 0,
+            "value": 0.5
+        },
+        {
+            "name": "sunSize",
+            "type": 0,
+            "value": 1.5
+        }
+    ]
+}

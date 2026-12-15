@@ -7,7 +7,7 @@
 #include "Project/Settings/EditorSettings.hpp"
 #include "Project/Settings/ProjectSettings.hpp"
 
-#include <Panda/Prefabs/Prefabs.hpp>
+#include <Panda/Instances/Instances.hpp>
 
 #include <cstdint>
 #include <memory>
@@ -99,8 +99,8 @@ public:
     }
     WorldFile *findWorld(uint32_t id);
     WorldFile *findWorld(const path_t &path); // the open world of this file
-    // A file or a folder of the project moved (AssetHandlerEditor::movePath): the open worlds and
-    // prefabs in it follow it, and so does the start world of project.json — the file is written at
+    // A file or a folder of the project moved (AssetHandlerEditor::movePath): the open worlds in
+    // it follow it, and so does the start world of project.json — the file is written at
     // once when the settings have no other unsaved edit, else the next Save writes it with them.
     void fileMoved(const path_t &from, const path_t &to);
     bool isWorldFile(const FileDocument *file) const;
@@ -114,21 +114,21 @@ public:
     // becomes the active one; after the last world none is.
     void closeWorld(WorldFile &world);
 
-    // ---- Prefabs ----
+    // ---- Worlds placed in worlds ----
 
-    // Apply (context/prefabs.md): the part of what the instance at `root` differs in that the
-    // scope names goes into its prefab file. Apply Forced takes the same places out of the other
-    // instances too — on disk in the files of the project that are not open, in memory in the
-    // open documents, which wait for Save. A document of the prefab, if open, shows the new file;
-    // a world whose entities got other ids (its additions became parts) starts its undo history
-    // again. false — nothing was applied, the log says why.
-    bool applyToPrefab(Entity root, const Prefabs::Scope &scope, bool forced);
+    // Apply (context/instances.md): the part of what the instance at `root` differs in that the
+    // scope names goes into the file of its world. Apply Forced takes the same places out of the
+    // other instances too — on disk in the files of the project that are not open, in memory in
+    // the open documents, which wait for Save. A document of the placed world, if open, shows the
+    // new file; a world whose entities got other ids (its additions became parts) starts its undo
+    // history again. false — nothing was applied, the log says why.
+    bool applyToWorld(Entity root, const Instances::Scope &scope, bool forced);
 
     // ---- The asset documents ----
     std::unique_ptr<AssetFile> assetFile(AssetId id); // a loaded asset of the project; null — not loaded
 
     // ---- The backups of the unsaved edits (DocumentBackups) ----
-    // Every open world and prefab with unsaved edits gets a copy of its text as it is now, aside
+    // Every open world with unsaved edits gets a copy of its text as it is now, aside
     // from its file; one without them has none. Nothing is written for a world that did not change
     // since its last copy: the editor calls this before the game code runs (Play, a script build
     // loaded) and at the pauses of the work (EditorLayer::updateBackups). Save, Reload and closing a
@@ -181,8 +181,9 @@ private:
     // The world becomes the active one and brings its camera (the previous one is not asked);
     // null — no world is active from now on.
     void showWorld(WorldFile *world);
-    // The first world of the project that gets a file becomes its start world.
-    void syncStartWorld(const WorldFile &world);
+    // A project without a start world takes the first world that gets a file and has a main
+    // camera: a game can start in it.
+    void syncStartWorld(WorldFile &world);
     void registerWorldAsset(const path_t &path);
     std::string projectRelative(const path_t &path) const; // forward slashes; empty — outside the project
 

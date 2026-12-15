@@ -212,6 +212,11 @@ void AssetEditorView::rebuildProperties() {
     setNeedsLayout();
 }
 
+void AssetEditorView::update(double deltaTime) {
+    EditorView::update(deltaTime);
+    if (m_editor && m_editor->outdated()) { requestRebuild(); }
+}
+
 void AssetEditorView::requestRebuild() {
     Context *context = getContext();
     if (!context) { return; }

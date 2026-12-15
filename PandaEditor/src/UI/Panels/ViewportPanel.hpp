@@ -27,7 +27,7 @@ public:
     virtual void viewportDidPickGizmo(int mode) = 0;        // 0 — Move, 1 — Rotate, 2 — Scale
     virtual void viewportDidResetCamera() = 0;              // scene camera reset
     virtual void viewportDidPickSpace(bool worldSpace) = 0; // gizmo: world (true) / local space
-    // Assets (mesh/prefab/scene) dropped into the scene from the Content Browser → instantiate.
+    // Assets (models, worlds) dropped into the world from the Content Browser: placed in it.
     virtual void viewportDidDropAssets(const std::vector<std::uint32_t> &assetIds, const std::string &kind) = 0;
     // The overlay gear: the display options popover (the viewport section of the editor scope)
     // next to the anchor.
@@ -97,8 +97,8 @@ private:
     void setupLayout() override;
     void setupStyle() override;
 
-    // Asset drop target: a model ("asset.mesh") and a prefab ("asset.prefab") become entities of
-    // the world, a world ("asset.world") opens.
+    // Asset drop target: a model ("asset.mesh") becomes entities of the world on screen, a world
+    // ("asset.world") an instance in it.
     bool canAcceptDrop(const PandaUI::DragInfo &drag) override;
     void dragEntered(const PandaUI::DragInfo &drag) override;
     void dragExited() override;

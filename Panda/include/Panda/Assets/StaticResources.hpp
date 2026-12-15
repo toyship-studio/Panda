@@ -90,9 +90,6 @@ namespace StaticResources {
     // The depth variants of the two (shadowVariant): the shadow of a crown goes with its leaves.
     extern AssetRef<ShaderAsset> vegCrownShadowShader;
     extern AssetRef<ShaderAsset> instancedVegCrownShadowShader;
-    // The pass of the leaves a crown drops (FloraLeafFall): drawn with the fields of a crown
-    // material, as instances of the trees.
-    extern AssetRef<ShaderAsset> vegLeafFallShader;
     extern AssetRef<MaterialAsset> vegCrownMaterial;
     // Vegetation grass: billboard tufts (wind + view fade); the imported "grass"
     // material is switched to this shader manually, the template is vegGrassMaterial.
@@ -101,6 +98,7 @@ namespace StaticResources {
     extern AssetRef<MaterialAsset> vegGrassMaterial;
     extern Miren::VertexLayoutHandle generalVertexLayout;
     extern Miren::VertexLayoutHandle instanceMat4Layout;  // 4×vec4 = instance glm::mat4 columns
+    extern Miren::VertexLayoutHandle instanceMat4IdLayout; // the same + uint: the id of the entity (picking)
     // Depth pass of cascade shadows (RenderingMode::SHADOW_DEPTH): selected by vertex layout
     // (general / instances; contributions' own layouts — Extensions::meshLayouts); masked
     // variants cut out the alpha-mask using the caster material's fields (the lit template's
@@ -109,6 +107,11 @@ namespace StaticResources {
     extern AssetRef<ShaderAsset> shadowDepthMaskedShader;
     extern AssetRef<ShaderAsset> shadowDepthInstancedShader;
     extern AssetRef<ShaderAsset> shadowDepthInstancedMaskedShader;
+    // The same for the particles of an emitter (ShaderVariant::Particle): the classic motion of
+    // panda/particles.hlsli — the depth of a mesh of a world particle whose shader has no depth
+    // variant of its own.
+    extern AssetRef<ShaderAsset> shadowDepthParticleShader;
+    extern AssetRef<ShaderAsset> shadowDepthParticleMaskedShader;
     // Placeholder for the shadowMap slot when there is no shadow atlas (preview, shadows off):
     // depth format (in MSL the slot is depth2d, a color texture is not bound there); the content
     // is not read — the shader exits on shadowParams.w = 0.

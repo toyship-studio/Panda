@@ -10,7 +10,7 @@
 #include <Panda/Assets/Base/Asset.hpp> // Panda::AssetId
 #include <Panda/GameLogic/Components/BaseComponents.hpp>
 #include <Panda/GameLogic/Entity.hpp>
-#include <Panda/Prefabs/Prefabs.hpp>
+#include <Panda/Instances/Instances.hpp>
 #include <Panda/ScriptEngine/ExternalScript.hpp> // Panda::ExternalScript, ScriptFieldValue
 
 #include <cstdint>
@@ -50,18 +50,18 @@ public:
         int scriptIndex, const std::string &fieldName, Panda::ScriptFieldValue value, bool structural
     ) = 0;
     virtual void entityDidClickBackground() = 0; // click on the background → clear selection
-    // Prefabs (context/prefabs.md), for the primary target — a part of an instance. What it
-    // differs in from its prefab is taken back (Revert) or written into the prefab (Apply;
+    // Instances of worlds (context/instances.md), for the primary target — a part of an instance.
+    // What it differs in from its world is taken back (Revert) or written into that world (Apply;
     // forced — taken out of the other instances too). `whole` — the whole instance the entity is
     // a part of; else the entity itself, a component of it (the name of its type), or a place
-    // of that component (Prefabs::Scope::field).
-    virtual void entityDidRevertPrefab(bool whole, const std::string &component, const std::string &field) = 0;
-    virtual void entityDidApplyPrefab(bool whole, const std::string &component, const std::string &field, bool forced) = 0;
-    virtual void entityDidRestoreRemoved(Panda::UUID source) = 0; // an entity of the prefab the instance removed
-    virtual void entityDidOpenPrefab() = 0;                       // the prefab, in its tab
-    virtual void entityDidSelectPrefabRoot() = 0;                 // the root of the instance
+    // of that component (Instances::Scope::field).
+    virtual void entityDidRevertInstance(bool whole, const std::string &component, const std::string &field) = 0;
+    virtual void entityDidApplyInstance(bool whole, const std::string &component, const std::string &field, bool forced) = 0;
+    virtual void entityDidRestoreRemoved(Panda::UUID source) = 0; // an entity of the world the instance removed
+    virtual void entityDidOpenWorld() = 0;                       // the world of the instance, in its tab
+    virtual void entityDidSelectInstanceRoot() = 0;                 // the root of the instance
     virtual void entityDidSelectEntity(Panda::UUID id) = 0;        // a link of the form that names another entity
-    // An addition to an instance (Prefabs::Addition::top): out of the instance, or into its prefab.
+    // An addition to an instance (Instances::Addition::top): out of the instance, or into its world.
     virtual void entityDidRevertAddition(Panda::UUID top) = 0;
     virtual void entityDidApplyAddition(Panda::UUID top) = 0;
 };
@@ -85,7 +85,7 @@ public:
     void refreshTransform();
     // Classes for PickScript — the provider is called LIVE when the picker opens.
     void setScriptClassProvider(std::function<std::vector<std::string>()> provider);
-    // The frame: what an instance differs in from its prefab follows the edits of the world.
+    // The frame: what an instance differs in from its world follows the edits of the world.
     void update(double deltaTime) override;
 
 private:
@@ -116,10 +116,11 @@ private:
     void addComponentHeaderMenu(
         PandaUI::CollapsibleSection &section, std::function<void()> onRemove, const Panda::ComponentType *type = nullptr
     );
-    // ---- Prefabs: what the primary target differs in from its prefab, shown.
-    // The strip under the name: the prefab, how much differs, Revert and Apply, and what no row
+    // ---- Instances: what the primary target differs in from its world, shown.
+    // The strip under the name: the world, how much differs, Revert and Apply, and what no row
     // of the form can show (a component or an entity the instance took off).
-    void rebuildPrefabStrip();
+    void rebuildInstanceStrip();
+    std::string placedWorldName(); // the name of the world the primary target is a part of an instance of
     void readDifference(); // m_difference and m_addedTo of the primary target
     // The marks of the rows and of the sections, from m_difference; the strip with them.
     void showDifference();
@@ -153,10 +154,10 @@ private:
     std::shared_ptr<PandaUI::PropertyRow> m_rotationRow;
     std::shared_ptr<PandaUI::PropertyRow> m_scaleRow;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // the lifetime token of `later`
-    std::shared_ptr<PandaUI::Panel> m_prefabStrip; // under the name; collapsed for a plain entity
-    Panda::Prefabs::Difference m_difference;       // of the primary target
+    std::shared_ptr<PandaUI::Panel> m_instanceStrip; // under the name; collapsed for a plain entity
+    Panda::Instances::Difference m_difference;       // of the primary target
     // The primary target is the topmost entity of an addition to an instance
-    // (Prefabs::Addition): the root of that instance; 0 — it is not.
+    // (Instances::Addition): the root of that instance; 0 — it is not.
     Panda::UUID m_addedTo = 0;
     uint64_t m_differenceRevision = 0; // the revision of the world's history they were read at
     double m_sinceRead = 0.0;          // seconds since they were read

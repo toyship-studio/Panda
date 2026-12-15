@@ -117,22 +117,25 @@ struct OcclusionVolumeData final {
     float transmittanceBlend = 0.f;       // weight of transmittance channel B vs G (sun rebake cross-fade)
 };
 
-// Environment map of the world (context/lighting.md): an equirect texture (the top of
-// the image is the zenith, u = atan2(z, x)), the system input environmentMap — the map the sky
-// of the world names, or the sky of the air drawn for a sky that names none (AtmosphereSky).
-// An empty map — the world has no sky: a placeholder is in the slot, nothing is reflected.
+// Environment map of the world (context/lighting.md, "The sky"): the sky material of the world
+// drawn into an equirect texture (SkyMap; the top of the image is the zenith, u = atan2(z, x)),
+// the system input environmentMap. An empty map — the world has no sky: a placeholder is in the
+// slot, nothing is reflected.
 struct EnvironmentData final {
     AssetRef<TextureAsset> map;
-    float intensity = 1.f; // exposure of the map: sky and reflections together
     // The light of the sky baked for the lit shaders (EnvironmentLighting): the atlas of the
     // irradiance and the prefiltered radiance, the system input environmentLighting. Empty — no
     // image based light, only the flat ambient (the feature is off, or nothing is baked yet).
     AssetRef<TextureAsset> lighting;
-    // The sun the sky draws: the sky of the air shows the sun of the world as a disc, a map shows
-    // its own. sunCosine — the cosine of half the disc; above 1 — no disc.
-    glm::vec3 sunDirection = glm::vec3(0.f, 1.f, 0.f); // toward the sun
-    float sunCosine = 2.f;
-    glm::vec3 sunRadiance = glm::vec3(0.f); // of the middle of the disc, before the exposure of the sky
+};
+
+// The main sun as a sky sees it (SkyUbo, panda/sky.hlsli): as its component has it, also when it
+// is off or under the horizon — a sky of the night still knows where the sun is.
+struct SkySunData final {
+    glm::vec3 direction = glm::vec3(0.f, 1.f, 0.f); // toward the sun
+    glm::vec3 light = glm::vec3(0.f);               // color × intensity, linear; 0 when it is off
+    float intensity = 0.f;                          // the intensity alone, the color aside; 0 when it is off
+    bool present = false;                           // the world has a main sun
 };
 
 // Screen-space ambient occlusion (SsaoRenderer): computed from the depth of the frame that was
@@ -156,6 +159,7 @@ struct WorldLightingData final {
     OcclusionVolumeData occlusion;  // occlusion volume (assembled by World from flora scattering)
     EnvironmentData environment;    // environment map of the world (the world's lighting settings)
     SsaoData ssao;                  // the ambient occlusion the last frame of the view left (WorldView::develop)
+    SkySunData skySun;              // the sun the sky of the frame is drawn under
 };
 
 } // namespace Panda

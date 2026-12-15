@@ -22,6 +22,7 @@ public:
     void setIndexBuffer(IndexBufferHandle handle, intptr_t offset, uint32_t count);
     void setVertexBuffer(VertexBufferHandle handle, intptr_t offset);
     void setInstanceBuffer(VertexBufferHandle handle, VertexLayoutHandle layoutHandle, intptr_t offset, uint32_t count);
+    void setInstanceCount(uint32_t count);
     void setVertexLayout(VertexLayoutHandle handle);
     void setScissorRect(Rect rect);
     void setDepthBias(float constant, float slope);

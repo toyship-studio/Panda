@@ -69,7 +69,7 @@ std::shared_ptr<PandaUI::PropertyRow> addAssetRow(
 // `field` — the field of the component the row edits, as the file names it
 // (PropertyRow::setField: `intensity`, `camera/fieldOfView`). The form of an entity compares
 // the field across what it shows, from the text of the component: the targets differ in it —
-// the row says so and the editor shows "—" (showMixed); an instance of a prefab has it of its
+// the row says so and the editor shows "—" (showMixed); an instance of a world has it of its
 // own — the row is marked, its menu offers Revert and Apply. A row of a component names its
 // field; a row of a form of something else (the settings, an asset) has none.
 //

@@ -35,41 +35,65 @@ namespace WorldAPI {
     }
 
     namespace {
-        EntityHandle instantiateAt(EntityHandle original, EntityHandle parent, const Vec3 *position, const Quat *rotation) {
+        // `original` — the id of an entity of the world or of a world asset: the host tells them
+        // apart (an entity never gets the id of an asset).
+        EntityHandle instantiateAt(uint32_t original, EntityHandle parent, const Vec3 *position, const Quat *rotation) {
             if (!Internal::requireMainThreadApi("WorldAPI::instantiate")) { return {}; }
             if (Panda::ExternalCalls::world_Instantiate == nullptr) { return {}; }
             // The ABI takes the quaternion as the transform setters do: w first.
             const float place[3] = {position ? position->x : 0.f, position ? position->y : 0.f, position ? position->z : 0.f};
             const float turn[4] = {rotation ? rotation->w : 1.f, rotation ? rotation->x : 0.f, rotation ? rotation->y : 0.f,
                                    rotation ? rotation->z : 0.f};
-            return Panda::ExternalCalls::world_Instantiate(
-                original.id, parent.id, position ? place : nullptr, rotation ? turn : nullptr
-            );
+            return Panda::ExternalCalls::world_Instantiate(original, parent.id, position ? place : nullptr, rotation ? turn : nullptr);
         }
     } // namespace
 
     EntityHandle instantiate(EntityHandle original) {
-        return instantiateAt(original, EntityHandle(), nullptr, nullptr);
+        return instantiateAt(original.id, EntityHandle(), nullptr, nullptr);
     }
 
     EntityHandle instantiate(EntityHandle original, EntityHandle parent) {
-        return instantiateAt(original, parent, nullptr, nullptr);
+        return instantiateAt(original.id, parent, nullptr, nullptr);
     }
 
     EntityHandle instantiate(EntityHandle original, Vec3 position) {
-        return instantiateAt(original, EntityHandle(), &position, nullptr);
+        return instantiateAt(original.id, EntityHandle(), &position, nullptr);
     }
 
     EntityHandle instantiate(EntityHandle original, Vec3 position, Quat rotation) {
-        return instantiateAt(original, EntityHandle(), &position, &rotation);
+        return instantiateAt(original.id, EntityHandle(), &position, &rotation);
     }
 
     EntityHandle instantiate(EntityHandle original, EntityHandle parent, Vec3 position) {
-        return instantiateAt(original, parent, &position, nullptr);
+        return instantiateAt(original.id, parent, &position, nullptr);
     }
 
     EntityHandle instantiate(EntityHandle original, EntityHandle parent, Vec3 position, Quat rotation) {
-        return instantiateAt(original, parent, &position, &rotation);
+        return instantiateAt(original.id, parent, &position, &rotation);
+    }
+
+    EntityHandle instantiate(WorldHandle world) {
+        return instantiateAt(world.id(), EntityHandle(), nullptr, nullptr);
+    }
+
+    EntityHandle instantiate(WorldHandle world, EntityHandle parent) {
+        return instantiateAt(world.id(), parent, nullptr, nullptr);
+    }
+
+    EntityHandle instantiate(WorldHandle world, Vec3 position) {
+        return instantiateAt(world.id(), EntityHandle(), &position, nullptr);
+    }
+
+    EntityHandle instantiate(WorldHandle world, Vec3 position, Quat rotation) {
+        return instantiateAt(world.id(), EntityHandle(), &position, &rotation);
+    }
+
+    EntityHandle instantiate(WorldHandle world, EntityHandle parent, Vec3 position) {
+        return instantiateAt(world.id(), parent, &position, nullptr);
+    }
+
+    EntityHandle instantiate(WorldHandle world, EntityHandle parent, Vec3 position, Quat rotation) {
+        return instantiateAt(world.id(), parent, &position, &rotation);
     }
 
     void destroyEntity(EntityHandle entityHandle) {

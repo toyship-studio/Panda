@@ -398,8 +398,9 @@ makeProjectRelativeTexturePath(const path_t &gltfPath, const path_t &projectPath
 }
 
 // The `panda` object of the extras of a material (PandaSDK/docs/assets.md): the shader template
-// the material is for and the values of its fields — a number, four numbers, or the uri of a
-// picture next to the glTF. Anything else there is left alone.
+// the material is for, the values of its fields — a number, four numbers, or the uri of a
+// picture next to the glTF — and the uri of the material it takes the others from. Anything else
+// there is left alone.
 void readPandaMaterialExtras(
     const char *extrasJson, const path_t &gltfPath, const path_t &projectPath, AssetInfo::GltfMaterial &material
 ) {
@@ -409,6 +410,10 @@ void readPandaMaterialExtras(
     if (panda == nullptr || !panda->isObject()) { return; }
     const Rain::Value *shader = panda->find("shader");
     if (shader != nullptr && shader->isUint64()) { material.pandaShader = shader->getUint64(); }
+    const Rain::Value *parent = panda->find("parent");
+    if (parent != nullptr && parent->isString()) {
+        material.pandaParent = makeProjectRelativeFilePath(gltfPath, projectPath, parent->getString());
+    }
     const Rain::Value *fields = panda->find("fields");
     if (fields == nullptr || !fields->isObject()) { return; }
     for (const Rain::Value::Member &member : fields->members()) {

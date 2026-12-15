@@ -30,6 +30,18 @@ GameViewportView::GameViewportView() {
     m_message->setTextRole(TextRole::Dim);
     m_message->setUserInteractionEnabled(false);
     addSubview(m_message);
+
+    m_note = std::make_shared<Label>("");
+    m_note->setFont(Typo::Caption);
+    m_note->setTextRole(TextRole::Secondary);
+    m_note->setBackgroundColor(ThemeColor::windowBackground.withAlpha(0.85f));
+    m_note->layout().setPadding(Edge::Horizontal, 8.f);
+    m_note->layout().setPadding(Edge::Vertical, 4.f);
+    m_note->layout().setPositionType(PositionType::Absolute);
+    m_note->layout().setPosition(Edge::Top, Length::points(10.f));
+    m_note->setUserInteractionEnabled(false);
+    addSubview(m_note);
+    setMessage({});
 }
 
 void GameViewportView::setTexture(TextureHandle texture, bool flipVertical) {
@@ -38,11 +50,14 @@ void GameViewportView::setTexture(TextureHandle texture, bool flipVertical) {
     m_image->setHidden(!texture.isValid());
 }
 
-void GameViewportView::setMessage(const std::string &text) {
-    const bool shown = !text.empty();
-    if (shown) { m_message->setText(text); }
-    m_message->setHidden(!shown);
-    m_message->layout().setDisplay(shown ? Display::Flex : Display::None);
+void GameViewportView::setMessage(const std::string &text, bool overFrame) {
+    const auto show = [&text](Label &label, bool shown) {
+        if (shown) { label.setText(text); }
+        label.setHidden(!shown);
+        label.layout().setDisplay(shown ? Display::Flex : Display::None);
+    };
+    show(*m_message, !text.empty() && !overFrame);
+    show(*m_note, !text.empty() && overFrame);
 }
 
 bool GameViewportView::pointerDown(PointerEvent &) {

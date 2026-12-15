@@ -1,5 +1,9 @@
 #include "Panda/GameLogic/Systems/LightingSystem.hpp"
 
+#include "Panda/Assets/MaterialAsset.hpp"
+#include "Panda/Assets/StaticResources.hpp"
+#include "Panda/Base/ColorSpace.hpp"
+#include "Panda/GameLogic/Systems/RenderSystem.hpp"
 #include "Panda/GameLogic/World.hpp"
 #include "Panda/Renderer/PostprocessingPipeline.hpp" // projectSunToScreen
 #include "Panda/Extensions/Extensions.hpp"
@@ -16,33 +20,66 @@ namespace Panda {
 
 namespace {
 
-    // The sun of the world as its component has it: the main directional light, when it is on.
-    // Without one the light stays what it was — dark.
-    void readSun(World &world, DirectionalLightData &sun) {
+    // The main sun of the world, read once for the frame: where its light comes from, and the
+    // component. Without one `light` is null.
+    struct MainSun {
+        const DirectionalLightComponent *light = nullptr;
+        glm::vec3 direction{0.f, 1.f, 0.f}; // towards the sun
+
+        bool shines() const {
+            return light != nullptr && light->isEnabled && light->intensity > 0.f;
+        }
+    };
+
+    MainSun mainSunOf(World &world) {
+        MainSun sun;
         Entity entity = world.findMain<DirectionalLightComponent>();
-        if (!entity.isValid()) { return; }
-        const DirectionalLightComponent &light = entity.getComponent<DirectionalLightComponent>();
-        if (!light.isEnabled || light.intensity <= 0.f) { return; }
+        if (!entity.isValid()) { return sun; }
+        sun.light = &entity.getComponent<DirectionalLightComponent>();
         const glm::mat4 worldTransform = world.getWorldSpaceTransformMatrix(entity);
-        const glm::vec3 forward = glm::normalize(glm::vec3(worldTransform * glm::vec4(0.f, 0.f, -1.f, 0.f)));
-        sun.direction = -forward;
-        sun.color = light.color;
-        sun.intensity = light.intensity;
-        sun.castShadows = light.castShadows;
+        sun.direction = -glm::normalize(glm::vec3(worldTransform * glm::vec4(0.f, 0.f, -1.f, 0.f)));
+        return sun;
     }
 
-    // The lights of the frame: the ambient of the main sky (none without a sky); the main sun,
-    // when it is on; the lamps (point lights and spots), up to RENDERER_MAX_POINT_LIGHTS of those
-    // nearest to the camera (the position and the direction come from the world transform).
-    void collectLights(World &world, const glm::vec3 &cameraPosition, bool withLamps, WorldLightingData &lighting) {
-        if (Entity sky = world.findMain<SkyComponent>(); sky.isValid()) {
-            const SkyComponent &component = sky.getComponent<SkyComponent>();
-            lighting.ambientColor = component.ambientColor;
-            lighting.ambientIntensity = component.ambientIntensity;
+    // The sun as the lit shaders have it: the main directional light, when it is on. Without one
+    // the light stays what it was — dark.
+    void readSun(const MainSun &sun, DirectionalLightData &out) {
+        if (!sun.shines()) { return; }
+        out.direction = sun.direction;
+        out.color = sun.light->color;
+        out.intensity = sun.light->intensity;
+        out.castShadows = sun.light->castShadows;
+    }
+
+    // The main sun as a sky sees it (panda/sky.hlsli): where it stands, also when it is off or
+    // under the horizon — a sky of the night follows it too; its light in linear light.
+    SkySunData skySunOf(const MainSun &sun) {
+        SkySunData sky;
+        if (sun.light == nullptr) { return sky; }
+        sky.direction = sun.direction;
+        sky.present = true;
+        if (sun.shines()) {
+            const Color linear = srgbToLinear(sun.light->color);
+            sky.light = glm::vec3(linear.x, linear.y, linear.z) * sun.light->intensity;
+            sky.intensity = sun.light->intensity;
+        }
+        return sky;
+    }
+
+    // The lights of the frame: the ambient of the sky of the frame (none without a sky); the main
+    // sun, when it is on; the lamps (point lights and spots), up to RENDERER_MAX_POINT_LIGHTS of
+    // those nearest to the camera (the position and the direction come from the world transform).
+    void collectLights(
+        World &world, const MainSun &sun, const SkyComponent *sky, const glm::vec3 &cameraPosition, bool withLamps,
+        WorldLightingData &lighting
+    ) {
+        if (sky != nullptr) {
+            lighting.ambientColor = sky->ambientColor;
+            lighting.ambientIntensity = sky->ambientIntensity;
         } else {
             lighting.ambientIntensity = 0.f;
         }
-        readSun(world, lighting.directionalLight);
+        readSun(sun, lighting.directionalLight);
 
         // A project without the `lamps` feature has none: its shaders do not read them.
         if (!withLamps) { return; }
@@ -109,59 +146,41 @@ namespace {
 
 } // namespace
 
-const WorldLightingData &
-LightingSystem::update(World &world, const glm::mat4 &viewProj, const glm::vec3 &cameraPosition) {
+const WorldLightingData &LightingSystem::update(
+    World &world, const SkyComponent *frameSky, const glm::mat4 &viewProj, const glm::vec3 &cameraPosition
+) {
     PANDA_PROFILE_SCOPE_N("World: lighting");
     // The shader features of the project (ShaderFeatures): each one fills its own data, and one
     // that is off is not collected, fitted or baked — its part stays the data of an empty scene.
     const ShaderFeatureSet &features = ShaderFeatures::enabled();
     m_data = WorldLightingData{};
+    const MainSun mainSun = mainSunOf(world);
     if (features.has(ShaderFeature::Lights)) {
-        collectLights(world, cameraPosition, features.has(ShaderFeature::Lamps), m_data);
+        collectLights(world, mainSun, frameSky, cameraPosition, features.has(ShaderFeature::Lamps), m_data);
     } else {
         // No lights in the project: the scene is unlit — a full white ambient shows the albedo,
         // as the lit shaders of the project do without the lights block (panda/lighting.hlsli).
         m_data.ambientColor = Color(1.f, 1.f, 1.f, 1.f);
         m_data.ambientIntensity = 1.f;
     }
-    Entity mainSky = world.findMain<SkyComponent>();
-    bool skyOfAir = false;
-    if (features.has(ShaderFeature::Environment) && mainSky.isValid()) {
-        const SkyComponent &sky = mainSky.getComponent<SkyComponent>();
-        EnvironmentData &environment = m_data.environment;
-        environment.map = sky.environmentMap.as<TextureAsset>();
-        environment.intensity = sky.environmentIntensity;
-        uint32_t version = 0;
-        if (!environment.map) {
-            // A sky that names no map is the sky of the air: the sun of the world scattered by
-            // the air of the sky. It is drawn into a map that stands where a named one would, so
-            // everything that shows, reflects or is lit by the environment follows the sun.
-            skyOfAir = true;
-            DirectionalLightData sun; // as its component has it, also in a project without lights
-            readSun(world, sun);
-            const glm::vec3 light = glm::vec3(sun.color.r, sun.color.g, sun.color.b) * sun.intensity;
-            m_atmosphere.update(sky.atmosphere, sun.direction, light);
-            environment.map = m_atmosphere.map();
-            version = m_atmosphere.lightVersion();
-            // The sun arrives through the same air: it takes its color from the way down, and a
-            // sun that has set lights nothing and casts no shadows. The sky shows it as a disc.
-            const glm::vec3 arrives =
-                sun.intensity > 0.f ? Atmosphere::sunThroughAir(sky.atmosphere, sun.direction) : glm::vec3(0.f);
-            DirectionalLightData &frameSun = m_data.directionalLight;
-            frameSun.color = Color(frameSun.color.r * arrives.r, frameSun.color.g * arrives.g, frameSun.color.b * arrives.b, frameSun.color.a);
-            if (std::max({arrives.r, arrives.g, arrives.b}) <= 1.0e-5f) { frameSun.intensity = 0.f; }
-            if (sky.atmosphere.sunSize > 0.f) {
-                environment.sunDirection = sun.direction;
-                environment.sunCosine = std::cos(glm::radians(std::min(sky.atmosphere.sunSize, 90.f) * 0.5f));
-                environment.sunRadiance = light * arrives * Atmosphere::DISC_BRIGHTNESS;
-            }
+    // The sky of the frame is drawn under the main sun (the background, panda/sky.hlsli), and into
+    // the environment map of the world: what surfaces reflect, and the light of the sky baked for
+    // the lit shaders — a frame after the map is drawn, when its mips are made. A world without a
+    // sky has no light of it.
+    m_data.skySun = skySunOf(mainSun);
+    if (features.has(ShaderFeature::Environment) && frameSky != nullptr) {
+        m_skyMap.update(*RenderSystem::skyMaterialOf(*frameSky), m_data.skySun);
+        if (const uint32_t version = m_skyMap.lightVersion(); version > 0) {
+            EnvironmentData &environment = m_data.environment;
+            environment.map = m_skyMap.map();
+            m_environment.update(environment.map, version);
+            environment.lighting = m_environment.atlas();
         }
-        // The light of the sky for the lit shaders, baked when the sky gets another map and when
-        // the sky of the air has changed. A world without a sky has no light of it.
-        m_environment.update(environment.map, version);
-        environment.lighting = m_environment.atlas();
+    } else if (m_skyMap.map()) {
+        // The map is let go, and the light of it: a map made later is baked anew.
+        m_skyMap.release();
+        m_environment.release();
     }
-    if (!skyOfAir) { m_atmosphere.release(); }
     if (features.has(ShaderFeature::Ssao)) { m_data.ssao = m_screenOcclusion; }
     m_data.cameraPosition = cameraPosition;
     const DirectionalLightData &sun = m_data.directionalLight;
@@ -181,10 +200,9 @@ LightingSystem::update(World &world, const glm::mat4 &viewProj, const glm::vec3 
     shadowSettings.slopeBias = shadows.slopeBias;
     shadowSettings.normalOffset = shadows.normalOffset;
     shadowSettings.receiverBias = shadows.receiverBias;
-    if (Entity sun = world.findMain<DirectionalLightComponent>(); sun.isValid()) {
-        const DirectionalLightComponent &light = sun.getComponent<DirectionalLightComponent>();
-        shadowSettings.strength = light.shadowStrength;
-        shadowSettings.softness = light.shadowSoftness;
+    if (mainSun.light != nullptr) {
+        shadowSettings.strength = mainSun.light->shadowStrength;
+        shadowSettings.softness = mainSun.light->shadowSoftness;
     }
     const glm::vec3 shadowLight = sun.castShadows && sun.intensity > 0.f ? sun.direction : glm::vec3(0.f);
     if (m_shadowMap.update(shadowSettings, viewProj, cameraPosition, shadowLight)) {

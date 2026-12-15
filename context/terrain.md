@@ -53,9 +53,12 @@ Key decisions:
   registry) is drawn in IDS and SHADOW_DEPTH with the terrain programs; flora goes through the
   generic `submitInstanced`.
 - What stands at a point of a mesh layer or a tree layer is an `InstancedModel` (the core): an
-  imported mesh, or — a tree layer with a `prefab` — the meshes of the prefab, each at its place
-  under the root; a block keeps a stream of matrices per place. The colliders of a tree prefab
-  are shapes of the body of the terrain, per tree (`TerrainPhysics`, `context/prefabs.md`).
+  imported mesh, or — a tree layer with a `world` — the meshes of that world, each at its place
+  under the root; a block keeps a stream of matrices per place. What else of the world of a tree
+  works on copies — its colliders, its emitters — the terrain places as copies of it
+  (`TerrainCopies`: the trees of a layer in groups of 64 × 64 m; an edit of the trees or of the
+  relief places the groups of its cells again; `context/instances.md`, "Copies that are not
+  entities").
 
 **Runtime textures are ordinary `AssetRef<TextureAsset>`** created with
 `AssetHandler::createRuntimeAsset` (ids from 0xF0000000; the owner holds the reference; content
@@ -152,7 +155,7 @@ names a list):
 |---|---|---|
 | Positions | the layer FILL: deterministic scattering (`scatterGrass`: jittered grid plus hash, probability = placement weight), never stored — or, with `placement` Points, the points of the layer in the grass list of the asset | POINTS `FloraPoint {x, z, yaw, scale, layer}` in the tree list (`FloraPoints`, stored in `.terrain`); the height is not stored, the root is placed on the relief when a block is built |
 | Placement | `placement`: Procedural (soil, height, noise patches: `noiseCoverage` is the share of the ground the patches take — `noisePatchThreshold`) / Painted (a channel of the terrain RGBA mask) / Combined (rules plus brush, neutral 128) / Points (the Grass brush plants and erases the plants themselves); slope applies to the fills | the Trees brush (planting with a minimum step, erasing) and one-off planting by rules, `TerrainTreeScatter::scatter(TreeScatterRules)`; the rules are not stored in the asset |
-| Kind | `kind`: Tuft (built-in blades of the colors of the layer's `grain`) / Mesh (mat4 instances: exported grass tufts, flowers, bushes; `spacing` ≥ 0.2 m, `castShadows`) | a prefab, or a mesh plus an override material; `imposter`, `canopyDensity` (Occlusion Volume), `scaleMin/Max` (the spread of NEW points) |
+| Kind | `kind`: Tuft (built-in blades of the colors of the layer's `grain`) / Mesh (mat4 instances: exported grass tufts, flowers, bushes; `spacing` ≥ 0.2 m, `castShadows`) | a world, or a mesh plus an override material; `imposter`, `canopyDensity` (Occlusion Volume), `scaleMin/Max` (the spread of NEW points) |
 | Distance | drawn up to the grass distance; beyond it the layer goes on as its far look on the ground (below) | a billboard with a baked atlas up to the ceiling of the impostor zone |
 | Rendering | a static stream of instances per block: a block is one draw of the layer | the trees of a layer in sight of a pass as one stream made for the frame: a draw per mesh of a kind of tree |
 
@@ -219,10 +222,7 @@ names a list):
   so a block keeps where its trees stand, and a pass (the scene, each shadow cascade) gathers
   the trees of a layer in its reach and frustum into ONE stream in the transient buffer of the
   frame: a draw per mesh of a kind of tree, whatever the number of blocks; the culling stays by
-  blocks, each taken with what its plants reach past it (their width). The leaves the trees drop
-  (`FloraLeafFall`, `context/vegetation.md`, "Leaf fall") are one more stream of the scene pass
-  per kind that sheds at the year of the frame: the trees within its reach, a block taken with
-  the drift of the wind as well. Billboards are quads — thousands of them cost the GPU nothing — so their cells are
+  blocks, each taken with what its plants reach past it (their width). Billboards are quads — thousands of them cost the GPU nothing — so their cells are
   large: 1024 m superblocks (`SUPER_BLOCK_SIZE`) up to `imposterRange()` = min(map diagonal,
   `FloraDistances::imposter`), as large as a rebuild after an edit of their trees allows;
   billboards dissolve at 0.8..1.0 of the radius. Shadows are cast by trees, their billboards and

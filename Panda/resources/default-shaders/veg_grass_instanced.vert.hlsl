@@ -4,6 +4,7 @@
 // branch).
 
 #include "panda/draw.hlsli"
+#include "panda/instance.hlsli"
 
 #include "panda/fields/veg_grass.hlsli"
 
@@ -20,12 +21,7 @@ struct VSInput {
     float4 color : COLOR0;
     float light : TEXCOORD1;
     uint id : TEXCOORD2;
-    // Instance data (second vertex stream, per-instance step): the columns of the instance
-    // transform matrix (glm column-major). The locations continue the vertex ones.
-    float4 iModel0 : TEXCOORD3;
-    float4 iModel1 : TEXCOORD4;
-    float4 iModel2 : TEXCOORD5;
-    float4 iModel3 : TEXCOORD6;
+    PANDA_INSTANCE_INPUTS // the instance: a matrix of the stream, or a particle (panda/instance.hlsli)
 };
 
 struct VSOutput {
@@ -54,23 +50,25 @@ float3 grassWindOffset(float3 worldPos, float windWeight) {
 
 VSOutput main(VSInput input) {
     VSOutput output;
-    // The rows of the assembled matrix = the glm columns → this is the transposed instance matrix;
-    // mul(row-vector, M^T) is equivalent to M * v.
-    float4x4 instMtx = float4x4(input.iModel0, input.iModel1, input.iModel2, input.iModel3);
+    // The rows of the instance matrix are its columns (panda/instance.hlsli): mul(row-vector, M^T)
+    // is equivalent to M * v.
+    const float4x4 instMtx = instanceMatrix(input);
     float4 localPos = mul(float4(input.position, 1.0), instMtx);
     float3 localNormal = mul(input.normal, (float3x3) instMtx);
     // Tuft root (instance position) in world space: the CSM shadow in the fragment shader + the
     // per-tuft dissolve.
-    const float3 instanceRoot = float3(input.iModel3.x, input.iModel3.y, input.iModel3.z);
+    const float3 instanceRoot = instMtx[3].xyz;
     const float3 rootWorld = mul(modelMtx, float4(instanceRoot, 1.0)).xyz;
     // Per-tuft dissolve towards the far boundary of the layer (as in Tuft): a stable threshold
     // from the world position of the root — tufts leave one by one, without a block step; each
     // one shrinks into its root over 15% of the fade zone before its threshold (no popping), the
-    // remaining ones get smaller smoothly. The grassFade default is "do not fade out" (the Lab
-    // preview, ordinary worlds); the distances are set by the terrain as a runtime field.
+    // remaining ones get smaller smoothly. Only the tufts a system scatters fade: tufts that are
+    // entities drawn together stay as they are alone (DrawUbo::instanceCopies). The grassFade
+    // default is "do not fade out" (the Lab preview, ordinary worlds); the distances are set by
+    // the terrain as a runtime field.
     float heightColor = input.color.a; // height fraction of the root→tip gradient
     [branch]
-    if (grassFade.y > 0.001 && grassFade.y < 1.0e5) {
+    if (instanceCopies.x > 0.5 && grassFade.y > 0.001 && grassFade.y < 1.0e5) {
         const float cameraDistance = distance(rootWorld, cameraPosition.xyz);
         const float fadeT =
             saturate((cameraDistance - grassFade.x) / max(grassFade.y - grassFade.x, 0.001));
@@ -97,7 +95,7 @@ VSOutput main(VSInput input) {
     output.fragTexCoord = input.texCoord;
     // fragColor.rgb is the TINT CHANNEL (the grass fragment shader does not read the vertex rgb):
     // jitter per tuft by the root; a is the height fraction of the gradient, as before.
-    output.fragColor = float4(instanceTint(rootWorld.xz), heightColor);
+    output.fragColor = float4(instanceCopies.x > 0.5 ? instanceTint(rootWorld.xz) : float3(1.0, 1.0, 1.0), heightColor);
     output.fragLight = input.light;
     output.fragId = input.id;
     output.rootPos = rootWorld;

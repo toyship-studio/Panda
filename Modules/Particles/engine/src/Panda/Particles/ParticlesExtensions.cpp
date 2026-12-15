@@ -27,13 +27,15 @@ namespace {
         dto.startColor = emitter.startColor;
         dto.endColor = emitter.endColor;
         dto.maxParticles = emitter.maxParticles;
-        dto.texture = emitter.texture.getId();
+        dto.material = emitter.material.getId();
         dto.worldSpace = emitter.worldSpace;
         dto.emitRadius = emitter.emitRadius;
         dto.turbulence = emitter.turbulence;
-        dto.prefab = emitter.prefab.getId();
+        dto.world = emitter.world.getId();
         dto.orientation = static_cast<uint32_t>(emitter.orientation);
         dto.spinDegrees = emitter.spinDegrees;
+        dto.reach = emitter.reach;
+        dto.drawDistance = emitter.drawDistance;
         encoder.encode("particleEmitterComponent", dto);
     }
 
@@ -54,23 +56,28 @@ namespace {
         emitter.startColor = dto.startColor;
         emitter.endColor = dto.endColor;
         emitter.maxParticles = dto.maxParticles;
-        emitter.texture = AssetRef<Asset>(dto.texture);
+        emitter.material = AssetRef<Asset>(dto.material);
         emitter.worldSpace = dto.worldSpace;
         emitter.emitRadius = dto.emitRadius;
         emitter.turbulence = dto.turbulence;
-        emitter.prefab = AssetRef<Asset>(dto.prefab);
-        emitter.orientation = dto.orientation <= static_cast<uint32_t>(ParticleOrientation::Emitter)
+        emitter.world = AssetRef<Asset>(dto.world);
+        emitter.orientation = dto.orientation <= static_cast<uint32_t>(ParticleOrientation::Camera)
                                   ? static_cast<ParticleOrientation>(dto.orientation)
-                                  : ParticleOrientation::Velocity;
+                                  : ParticleOrientation::Camera;
         emitter.spinDegrees = dto.spinDegrees;
+        emitter.reach = dto.reach;
+        emitter.drawDistance = dto.drawDistance;
     }
 
 } // namespace
 
 void registerExtensions(Extensions &extensions) {
-    extensions.components.add(
-        componentType<ParticleEmitterComponent>("particleEmitterComponent", encodeEmitter, decodeEmitter)
-    );
+    ComponentType emitter =
+        componentType<ParticleEmitterComponent>("particleEmitterComponent", encodeEmitter, decodeEmitter);
+    // The copies of a world (the trees of a terrain layer) emit as the emitter of the world does.
+    emitter.copies.place = placeCopies;
+    emitter.copies.clear = clearCopies;
+    extensions.components.add(std::move(emitter));
     extensions.worldSystems.add(worldSystem());
     extensions.resourceProviders.add(Resources::provider());
     extensions.scriptHostApis.add(scriptHostApiTable());

@@ -62,10 +62,10 @@ void buildEmitterSection(CollapsibleSection &section, const ComponentInspectorCo
     addNumberRow(section, "Rate (1/s)", 0.f, 5000.f, data->rate, [data, emit](float v) { data->rate = v; emit(); }, "rate");
     addColorRow(section, "Start Color", data->startColor, [data, emit](const Panda::Color &c) { data->startColor = c; emit(); },
                 "startColor");
-    addAssetRow(section, "Texture", "texture", static_cast<uint32_t>(data->texture.getId()), [data, emit](uint32_t id) {
-        data->texture = assetRefOf(id);
+    addAssetRow(section, "Material", "material", static_cast<uint32_t>(data->material.getId()), [data, emit](uint32_t id) {
+        data->material = assetRefOf(id);
         emit();
-    }, "texture");
+    }, "material");
 }
 
 void ParticlesEditor::registerExtensions(EditorExtensions &extensions) {
@@ -100,9 +100,9 @@ the text of the component (`ComponentFields`), for every section alike:
 
 - **several targets** — the field differs among them: the row says so and its editor shows "—"
   in place of the primary value (per axis in a vector row);
-- **an instance of a prefab** — the field is the instance's own: the row takes the accent
-  color and a bar, and its right-click menu offers Revert to Prefab, Apply to Prefab and Apply
-  Forced.
+- **an instance of a placed world** — the field is the instance's own: the row takes the
+  accent color and a bar, and its right-click menu offers Revert, Apply to the placed world and
+  Apply Forced.
 
 ```cpp
 addNumberRow(section, "Radius", 0.001f, 1000.f, data->radius, [data, emit](float v) { data->radius = v; emit(); }, "radius");

@@ -81,9 +81,9 @@ public:
     // ---- The world the panels show. The application tells when it is another one.
     void setWorld(Panda::World *world);       // a project opened: the world of the panels, the assets of the project
     void setActiveWorld(Panda::World *world); // Play / Stop / another world in front: the panels show this one
-    // The document in front: its name is the root of the Hierarchy. `prefabRoot` — of a prefab:
-    // its root entity, the one tree the Hierarchy shows (0 — a world: all of it).
-    void setWorldDisplayName(const std::string &name, Panda::UUID prefabRoot);
+    // The document in front: its name, and `root` — the root entity of its world, the one tree the
+    // Hierarchy shows (0 — all of the world under its name: Play).
+    void setWorldDisplayName(const std::string &name, Panda::UUID root);
     // Another world, another project or none: the navigation history points at what is gone — it
     // is cleared; a viewport session of the previous world ends.
     void worldContextChanged();
@@ -137,9 +137,10 @@ public:
     void setViewportHelperLines(std::vector<Panda::HelperLine> lines) {
         if (m_viewportView) { m_viewportView->setHelperLines(std::move(lines)); }
     }
-    // The Game: a caption over the frame (empty — none), the keyboard focus of the game.
-    void setGameViewportMessage(const std::string &text) {
-        if (m_gameView) { m_gameView->setMessage(text); }
+    // The Game: what its surface says (GameViewportView::setMessage; empty — nothing), the
+    // keyboard focus of the game.
+    void setGameViewportMessage(const std::string &text, bool overFrame) {
+        if (m_gameView) { m_gameView->setMessage(text, overFrame); }
     }
     bool isGameViewportFocused() const {
         return m_gameView && m_gameView->isFocused();

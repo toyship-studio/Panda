@@ -35,6 +35,14 @@ extra language. Panda takes the lean, text-first, C++ position.
 
 - Prefer removing a concept to adding one; prefer one mechanism that covers the cases to several
   special ones. Substantial complexity is a reason to stop and discuss.
+- **Mechanisms in the engine, looks in the projects** (the author, December 2026). The starter
+  project is minimal and every part of it can be changed: nothing is decided for the artist or
+  the developer for good. A look or a behaviour — a sky model, an effect such as falling leaves,
+  a style of shading — is built by a project, in the example projects (PandaExamples) first, from
+  general mechanisms of the engine (shaders and materials of the project, scripts, and the
+  mechanisms the engine grows for such content); a user copies it and changes it. The engine
+  keeps only what a project cannot express (the passes of a frame, such as the shadows) and
+  exposes its choices as settings or as includes a project shader can replace.
 - A capability is opt-in per project and pays nothing when it is off (modules on registries,
   world systems, the standard shader data blocks). Default sets exist so a new project works, but
   the switches are visible and honest about cost.

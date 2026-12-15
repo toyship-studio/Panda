@@ -15,9 +15,9 @@ class FileDocuments;
 // A world and its `.world` file. The editor keeps any number of worlds open, a tab each, one of
 // them active (FileDocuments). The document owns the world: closing the document drops it.
 //
-// A prefab is a document of the same kind (context/prefabs.md): its `.prefab` file holds one
-// tree of entities, and the document holds them in a world of their own — edited like any
-// world, never played. What tells the two apart is the file (isPrefab).
+// A world has one root (context/instances.md): the document keeps it — everything of the world
+// stands under it, it is not deleted, duplicated or moved out, and it is what an instance of the
+// world in another one is made of.
 class WorldFile final : public FileDocument {
 public:
     WorldFile(FileDocuments &owner, uint32_t id);
@@ -31,16 +31,9 @@ public:
     }
     // The file as a tab shows it; "Untitled World" for a world without one.
     std::string name() const;
-    // The document of a prefab: the world holds the entities of its file, under one root.
-    static bool isPrefabFile(const path_t &path) {
-        return path.extension() == ".prefab";
-    }
-    bool isPrefab() const {
-        return isPrefabFile(m_path);
-    }
-    // The root of the prefab: the entity its file starts with. Everything of the prefab stands
-    // under it, and it is what an instance is made of. Invalid — the document is a world.
-    Entity prefabRoot();
+    // The root of the world: the entity its file starts with. Everything of the world stands
+    // under it. Invalid only while a world is being made.
+    Entity root();
 
     std::string title() const override;
     path_t path() const override {
@@ -59,9 +52,8 @@ public:
     // follow. A file that cannot be read leaves the world and its path as they were.
     bool read(const path_t &path);
     bool write(const path_t &path);
-    // The text the file of the document would get now (a prefab: the tree of its root). false —
-    // there is nothing to write (a prefab without its root).
-    bool text(std::string &text);
+    // The text the file of the document would get now.
+    std::string text();
     // The unsaved edits of another session come back (DocumentBackups): the world from the copy
     // of its text, as edits of the file at `path` (empty — a world without a file) made over the
     // file as it was at `stamp` — so a file changed on disk since then is asked about at Save.
@@ -69,7 +61,7 @@ public:
     const DiskStamp &stamp() const {
         return m_stamp;
     }
-    // How a question names the document of a file: `world "Forest"`, `prefab "Tree"`.
+    // How a question names the document of a file: `world "Forest"`.
     static std::string titleOf(const path_t &path);
     // The file was moved or renamed (the Content Browser): the document follows it, unsaved edits
     // and all — it is the same file under another name, so the stamp is of the new path.
@@ -101,7 +93,7 @@ private:
     World m_world;
     path_t m_path;
     DiskStamp m_stamp;
-    UUID m_prefabRoot = 0; // of a prefab: its root entity
+    UUID m_root = 0; // the root entity of the world
     EditorCameraSettings m_camera;
     bool m_hasCamera = false; // false — the world was not shown yet: the camera stays where it is
 };

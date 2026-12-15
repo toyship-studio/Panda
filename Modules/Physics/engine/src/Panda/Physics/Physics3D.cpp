@@ -1,4 +1,5 @@
 #include "Panda/Physics/Physics3D.hpp"
+#include "Panda/Extensions/ComponentTypes.hpp"
 #include "Panda/GameLogic/World.hpp"
 #include "Panda/Physics/Box3DHandles.hpp"
 #include "Panda/Physics/MeshColliderGeometry.hpp"
@@ -904,18 +905,67 @@ void Physics3D::addShapesOf(
     }
 }
 
-void Physics3D::addStaticShapes(
-    const b3BodyId &body, Entity owner, const glm::vec3 &position, const glm::quat &rotation, const glm::vec3 &scale,
-    std::vector<b3ShapeId> &outShapes, std::vector<std::shared_ptr<MeshColliderCook>> &outCooks
-) {
-    if (!isInitialized() || !owner.isValid()) { return; }
-    createShapes(body, true, owner, Entity(), false, position, rotation, scale, &outShapes, outCooks);
+void Physics3D::placeCopies(const CopyGroup &group, uint32_t kinds) {
+    if (!isInitialized() || !group.part.isValid() || group.count == 0) { return; }
+    Entity owner = m_world->getById(group.owner);
+    if (!owner.isValid()) { return; }
+    auto [found, made] = m_copies.try_emplace(group.owner);
+    CopiesBody &copies = found->second;
+    b3BodyId body;
+    if (made) {
+        // At the origin, unturned: the shapes are placed where the copies stand in the world.
+        b3BodyDef bodyDef = b3DefaultBodyDef();
+        bodyDef.type = b3_staticBody;
+        body = b3CreateBody(intToB3WorldId(m_physicsWorldId), &bodyDef);
+        memcpy(copies.body, &body, sizeof(b3BodyId));
+        m_bodyEntityMap[body.index1] = owner;
+    } else {
+        memcpy(&body, copies.body, sizeof(b3BodyId));
+    }
+    CopiesGroup &shapesOfGroup = copies.groups[group.key];
+    std::vector<b3ShapeId> shapes;
+    for (uint32_t i = 0; i < group.count; i++) {
+        const Pose pose = group.copies[i] * group.partPose;
+        createShapes(
+            body, true, group.part, Entity(), false, pose.position, pose.rotation, pose.scale, &shapes,
+            shapesOfGroup.cooks, kinds
+        );
+    }
+    static_assert(sizeof(b3ShapeId) == sizeof(uint64_t), "a shape id is kept packed");
+    for (const b3ShapeId &shape : shapes) {
+        uint64_t packed = 0;
+        memcpy(&packed, &shape, sizeof(b3ShapeId));
+        shapesOfGroup.shapes.push_back(packed);
+    }
+}
+
+void Physics3D::clearCopies(UUID owner, uint64_t key) {
+    const auto found = m_copies.find(owner);
+    if (found == m_copies.end()) { return; }
+    CopiesBody &copies = found->second;
+    if (key != CopyGroup::EVERY_GROUP) {
+        const auto group = copies.groups.find(key);
+        if (group == copies.groups.end()) { return; }
+        for (uint64_t packed : group->second.shapes) {
+            b3ShapeId shape;
+            memcpy(&shape, &packed, sizeof(b3ShapeId));
+            if (b3Shape_IsValid(shape)) { b3DestroyShape(shape, false); }
+        }
+        copies.groups.erase(group); // the geometry after the shapes that point into it
+        if (!copies.groups.empty()) { return; }
+    }
+    // The body with what is left of its shapes, then their geometry.
+    b3BodyId body;
+    memcpy(&body, copies.body, sizeof(b3BodyId));
+    m_bodyEntityMap.erase(body.index1);
+    if (b3Body_IsValid(body)) { b3DestroyBody(body); }
+    m_copies.erase(found);
 }
 
 void Physics3D::createShapes(
     const b3BodyId &bodyId, bool staticBody, Entity owner, Entity named, bool remember,
     const glm::vec3 &relativePosition, const glm::quat &relativeRotation, const glm::vec3 &scale,
-    std::vector<b3ShapeId> *outShapes, std::vector<std::shared_ptr<MeshColliderCook>> &outCooks
+    std::vector<b3ShapeId> *outShapes, std::vector<std::shared_ptr<MeshColliderCook>> &outCooks, uint32_t kinds
 ) {
     const b3Quat frameRotation = toB3Quat(relativeRotation);
     // Common properties of a collider shape (density/friction/restitution/sensor + events for
@@ -944,7 +994,7 @@ void Physics3D::createShapes(
     // A point of the owner's local space in the body's: the offsets of the colliders are not scaled
     // (the sizes are), as they never were.
     auto placed = [&](const glm::vec3 &localPoint) { return toB3Vec3(relativePosition + relativeRotation * localPoint); };
-    if (owner.hasComponent<BoxCollider3DComponent>()) {
+    if ((kinds & BOX_COLLIDERS) != 0 && owner.hasComponent<BoxCollider3DComponent>()) {
         auto &bc3d = owner.getComponent<BoxCollider3DComponent>();
         const glm::vec3 half = glm::abs(bc3d.size) * scale;
         const b3Transform boxFrame = {placed(bc3d.offset), frameRotation};
@@ -952,7 +1002,7 @@ void Physics3D::createShapes(
         b3ShapeDef shapeDef = makeShapeDef(bc3d.isSensor, bc3d.density, bc3d.friction, bc3d.restitution);
         made(b3CreateHullShape(bodyId, &shapeDef, &boxHull.base), bc3d.runtimeData);
     }
-    if (owner.hasComponent<SphereCollider3DComponent>()) {
+    if ((kinds & SPHERE_COLLIDERS) != 0 && owner.hasComponent<SphereCollider3DComponent>()) {
         auto &sc3d = owner.getComponent<SphereCollider3DComponent>();
         b3Sphere sphere;
         sphere.center = placed(sc3d.offset);
@@ -960,7 +1010,7 @@ void Physics3D::createShapes(
         b3ShapeDef shapeDef = makeShapeDef(sc3d.isSensor, sc3d.density, sc3d.friction, sc3d.restitution);
         made(b3CreateSphereShape(bodyId, &shapeDef, &sphere), sc3d.runtimeData);
     }
-    if (owner.hasComponent<CapsuleCollider3DComponent>()) {
+    if ((kinds & CAPSULE_COLLIDERS) != 0 && owner.hasComponent<CapsuleCollider3DComponent>()) {
         auto &cc3d = owner.getComponent<CapsuleCollider3DComponent>();
         // The capsule axis is the local Y of its entity: the radius is scaled by XZ, the half-height
         // — by Y (as in Unity).
@@ -974,7 +1024,7 @@ void Physics3D::createShapes(
         b3ShapeDef shapeDef = makeShapeDef(cc3d.isSensor, cc3d.density, cc3d.friction, cc3d.restitution);
         made(b3CreateCapsuleShape(bodyId, &shapeDef, &capsule), cc3d.runtimeData);
     }
-    if (owner.hasComponent<MeshCollider3DComponent>()) {
+    if ((kinds & MESH_COLLIDERS) != 0 && owner.hasComponent<MeshCollider3DComponent>()) {
         auto &mc3d = owner.getComponent<MeshCollider3DComponent>();
         b3ShapeId shapeId = b3_nullShapeId;
         std::shared_ptr<MeshColliderCook> cook = cookMeshCollider(owner, mc3d);
@@ -1546,6 +1596,7 @@ void Physics3D::shutdown() {
     m_leaving.clear();
     m_joints.clear();
     m_meshCooks.clear(); // after the world: the mesh shapes referenced the cooked data
+    m_copies.clear();    // the bodies of the copies went with the world, their geometry after them
     m_writePass = 0;
     m_stepping = false;
     m_world = nullptr;

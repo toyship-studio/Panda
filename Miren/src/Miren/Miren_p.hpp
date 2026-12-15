@@ -623,6 +623,10 @@ struct Context {
         m_submit->setInstanceBuffer(handle, layoutHandle, offset, count);
     }
 
+    void setInstanceCount(uint32_t count) {
+        m_submit->setInstanceCount(count);
+    }
+
     void discard() {
         m_submit->resetCurrentDrawCall();
     }

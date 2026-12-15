@@ -374,11 +374,11 @@ void EditorMcp::registerTools() {
     });
     m_server.addTool({
         "open_world",
-        "Opens a world file of the project — or a prefab file — in a tab of the editor and makes it the document "
-        "in front: the one the viewports and the Hierarchy show. A world is what Play runs; a prefab is edited "
-        "the same way and never played (`status` marks it `prefab`). Stops the game if it plays.",
+        "Opens a world file of the project in a tab of the editor and makes it the document in front: the one "
+        "the viewports and the Hierarchy show and Play runs. A world placed in other worlds (a lamp, a tree) "
+        "opens the same way. Stops the game if it plays.",
         R"({"type":"object","properties":{)"
-        R"("path":{"type":"string","description":"The .world or .prefab file: relative to the project folder (Assets/world.world, Assets/Prefabs/Lamp.prefab) or absolute."}},)"
+        R"("path":{"type":"string","description":"The .world file: relative to the project folder (Assets/world.world, Assets/Parts/Lamp.world) or absolute."}},)"
         R"("required":["path"]})",
         [this](const Rain::Value &arguments) { return openWorld(arguments); },
     });
@@ -398,8 +398,8 @@ void EditorMcp::registerTools() {
         "show",
         "Brings a part of the editor in front, as a click of the user would, so that a `screenshot` of the "
         "`window` shows it. One of: `panel` — a panel by its id (hierarchy and inspector are the columns of the "
-        "world tab); `settings` — the settings; `asset` — opens an asset as a double click does: a world or a "
-        "prefab in its world tab, an asset with a form in its tab (a material with its preview, a texture, a "
+        "world tab); `settings` — the settings; `asset` — opens an asset as a double click does: a world in "
+        "its world tab, an asset with a form in its tab (a material with its preview, a texture, a "
         "mesh); `entity` — selects an entity of the active world by its name: the inspector of the world tab "
         "shows it.",
         R"({"type":"object","properties":{)"
@@ -607,7 +607,6 @@ Mcp::PendingResult EditorMcp::status() {
         const path_t relative = world->path().empty() ? path_t() : std::filesystem::relative(world->path(), projectPath, error);
         item.add("file", error ? world->path().string() : relative.generic_string());
         item.add("active", world.get() == m_editor.documents().activeWorld());
-        if (world->isPrefab()) { item.add("prefab", true); } // a prefab open in a tab: edited like a world, never played
         item.add("unsaved", world->isDirty());
         item.add("changedOnDisk", world->isChangedOnDisk());
         worlds.push(std::move(item));
@@ -1030,7 +1029,7 @@ Mcp::PendingResult EditorMcp::camera(const Rain::Value &arguments) {
 Mcp::PendingResult EditorMcp::openWorld(const Rain::Value &arguments) {
     if (!hasProject()) { return Mcp::ready(Mcp::ToolResult::error("No project is open in the editor")); }
     const std::string name = Mcp::stringArgument(arguments, "path");
-    if (name.empty()) { return Mcp::ready(Mcp::ToolResult::error("path is the .world or .prefab file to open")); }
+    if (name.empty()) { return Mcp::ready(Mcp::ToolResult::error("path is the .world file to open")); }
     path_t file(name);
     if (file.is_relative()) { file = m_editor.project().getOpenedProjectPath() / file; }
     file = file.lexically_normal();

@@ -6,7 +6,6 @@
 #include <Panda/Assets/Base/AssetImporterBase.hpp>
 #include <Panda/Assets/ImportedMeshAsset.hpp>
 #include <Panda/Assets/MaterialAsset.hpp>
-#include <Panda/Assets/StaticResources.hpp>
 #include <Panda/GameLogic/GameContext.hpp>
 #include <Panda/Renderer/PrimitiveMeshes.hpp>
 #include <Panda/Renderer/Vertex.hpp>
@@ -64,16 +63,14 @@ PreviewStage::PreviewStage() {
 
 // The studio: a plain daylight sky lights the subject and is reflected by it (it is not drawn:
 // the picture is composed over the form), a little flat fill, a key light from the upper right of
-// the first view. The sky is a map — the gradient of the engine — not the sky of the air: the
-// key light is a lamp of a studio, not a sun low over a horizon, and the subject keeps its own
-// colors. The light stands still while the camera orbits — the far side of the subject is its
-// shaded side. No shadows, no fog, no camera of its own (so no ambient occlusion), nothing that
-// occludes: a picture of an asset, not of a place.
+// the first view. The sky is the default sky material — the studio picture of the engine — so
+// the subject keeps its own colors. The light stands still while the camera orbits — the far side
+// of the subject is its shaded side. No shadows, no fog, no camera of its own (so no ambient
+// occlusion), nothing that occludes: a picture of an asset, not of a place.
 void PreviewStage::setUpStudio() {
     Entity sky = m_world.instantiateEntity();
     sky.setName("Studio Sky");
     SkyComponent &light = sky.addComponent<SkyComponent>();
-    light.environmentMap = AssetRef<Asset>(StaticResources::studioSkyTexture.getId());
     light.ambientIntensity = 0.1f;
 
     Entity key = m_world.instantiateEntity();

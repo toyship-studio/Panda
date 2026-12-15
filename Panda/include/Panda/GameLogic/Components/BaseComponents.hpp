@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Panda/Renderer/AtmosphereSettings.hpp"
 #include "Panda/Renderer/FogSettings.hpp"
 #include "Panda/Renderer/Tonemap.hpp"
 #include "Panda/Base/Base.hpp"
@@ -153,7 +152,7 @@ struct RuntimeMeshComponent final {
 // of a script — a sky of the night in the place of the day's, the camera of a cutscene). The
 // world uses its main one (World::findMain). A component of such a kind added to a world that
 // has none is the main one; one added next to the main one is a spare, and so is a copy that
-// joins the world — a duplicate, a paste, an instance of a prefab (World::joinAsSpares). Two
+// joins the world — a duplicate, a paste, an instance of a world (World::joinAsSpares). Two
 // main ones are a mistake only a file written by hand can hold: the reader of a world says so,
 // and so does the editor.
 
@@ -233,17 +232,11 @@ struct ScriptListComponent final {
 // against black.
 struct SkyComponent final {
     bool isMain = true;
-    // The material of the sky; empty — the default sky: it shows the environment map.
+    // The material of the sky (context/lighting.md, "The sky"): its shader gives the light that
+    // comes from a direction. It is the background of a view and, drawn into the environment map
+    // of the world, what surfaces reflect and the light of the sky. Empty — the default sky: a
+    // plain picture (BuiltinAsset::SKY_MATERIAL).
     AssetRef<Asset> material;
-    // The environment map (an equirectangular texture, LDR or .hdr): distributed as the system
-    // texture environmentMap — the default sky shows it, PBR reflects it, and the light of it is
-    // baked for the lit shaders. Empty — the sky of the air: the engine draws the map from the
-    // sun of the world (the main directional light) scattered by `atmosphere`, the sun takes
-    // its color from the way through that air, and both follow the sun as it moves. Intensity —
-    // the exposure of the map (the sky and its light together: a night dims it).
-    AssetRef<Asset> environmentMap;
-    float environmentIntensity = 1.f;
-    AtmosphereSettings atmosphere; // the air of a sky without a map
     // A flat light from everywhere, added to the light of the sky.
     Color ambientColor = Color(1.f, 1.f, 1.f, 1.f);
     float ambientIntensity = 0.12f;

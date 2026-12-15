@@ -10,7 +10,6 @@
 #include "Panda/Assets/ImportedMeshAsset.hpp"
 #include "Panda/Assets/PostprocessingAsset.hpp"
 #include "Panda/Assets/WorldAsset.hpp"
-#include "Panda/Prefabs/PrefabAsset.hpp"
 #include "Panda/Serialization/WorldMapper.hpp"
 #include "Panda/Extensions/Extensions.hpp"
 #include "Panda/GameLogic/GameContext.hpp"
@@ -146,18 +145,6 @@ Asset *AssetHandlerRuntime::loadInternal(AssetId id, bool forcedReload) {
             asset = F_NEW(m_allocator, ShaderAsset)();
             LOG_ERROR("RUNTIME: Shader %u cooked files not found", (uint32_t)id);
         }
-    } else if (loadedType == AssetType::PREFAB) {
-        // The entities of the prefab as the cook wrote them — plain ones, in binary — in the
-        // world of the asset: what World::instantiate copies.
-        PrefabAsset *prefab = F_NEW(m_allocator, PrefabAsset)();
-        asset = prefab;
-        const path_t prefabPath = m_runtimeDataPath / entryPath;
-        const std::unique_ptr<std::istream> file = GameFiles::open(prefabPath);
-        if (file && WorldMapper::load(prefab->world(), m_binaryDecoder, *file)) {
-            LOG_INFO("RUNTIME: Loaded prefab %u from %s", (uint32_t)id, entryPath.string().c_str());
-        } else {
-            LOG_ERROR("RUNTIME: Prefab %u not found at %s", (uint32_t)id, entryPath.string().c_str());
-        }
     } else if (loadedType == AssetType::MATERIAL) {
         path_t materialPath = m_runtimeDataPath / entryPath;
         MaterialDataDto dataDto;
@@ -171,9 +158,11 @@ Asset *AssetHandlerRuntime::loadInternal(AssetId id, bool forcedReload) {
                     "RUNTIME: Material %u shader %u missing, falling back", (uint32_t)id, (uint32_t)dataDto.shader
                 );
             }
+            // The parent is found when a field is drawn: a parent loaded here would load its own,
+            // and a circle a file makes would never end.
             MaterialData data;
             AssetsMapper::toData(data, dataDto);
-            asset = F_NEW(m_allocator, MaterialAsset)(data, shader);
+            asset = F_NEW(m_allocator, MaterialAsset)(data, shader, AssetRef<MaterialAsset>(dataDto.parent.value_or(0)));
             LOG_INFO("RUNTIME: Loaded material %u from %s", (uint32_t)id, materialPath.string().c_str());
         } else {
             asset = F_NEW(m_allocator, FallbackMaterialAsset)();
@@ -206,7 +195,18 @@ Asset *AssetHandlerRuntime::loadInternal(AssetId id, bool forcedReload) {
             LOG_ERROR("RUNTIME: Mesh %u not found at %s", (uint32_t)id, entryPath.string().c_str());
         }
     } else if (loadedType == AssetType::WORLD) {
-        asset = F_NEW(m_allocator, WorldAsset)();
+        // The template of the world, read when it is first asked for — a world a game only goes
+        // to (RuntimeProjectLoader::loadWorldAsset) is never read here: the entities as the cook
+        // wrote them, plain ones, in binary — what World::instantiate copies.
+        const path_t worldPath = m_runtimeDataPath / entryPath;
+        asset = F_NEW(m_allocator, WorldAsset)([this, id, worldPath](World &world) {
+            const std::unique_ptr<std::istream> file = GameFiles::open(worldPath);
+            if (file && WorldMapper::load(world, m_binaryDecoder, *file)) {
+                LOG_INFO("RUNTIME: Read world %u from %s", (uint32_t)id, worldPath.string().c_str());
+            } else {
+                LOG_ERROR("RUNTIME: World %u not found at %s", (uint32_t)id, worldPath.string().c_str());
+            }
+        });
     } else if (loadedType == AssetType::POSTPROCESSING) {
         path_t postfxPath = m_runtimeDataPath / entryPath;
         PostprocessingDataDto dataDto;

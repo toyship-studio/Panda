@@ -27,34 +27,10 @@ AssetRef<ShaderAsset> MaterialAsset::getShaderAsset() {
 
 void MaterialAsset::bindFields() {
     // Textures are bound on every draw (the draw call state is reset by the submit).
-    for (auto &field : m_data.inputs) {
-        if (field.type != MaterialFieldType::TEXTURE) { continue; }
-        AssetRef<Asset> asset = std::get<AssetRef<Asset>>(field.value);
-        Miren::TextureHandle handle = getFallbackTextureHandle(field.name);
-        if (asset) {
-            AssetRef<TextureAsset> texture = asset.as<TextureAsset>();
-            if (texture) { handle = texture->getMirenHandle(); }
-        }
-        Miren::addInputTexture(field.name, handle);
+    for (const MaterialField &field : m_data.inputs) {
+        if (field.type == MaterialFieldType::TEXTURE) { bindTexture(field); }
     }
-    // Scalar fields come from the cache; it is rebuilt after a change of a field (setFieldValue)
-    // or of a system value (the engine sets the fields of the same name — the registry version is
-    // shared).
-    const uint32_t systemVersion = MaterialSystemValues::version();
-    if (m_systemValuesVersion != systemVersion) {
-        m_systemValuesVersion = systemVersion;
-        m_fieldsUboDirty = true;
-    }
-    if (m_fieldsUboDirty) {
-        m_fieldsUboDirty = false;
-        m_cachedFieldsUbo.clear();
-        Std140Buffer ubo;
-        buildFieldsUbo(ubo);
-        if (ubo.getSize()) {
-            const uint8_t *data = static_cast<const uint8_t *>(ubo.getData());
-            m_cachedFieldsUbo.assign(data, data + ubo.getSize());
-        }
-    }
+    refreshFieldsCache();
     if (!m_cachedFieldsUbo.empty()) {
         Miren::addInputUniformBuffer(
             "MATERIAL_FIELDS", m_cachedFieldsUbo.data(), static_cast<uint32_t>(m_cachedFieldsUbo.size())
@@ -65,18 +41,69 @@ void MaterialAsset::bindFields() {
     bindBlock(FrameUbo::from(application ? application->getTime() : 0.f));
 }
 
-void MaterialAsset::bindTextureField(const char *name) {
-    for (auto &field : m_data.inputs) {
-        if (field.type != MaterialFieldType::TEXTURE || field.name != name) { continue; }
-        AssetRef<Asset> asset = std::get<AssetRef<Asset>>(field.value);
-        Miren::TextureHandle handle = getFallbackTextureHandle(field.name);
-        if (asset) {
-            AssetRef<TextureAsset> texture = asset.as<TextureAsset>();
-            if (texture) { handle = texture->getMirenHandle(); }
+void MaterialAsset::refreshFieldsCache() {
+    // Scalar fields come from the cache; it is rebuilt after a change of a field (setFieldValue)
+    // or of a system value (the engine sets the fields of the same name — the registry version is
+    // shared).
+    const uint32_t systemVersion = MaterialSystemValues::version();
+    if (m_systemValuesVersion != systemVersion) {
+        m_systemValuesVersion = systemVersion;
+        m_fieldsUboDirty = true;
+    }
+    // And of a value a parent gives: a material without one walks nothing.
+    if (m_parentRef.getId() != 0) {
+        const uint64_t parents = parentsStamp();
+        if (m_cachedParentsStamp != parents) {
+            m_cachedParentsStamp = parents;
+            m_fieldsUboDirty = true;
         }
-        Miren::addInputTexture(field.name, handle);
+    }
+    if (!m_fieldsUboDirty) { return; }
+    m_fieldsUboDirty = false;
+    m_cachedFieldsUbo.clear();
+    Std140Buffer ubo;
+    buildFieldsUbo(ubo);
+    if (ubo.getSize()) {
+        const uint8_t *data = static_cast<const uint8_t *>(ubo.getData());
+        m_cachedFieldsUbo.assign(data, data + ubo.getSize());
+    }
+}
+
+uint64_t MaterialAsset::drawStamp() {
+    uint64_t hash = 1469598103934665603ull; // FNV-1a
+    const auto mix = [&hash](uint64_t value) {
+        for (int byte = 0; byte < 8; ++byte) { hash = (hash ^ ((value >> (byte * 8)) & 0xffu)) * 1099511628211ull; }
+    };
+    AssetRef<ShaderAsset> shader = getShaderAsset();
+    mix(shader ? shader->serial() : 0);
+    refreshFieldsCache();
+    for (const uint8_t byte : m_cachedFieldsUbo) { hash = (hash ^ byte) * 1099511628211ull; }
+    // The textures as bindFields finds them: a field without one draws with its fallback.
+    for (const MaterialField &field : m_data.inputs) {
+        if (field.type != MaterialFieldType::TEXTURE) { continue; }
+        AssetRef<TextureAsset> texture = textureOf(field);
+        mix(texture ? texture->serial() : 0);
+        mix(texture ? texture->getMirenHandle().id : 0); // a texture made again under the same asset
+    }
+    return hash;
+}
+
+void MaterialAsset::bindTextureField(const char *name) {
+    for (const MaterialField &field : m_data.inputs) {
+        if (field.type != MaterialFieldType::TEXTURE || field.name != name) { continue; }
+        bindTexture(field);
         return;
     }
+}
+
+AssetRef<TextureAsset> MaterialAsset::textureOf(const MaterialField &field) const {
+    const AssetRef<Asset> &asset = std::get<AssetRef<Asset>>(valueOf(field));
+    return asset ? asset.as<TextureAsset>() : AssetRef<TextureAsset>();
+}
+
+void MaterialAsset::bindTexture(const MaterialField &field) const {
+    AssetRef<TextureAsset> texture = textureOf(field);
+    Miren::addInputTexture(field.name, texture ? texture->getMirenHandle() : getFallbackTextureHandle(field.name));
 }
 
 bool MaterialAsset::hasField(const char *name) const {
@@ -90,7 +117,7 @@ void MaterialAsset::buildFieldsUbo(Std140Buffer &ubo) const {
     for (auto &field : m_data.inputs) {
         // A system value of the same name overrides the material — the shared scene settings
         // apply to all materials at once (the same resolve is used when a material is viewed).
-        const MaterialFieldValue &value = MaterialSystemValues::resolve(field);
+        const MaterialFieldValue &value = resolve(field);
         switch (field.type) {
             case MaterialFieldType::FLOAT: {
                 ubo.addFloat(std::get<float>(value));
@@ -124,12 +151,121 @@ void MaterialAsset::buildFieldsUbo(Std140Buffer &ubo) const {
 void MaterialAsset::setFieldValue(const char *name, MaterialFieldValue value) {
     for (auto &field : m_data.inputs) {
         if (field.name == name) {
-            field.value = value;
-            m_fieldsUboDirty = true;
+            field.value = std::move(value);
+            field.inherited = false;
+            changed();
             return;
         }
     }
     LOG_ERROR_EDITOR("The material has no field named %s.", name);
+}
+
+MaterialField MaterialAsset::getField(const char *name) const {
+    for (const auto &field : m_data.inputs) {
+        if (field.name == name) { return field; }
+    }
+    return {};
+}
+
+void MaterialAsset::restoreField(const MaterialField &restored) {
+    for (auto &field : m_data.inputs) {
+        if (field.name != restored.name) { continue; }
+        field.value = restored.value;
+        field.inherited = restored.inherited;
+        changed();
+        return;
+    }
+}
+
+void MaterialAsset::changed() {
+    m_fieldsUboDirty = true;
+    m_version++;
+}
+
+const MaterialField *MaterialAsset::fieldGivenFor(const MaterialField &field) const {
+    for (const MaterialField &candidate : m_data.inputs) {
+        if (candidate.name == field.name && !candidate.runtime && sameFieldShape(candidate.type, field.type)) {
+            return &candidate;
+        }
+    }
+    return nullptr;
+}
+
+const MaterialField *MaterialAsset::parentField(const MaterialField &field) const {
+    const MaterialAsset *parent = m_parentRef.get();
+    for (int depth = 0; parent != nullptr && depth < MAX_PARENTS; depth++) {
+        if (const MaterialField *given = parent->fieldGivenFor(field)) { return given; }
+        parent = parent->m_parentRef.get();
+    }
+    return nullptr;
+}
+
+const MaterialFieldValue &MaterialAsset::valueOf(const MaterialField &field) const {
+    if (!field.inherited || field.runtime) { return field.value; }
+    const MaterialFieldValue *value = &field.value;
+    const MaterialAsset *parent = m_parentRef.get();
+    for (int depth = 0; parent != nullptr && depth < MAX_PARENTS; depth++) {
+        if (const MaterialField *given = parent->fieldGivenFor(field)) {
+            // A parent that takes the field itself gives the value it holds only when nobody
+            // above it has one.
+            value = &given->value;
+            if (!given->inherited) { return *value; }
+        }
+        parent = parent->m_parentRef.get();
+    }
+    return *value;
+}
+
+const MaterialFieldValue &MaterialAsset::resolve(const MaterialField &field) const {
+    const MaterialFieldValue &system = MaterialSystemValues::resolve(field);
+    if (&system != &field.value) { return system; }
+    return valueOf(field);
+}
+
+uint64_t MaterialAsset::parentsStamp() const {
+    uint64_t stamp = 0;
+    const MaterialAsset *parent = m_parentRef.get();
+    for (int depth = 0; parent != nullptr && depth < MAX_PARENTS; depth++) {
+        // Who the parent is (a reload makes another object) and how often it was changed.
+        stamp = (stamp ^ parent->serial()) * 0x9E3779B97F4A7C15ull;
+        stamp = (stamp ^ parent->m_version) * 0xBF58476D1CE4E5B9ull;
+        parent = parent->m_parentRef.get();
+    }
+    return stamp;
+}
+
+bool MaterialAsset::takesFrom(const MaterialAsset *material) const {
+    const MaterialAsset *above = this;
+    for (int depth = 0; above != nullptr && depth <= MAX_PARENTS; depth++) {
+        if (above == material) { return true; }
+        above = above->m_parentRef.get();
+    }
+    // A chain that does not end is a circle: nothing more may join it.
+    return above != nullptr;
+}
+
+bool MaterialAsset::setParent(AssetRef<MaterialAsset> parent) {
+    if (const MaterialAsset *candidate = parent.get(); candidate != nullptr && candidate->takesFrom(this)) {
+        return false;
+    }
+    if (parent.getId() == 0) {
+        for (MaterialField &field : m_data.inputs) {
+            if (!field.inherited) { continue; }
+            field.value = MaterialFieldValue(valueOf(field)); // a copy: the parent goes next
+            field.inherited = false;
+        }
+    } else if (m_parentRef.getId() == 0) {
+        m_parentRef = parent;
+        for (MaterialField &field : m_data.inputs) {
+            if (field.runtime) { continue; }
+            MaterialField taken = field;
+            taken.inherited = true;
+            field.inherited = parentField(field) != nullptr && valueOf(taken) == field.value;
+        }
+    }
+    m_parentRef = parent;
+    changed();
+    return true;
 }
 
 void MaterialAsset::setRuntimeField(const char *name, MaterialFieldValue value) {
@@ -150,7 +286,7 @@ void MaterialAsset::setRuntimeField(const char *name, MaterialFieldValue value) 
 uint32_t MaterialAsset::getUIntFieldValue(const char *name, uint32_t defaultValue) const {
     for (const auto &field : m_data.inputs) {
         if (field.name != name || field.type != MaterialFieldType::UINT) { continue; }
-        return std::get<uint32_t>(field.value);
+        return std::get<uint32_t>(valueOf(field));
     }
     return defaultValue;
 }
@@ -158,7 +294,7 @@ uint32_t MaterialAsset::getUIntFieldValue(const char *name, uint32_t defaultValu
 float MaterialAsset::getFloatFieldValue(const char *name, float defaultValue) const {
     for (const auto &field : m_data.inputs) {
         if (field.name != name || field.type != MaterialFieldType::FLOAT) { continue; }
-        return std::get<float>(field.value);
+        return std::get<float>(valueOf(field));
     }
     return defaultValue;
 }
@@ -167,9 +303,17 @@ Vec4 MaterialAsset::getVec4FieldValue(const char *name, Vec4 defaultValue) const
     for (const auto &field : m_data.inputs) {
         if (field.name != name) { continue; }
         if (field.type != MaterialFieldType::VEC4 && field.type != MaterialFieldType::COLOR) { continue; }
-        return std::get<Vec4>(field.value);
+        return std::get<Vec4>(valueOf(field));
     }
     return defaultValue;
+}
+
+MaterialAlphaMode MaterialAsset::alphaMode() const {
+    return static_cast<MaterialAlphaMode>(getUIntFieldValue("alphaMode", 0u));
+}
+
+bool MaterialAsset::isDoubleSided() const {
+    return getUIntFieldValue("doubleSided", 0u) != 0u;
 }
 
 #ifdef PND_EDITOR
@@ -180,7 +324,7 @@ MaterialData &MaterialAsset::getInputs() {
 
 void MaterialAsset::setShader(AssetRef<ShaderAsset> shader) {
     m_shaderRef = shader;
-    m_fieldsUboDirty = true; // the fields the cache was packed for may not be the ones that follow
+    changed(); // the fields the cache was packed for may not be the ones that follow
 }
 
 void MaterialAsset::updateFields() {
@@ -198,7 +342,7 @@ void MaterialAsset::updateFields() {
     // The fields of the shader, in the order of its block (annotating a vector with @color does
     // not reset the configured color).
     m_data.conformTo(shaderData);
-    m_fieldsUboDirty = true;
+    changed();
 }
 
 void MaterialAsset::setChanged(bool value) {

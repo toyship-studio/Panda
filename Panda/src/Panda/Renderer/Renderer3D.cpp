@@ -5,6 +5,7 @@
 #include "Panda/GameLogic/GameContext.hpp"
 
 #include <glm/glm.hpp>
+#include <algorithm>
 #include <cstring>
 
 namespace Panda {
@@ -13,13 +14,11 @@ namespace {
 
     uint32_t buildDefaultRenderState(AssetRef<MaterialAsset> material) {
         uint32_t state = MIREN_STATE_DEPTH_TEST;
-        if (!material || material->getUIntFieldValue("doubleSided", 0u) == 0u) { state |= MIREN_STATE_CULL_FACE; }
+        if (!material || !material->isDoubleSided()) { state |= MIREN_STATE_CULL_FACE; }
         // A blended surface is tested against the depth of the opaque scene and leaves it as it
         // is: what lies behind a pane of glass is still there for the next pane and for whatever
         // reads the depth of the frame.
-        if (material && material->getUIntFieldValue("alphaMode", 0u) == 2u) {
-            state |= MIREN_STATE_BLEND | MIREN_STATE_NO_DEPTH_WRITE;
-        }
+        if (material && material->isBlended()) { state |= MIREN_STATE_BLEND | MIREN_STATE_NO_DEPTH_WRITE; }
         return state;
     }
 
@@ -28,17 +27,24 @@ namespace {
     // variant (the fields are read by the naming convention of the lit template: baseColorTexture
     // + alphaCutoff).
     bool castsShadow(const AssetRef<MaterialAsset> &material) {
-        return !material || material->getUIntFieldValue("alphaMode", 0u) != 2u;
+        return !material || !material->isBlended();
     }
 
     bool shadowMasked(const AssetRef<MaterialAsset> &material) {
-        return material && material->getUIntFieldValue("alphaMode", 0u) == 1u && material->hasField("baseColorTexture");
+        return material && material->alphaMode() == MaterialAlphaMode::Cutout && material->hasField("baseColorTexture");
     }
 
     uint32_t buildShadowRenderState(const AssetRef<MaterialAsset> &material) {
         uint32_t state = MIREN_STATE_DEPTH_TEST | MIREN_STATE_NO_COLOR_WRITE;
-        if (!material || material->getUIntFieldValue("doubleSided", 0u) == 0u) { state |= MIREN_STATE_CULL_FACE; }
+        if (!material || !material->isDoubleSided()) { state |= MIREN_STATE_CULL_FACE; }
         return state;
+    }
+
+    // The block of an instanced draw of copies a system scatters: a shader may vary them by their
+    // places (DrawUbo::instanceCopies).
+    DrawUbo copiesBlock(DrawUbo block) {
+        block.instanceCopies.x = 1.f;
+        return block;
     }
 
 } // namespace
@@ -79,7 +85,7 @@ void Renderer3D::setLighting(const WorldLightingData &lighting) {
 // the alpha threshold in its own UBO and the baseColorTexture of the material. Returns invalid if
 // the mesh does not cast a shadow (transparent).
 Miren::ProgramHandle Renderer3D::bindShadowDepthProgram(
-    const AssetRef<MaterialAsset> &material, const MeshLayoutPrograms *layoutPrograms, bool instanced
+    const AssetRef<MaterialAsset> &material, const MeshLayoutPrograms *layoutPrograms, ShaderVariant instances
 ) {
     if (!castsShadow(material)) { return MIREN_INVALID_HANDLE; }
     // A caster with its OWN depth variant (the shadowVariant of the shader — like
@@ -88,7 +94,7 @@ Miren::ProgramHandle Renderer3D::bindShadowDepthProgram(
     // either. The material fields are bound as a whole (the mask atlas + the parameters), the
     // light direction comes with the scene blocks of the cascade view (begin).
     if (material) {
-        Miren::ProgramHandle shadowVariant = material->getShaderAsset()->getShadowMirenHandle(instanced);
+        Miren::ProgramHandle shadowVariant = material->getShaderAsset()->getShadowMirenHandle(instances);
         if (shadowVariant.isValid()) {
             Miren::setState(buildShadowRenderState(material));
             Miren::setDepthBias(0.f, m_sceneLighting.shadows.slopeBias);
@@ -100,9 +106,11 @@ Miren::ProgramHandle Renderer3D::bindShadowDepthProgram(
     const bool masked = layoutPrograms == nullptr && shadowMasked(material);
     if (layoutPrograms) {
         shader = layoutPrograms->shadowDepth; // a custom vertex layout — its own depth variant
-    } else if (instanced) {
+    } else if (instances == ShaderVariant::Instanced) {
         shader =
             masked ? StaticResources::shadowDepthInstancedMaskedShader : StaticResources::shadowDepthInstancedShader;
+    } else if (instances == ShaderVariant::Particle) {
+        shader = masked ? StaticResources::shadowDepthParticleMaskedShader : StaticResources::shadowDepthParticleShader;
     } else {
         shader = masked ? StaticResources::shadowDepthMaskedShader : StaticResources::shadowDepthShader;
     }
@@ -176,7 +184,7 @@ void Renderer3D::submit(UUID id, glm::mat4 &model, const RuntimeMesh &mesh, Asse
     if (m_mode == RenderingMode::SHADOW_DEPTH) {
         // A custom vertex layout — its own depth variant (as in IDS).
         shaderHandle = bindShadowDepthProgram(
-            material, GameContext::getExtensions().meshLayouts.find(mesh.m_bufferLayoutHandle), false
+            material, GameContext::getExtensions().meshLayouts.find(mesh.m_bufferLayoutHandle), ShaderVariant::Plain
         );
         if (!shaderHandle.isValid()) { return; }
     } else {
@@ -210,18 +218,17 @@ void Renderer3D::drawInstancedPrimitive(
     Miren::VertexBufferHandle instanceBuffer,
     Miren::VertexLayoutHandle instanceLayout,
     uint32_t instanceCount,
-    intptr_t instanceOffset,
-    Miren::ProgramHandle program
+    intptr_t instanceOffset
 ) {
     Miren::ProgramHandle shaderHandle;
     if (m_mode == RenderingMode::SHADOW_DEPTH) {
-        shaderHandle = bindShadowDepthProgram(material, nullptr, true);
+        shaderHandle = bindShadowDepthProgram(material, nullptr, ShaderVariant::Instanced);
         if (!shaderHandle.isValid()) { return; }
     } else {
         {
             PANDA_PROFILE_SCOPE_N("Renderer3D: state");
             Miren::setState(buildDefaultRenderState(material) | (m_forceWireframe ? MIREN_STATE_WIREFRAME : 0));
-            shaderHandle = program.isValid() ? program : material->getShaderAsset()->getInstancedMirenHandle();
+            shaderHandle = material->getShaderAsset()->getInstancedMirenHandle();
         }
         {
             PANDA_PROFILE_SCOPE_N("Renderer3D: bindFields");
@@ -259,11 +266,11 @@ void Renderer3D::submitInstanced(
         // casts a shadow only with its OWN depth variant of the shader (the impostor billboard).
         AssetRef<ShaderAsset> shader =
             _material ? _material->getShaderAsset() : AssetRef<ShaderAsset>();
-        if (!shader || !shader->getShadowMirenHandle(true).isValid()) { return; }
+        if (!shader || !shader->getShadowMirenHandle(ShaderVariant::Instanced).isValid()) { return; }
     }
     AssetRef<MaterialAsset> material = _material ? _material : StaticResources::instancedLitMaterial;
     drawInstancedPrimitive(
-        DrawUbo::of(m_viewProj, model, mesh.m_boundsMin, mesh.m_boundsMax, mesh.m_hasBounds),
+        copiesBlock(DrawUbo::of(m_viewProj, model, mesh.m_boundsMin, mesh.m_boundsMax, mesh.m_hasBounds)),
         material,
         mesh.m_vertexBufferHandle,
         mesh.m_indexBufferHandle,
@@ -272,76 +279,6 @@ void Renderer3D::submitInstanced(
         instanceLayout,
         instanceCount
     );
-}
-
-void Renderer3D::submitInstanced(
-    glm::mat4 &model,
-    const RuntimeMesh &mesh,
-    AssetRef<MaterialAsset> material,
-    AssetRef<ShaderAsset> shader,
-    Miren::VertexBufferHandle instanceBuffer,
-    Miren::VertexLayoutHandle instanceLayout,
-    uint32_t instanceCount,
-    intptr_t instanceOffset
-) {
-    PANDA_PROFILE_SCOPE_N("Renderer3D::submitInstanced pass");
-    if (m_mode != RenderingMode::DEFAULT) { return; }
-    if (!material || !shader) { return; }
-    if (!instanceBuffer.isValid() || !instanceLayout.isValid() || instanceCount == 0) { return; }
-    if (!mesh.m_vertexBufferHandle.isValid() || !mesh.m_indexBufferHandle.isValid()) { return; }
-    drawInstancedPrimitive(
-        DrawUbo::of(m_viewProj, model, mesh.m_boundsMin, mesh.m_boundsMax, mesh.m_hasBounds),
-        material,
-        mesh.m_vertexBufferHandle,
-        mesh.m_indexBufferHandle,
-        mesh.m_indicesCount,
-        instanceBuffer,
-        instanceLayout,
-        instanceCount,
-        instanceOffset,
-        shader->getMirenHandle()
-    );
-}
-
-void Renderer3D::submitInstanced(
-    glm::mat4 &model,
-    AssetRef<ImportedMeshAsset> mesh,
-    AssetRef<MaterialAsset> overrideMaterial,
-    Miren::VertexBufferHandle instanceBuffer,
-    Miren::VertexLayoutHandle instanceLayout,
-    uint32_t instanceCount
-) {
-    PANDA_PROFILE_SCOPE_N("Renderer3D::submitInstanced imported");
-    if (m_mode != RenderingMode::DEFAULT && m_mode != RenderingMode::SHADOW_DEPTH) { return; }
-    if (!mesh) { return; }
-    if (!instanceBuffer.isValid() || !instanceLayout.isValid() || instanceCount == 0) { return; }
-    // The material layout belongs to the mesh itself (the flat order submeshes→primitives).
-    const std::vector<AssetRef<Asset>> &primitiveMaterials = mesh->getPrimitiveMaterials();
-    size_t primitiveFlat = 0; // flat index (including the skipped primitives)
-    for (ImportedSubmesh &submesh : mesh->m_submeshes) {
-        for (ImportedPrimitive &primitive : submesh.primitives) {
-            const size_t materialIndex = primitiveFlat++;
-            if (!primitive.vertexBufferHandle.isValid() ||
-                !primitive.indexBufferHandle.isValid()) {
-                continue;
-            }
-            AssetRef<MaterialAsset> material = overrideMaterial;
-            if (!material && materialIndex < primitiveMaterials.size()) {
-                material = primitiveMaterials[materialIndex].as<MaterialAsset>();
-            }
-            if (!material.get()) { material = StaticResources::instancedLitMaterial; }
-            drawInstancedPrimitive(
-                DrawUbo::of(m_viewProj, model, primitive.boundsMin, primitive.boundsMax, primitive.hasBounds),
-                material,
-                primitive.vertexBufferHandle,
-                primitive.indexBufferHandle,
-                primitive.indicesCount,
-                instanceBuffer,
-                instanceLayout,
-                instanceCount
-            );
-        }
-    }
 }
 
 void Renderer3D::submitInstanced(
@@ -360,22 +297,124 @@ void Renderer3D::submitInstanced(
     if (m_mode == RenderingMode::SHADOW_DEPTH && draw.vertexLayout.id != StaticResources::generalVertexLayout.id) {
         // As for any instanced mesh: the builtin instanced depth knows only the common vertex.
         AssetRef<ShaderAsset> shader = draw.material ? draw.material->getShaderAsset() : AssetRef<ShaderAsset>();
-        if (!shader || !shader->getShadowMirenHandle(true).isValid()) { return; }
+        if (!shader || !shader->getShadowMirenHandle(ShaderVariant::Instanced).isValid()) { return; }
     }
     AssetRef<MaterialAsset> material = draw.material.get() != nullptr ? draw.material : StaticResources::instancedLitMaterial;
     drawInstancedPrimitive(
-        DrawUbo::of(m_viewProj, model, draw.boundsMin, draw.boundsMax, draw.bounded), material, draw.vertexBuffer,
-        draw.indexBuffer, draw.indicesCount, instanceBuffer, instanceLayout, instanceCount, instanceOffset
+        copiesBlock(DrawUbo::of(m_viewProj, model, draw.boundsMin, draw.boundsMax, draw.bounded)), material,
+        draw.vertexBuffer, draw.indexBuffer, draw.indicesCount, instanceBuffer, instanceLayout, instanceCount,
+        instanceOffset
     );
 }
 
-void Renderer3D::submitSky(
-    glm::mat4 &skyViewProj, AssetRef<RuntimeMeshAsset> skyMesh, AssetRef<MaterialAsset> material
+void Renderer3D::submitEntities(
+    const InstancedModel::Part &part, Miren::VertexBufferHandle instances, uint32_t count, intptr_t offset
 ) {
+    PANDA_PROFILE_SCOPE_N("Renderer3D::submitEntities");
+    // The outline of the selection draws the selected entities one by one.
+    if (m_mode == RenderingMode::GEOMETRY_ONLY) { return; }
+    if (!instances.isValid() || count == 0) { return; }
+    InstancedModel::Draw draw;
+    if (!InstancedModel::resolve(part, draw)) { return; }
+    // The matrices of the entities are in the stream: the model is the world itself. The flag of
+    // copies stays 0 — each entity is drawn as it is alone.
+    const DrawUbo block = DrawUbo::of(m_viewProj, glm::mat4(1.f), draw.boundsMin, draw.boundsMax, draw.bounded);
+    if (m_mode == RenderingMode::IDS) {
+        // Picking: the id of each entity comes with its instance (ids_instanced.vert), the field
+        // `id` of the material stays 0.
+        Miren::setState(MIREN_STATE_DEPTH_TEST | MIREN_STATE_CULL_FACE);
+        StaticResources::idsMaterial->bindFields();
+        bindBlock(block);
+        Miren::setVertexBuffer(draw.vertexBuffer);
+        Miren::setIndexBuffer(draw.indexBuffer, 0, draw.indicesCount);
+        Miren::setInstanceBuffer(instances, StaticResources::instanceMat4IdLayout, offset, count);
+        Miren::submit(m_viewId, StaticResources::idsMaterial->getShaderAsset()->getInstancedMirenHandle());
+        return;
+    }
+    // The material a single entity takes: its own, the slot of its mesh, or the default lit one.
+    AssetRef<MaterialAsset> material = draw.material.get() != nullptr ? draw.material : StaticResources::defaultLitMaterial;
+    drawInstancedPrimitive(
+        block, material, draw.vertexBuffer, draw.indexBuffer, draw.indicesCount, instances,
+        StaticResources::instanceMat4Layout, count, offset
+    );
+}
+
+void Renderer3D::drawParticles(
+    const DrawUbo &draw, AssetRef<MaterialAsset> material, Miren::VertexBufferHandle vertexBuffer,
+    Miren::IndexBufferHandle indexBuffer, uint32_t indicesCount, Miren::ProgramHandle program,
+    const ParticleUbo &values, const ParticleRecord *records, uint32_t count
+) {
+    if (!m_particleRecords) { m_particleRecords = std::make_unique<ParticleRecordsUbo>(); }
+    const uint32_t slots = std::max(values.particleMode.x, 1u);
+    for (uint32_t first = 0; first < count; first += ParticleRecordsUbo::CAPACITY) {
+        const uint32_t chunk = std::min(ParticleRecordsUbo::CAPACITY, count - first);
+        Miren::ProgramHandle shaderHandle = program;
+        if (m_mode == RenderingMode::SHADOW_DEPTH) {
+            shaderHandle = bindShadowDepthProgram(material, nullptr, ShaderVariant::Particle);
+            if (!shaderHandle.isValid()) { return; }
+        } else {
+            Miren::setState(buildDefaultRenderState(material) | (m_forceWireframe ? MIREN_STATE_WIREFRAME : 0));
+            material->bindFields();
+        }
+        // The records past the chunk are never read: no instance names them.
+        std::memcpy(m_particleRecords->particleRecords, records + first, chunk * sizeof(ParticleRecord));
+        bindBlock(draw);
+        bindBlock(values);
+        bindBlock(*m_particleRecords);
+        Miren::setVertexBuffer(vertexBuffer);
+        Miren::setIndexBuffer(indexBuffer, 0, indicesCount);
+        Miren::setInstanceCount(chunk * slots);
+        Miren::submit(m_viewId, shaderHandle);
+        countDrawCall();
+    }
+}
+
+void Renderer3D::submitParticles(
+    const InstancedModel::Part &part, const ParticleUbo &values, const ParticleRecord *records, uint32_t count
+) {
+    PANDA_PROFILE_SCOPE_N("Renderer3D::submitParticles");
+    if (m_mode != RenderingMode::DEFAULT && m_mode != RenderingMode::SHADOW_DEPTH) { return; }
+    if (count == 0 || records == nullptr) { return; }
+    InstancedModel::Draw draw;
+    if (!InstancedModel::resolve(part, draw)) { return; }
+    // The particle variants know the common vertex only.
+    if (draw.vertexLayout.id != StaticResources::generalVertexLayout.id) { return; }
+    AssetRef<MaterialAsset> material = draw.material.get() != nullptr ? draw.material : StaticResources::defaultLitMaterial;
+    ShaderAsset *shader = material->getShaderAsset().get();
+    if (shader == nullptr || !shader->hasParticleVariant()) { return; }
+    // The particles stand in the world by their records: the model is the world itself.
+    drawParticles(
+        DrawUbo::of(m_viewProj, glm::mat4(1.f), draw.boundsMin, draw.boundsMax, draw.bounded), material,
+        draw.vertexBuffer, draw.indexBuffer, draw.indicesCount, shader->getParticleMirenHandle(), values, records,
+        count
+    );
+}
+
+void Renderer3D::submitParticles(
+    const RuntimeMesh &mesh, AssetRef<MaterialAsset> material, const ParticleUbo &values,
+    const ParticleRecord *records, uint32_t count
+) {
+    PANDA_PROFILE_SCOPE_N("Renderer3D::submitParticles material");
+    if (m_mode != RenderingMode::DEFAULT && m_mode != RenderingMode::SHADOW_DEPTH) { return; }
+    if (count == 0 || records == nullptr || !material) { return; }
+    if (!mesh.m_vertexBufferHandle.isValid() || !mesh.m_indexBufferHandle.isValid()) { return; }
+    AssetRef<ShaderAsset> shader = material->getShaderAsset();
+    if (!shader) { return; }
+    // A template with a particle variant (a lit material: lit quads) is drawn by the variant and
+    // casts a shadow; any other shader is a particle shader as it is, of the scene pass only.
+    const bool variant = shader->hasParticleVariant();
+    if (!variant && m_mode == RenderingMode::SHADOW_DEPTH) { return; }
+    drawParticles(
+        DrawUbo::of(m_viewProj, glm::mat4(1.f), mesh.m_boundsMin, mesh.m_boundsMax, mesh.m_hasBounds), material,
+        mesh.m_vertexBufferHandle, mesh.m_indexBufferHandle, mesh.m_indicesCount,
+        variant ? shader->getParticleMirenHandle() : shader->getMirenHandle(), values, records, count
+    );
+}
+
+void Renderer3D::submitSky(const glm::mat4 &skyViewProj, AssetRef<MaterialAsset> material) {
     if (m_mode == RenderingMode::IDS || m_mode == RenderingMode::SHADOW_DEPTH) { return; }
-    if (!skyMesh) { return; }
-    if (!material) { material = StaticResources::defaultSkyMaterial; }
-    const RuntimeMesh &sky = skyMesh->getMesh();
+    if (!material || !StaticResources::defaultSkyMesh) { return; }
+    const RuntimeMesh &sky = StaticResources::defaultSkyMesh->getMesh();
     if (!sky.m_vertexBufferHandle.isValid()) {
         PND_ASSERT(false, "Invalid vertex buffer for mesh");
         return;
@@ -386,8 +425,10 @@ void Renderer3D::submitSky(
     }
     Miren::ProgramHandle shaderHandle = material->getShaderAsset()->getMirenHandle();
     material->bindFields();
-    // The sky reads the scene blocks too: the sun for a disc, the environment map and its exposure.
+    // The sky of a view: its sun (panda/sky.hlsli); the scene blocks come with the view — a sky
+    // that shows the environment map it drew finds it there.
     bindBlock(DrawUbo{skyViewProj, glm::mat4(1.f)});
+    bindBlock(SkyUbo::from(m_sceneLighting.skySun, false));
     Miren::setVertexBuffer(sky.m_vertexBufferHandle);
     Miren::setIndexBuffer(sky.m_indexBufferHandle, 0, sky.m_indicesCount);
     Miren::setState(MIREN_STATE_CULL_FACE);
@@ -446,7 +487,7 @@ void Renderer3D::submit(
     }
     Miren::ProgramHandle shaderHandle;
     if (m_mode == RenderingMode::SHADOW_DEPTH) {
-        shaderHandle = bindShadowDepthProgram(material, nullptr, false);
+        shaderHandle = bindShadowDepthProgram(material, nullptr, ShaderVariant::Plain);
         if (!shaderHandle.isValid()) { return; }
     } else {
         shaderHandle = material->getShaderAsset()->getMirenHandle();

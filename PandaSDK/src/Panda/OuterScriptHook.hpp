@@ -125,6 +125,7 @@ namespace ExternalCalls {
     extern Material_SetVec4Value material_SetVec4Value;
     using Material_SetTextureValue = Scripting::MaterialSetTextureValueFn;
     extern Material_SetTextureValue material_SetTextureValue;
+    extern Scripting::MaterialGetFloatValueFn material_GetFloatValue;
     using Texture_ReadPixelsRGBA8 = Scripting::TextureReadPixelsRGBA8Fn;
     extern Texture_ReadPixelsRGBA8 texture_ReadPixelsRGBA8;
 
@@ -151,10 +152,8 @@ namespace ExternalCalls {
     extern Scripting::InputGetMousePositionFn input_GetMousePosition;
     extern Scripting::InputGetMouseScrollFn input_GetMouseScroll;
     extern Scripting::PointLightComponentSetFn pointLightComponent_Set;
-    extern Scripting::SkyComponentSetEnvironmentIntensityFn skyComponent_SetEnvironmentIntensity;
     extern Scripting::CameraComponentSetFieldOfViewFn cameraComponent_SetFieldOfView;
     extern Scripting::CameraComponentGetFieldOfViewFn cameraComponent_GetFieldOfView;
-    extern Scripting::SkyComponentSetEnvironmentMapFn skyComponent_SetEnvironmentMap;
     extern Scripting::MeshReadFn mesh_Read;
     extern Scripting::WorldInstantiateFn world_Instantiate;
     extern Scripting::HapticsPlayFn haptics_Play;

@@ -262,6 +262,11 @@ void setInstanceBuffer(VertexBufferHandle handle, VertexLayoutHandle layoutHandl
     s_context->setInstanceBuffer(handle, layoutHandle, offset, count);
 }
 
+void setInstanceCount(uint32_t count) {
+    PND_ASSERT(s_context != nullptr, "MIREN NOT INITIALIZED");
+    s_context->setInstanceCount(count);
+}
+
 void discard() {
     PND_ASSERT(s_context != nullptr, "MIREN NOT INITIALIZED");
     s_context->discard();

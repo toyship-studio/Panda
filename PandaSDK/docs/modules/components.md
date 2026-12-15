@@ -125,6 +125,7 @@ free to change its memory layout.
 | `create`, `remove` | `addComponent<T>()` / `addTag<T>()` and `removeComponent<T>()` — the script host adds and removes by name |
 | `duplicated` | whether an entity duplicate copies it (true) |
 | `entityRefs` | null by default. A component that holds the id of another entity names its references here — see below |
+| `copies` | empty by default: the copies of a world a system places without entities do not have the component. See below |
 
 A type that is not written to the file — a runtime-only marker — registers with
 `componentType<T>(name, nullptr, nullptr)` and `serialized = false`; it still needs the
@@ -133,8 +134,8 @@ registration for its pool.
 ## A component that names an entity
 
 The id of an entity in a component is a number like any other: only the type knows that it is
-a reference. A copy of entities has to know — a duplicate, a paste, an instance of a prefab
-([Prefabs](../prefabs.md)) must point at its own copies, not at the originals: the wheel of a
+a reference. A copy of entities has to know — a duplicate, a paste, an instance of a world
+([Worlds in worlds](../instances.md)) must point at its own copies, not at the originals: the wheel of a
 copied car is joined to the copied chassis. A component that holds such an id says so:
 
 ```cpp
@@ -148,6 +149,45 @@ extensions.components.add(type);
 `visit` is given each reference by reference and may write another id into it. The scripts of
 the core (their fields of the type entity) and the joints of the Physics module do this; a
 component without `entityRefs` is copied as it is, and its ids keep naming the originals.
+
+## A component on copies of a world
+
+A system may place a world many times without making entities — the Terrain module places the
+world of a tree layer at every tree. The meshes of the world are drawn as instances; what else
+of the world its copies have, each kind says itself in `copies` (`ComponentCopies`), and the
+system names no kind:
+
+- `kept = true` — the copies have the component as it is: a mark that means nothing on a copy.
+- `place` and `clear` — the kind is given the copies. `place(world, group)` is called once per
+  entity of the world that carries the component, for a group of copies: `group.part` is that
+  entity (of the template: read it now, do not keep it), `group.partPose` where it stands under
+  the root, `group.copies[0 .. count)` where the root of each copy stands in the world (compose
+  them: `group.copies[i] * group.partPose`). `group.owner` is the entity the copies belong to (the
+  terrain), `group.key` the system's name of the group. `clear(world, owner, key)` takes a group
+  away; `CopyGroup::EVERY_GROUP` — every group of the owner. The kind keeps what it made for a
+  group in its world context, by the owner and the key. The colliders of the Physics module make
+  shapes of a static body of the owner; the particle emitter makes each copy a still emission.
+- `wanted(world)` — whether the kind does anything with copies in the world now (the colliders:
+  while the physics runs); null — always. A system asks again when the world starts to run.
+- None of these — the kind does not work on copies (a light, a sound, a script); the editor names
+  it under the world a system places, with a warning.
+
+```cpp
+ComponentType type = componentType<BeaconComponent>("beaconComponent", encodeBeacon, decodeBeacon);
+type.copies.place = [](World &world, const CopyGroup &group) {
+    BeaconsState &state = world.context<BeaconsState>();
+    const BeaconComponent &beacon = group.part.getComponent<BeaconComponent>();
+    for (uint32_t i = 0; i < group.count; i++) {
+        state.copies[group.owner][group.key].push_back({beacon, group.copies[i] * group.partPose});
+    }
+};
+type.copies.clear = [](World &world, UUID owner, uint64_t key) {
+    BeaconsState *state = world.findContext<BeaconsState>();
+    if (state == nullptr) { return; }
+    if (key == CopyGroup::EVERY_GROUP) { state->copies.erase(owner); } else { state->copies[owner].erase(key); }
+};
+extensions.components.add(type);
+```
 
 ## Reading components in a system
 

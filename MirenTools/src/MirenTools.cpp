@@ -369,6 +369,9 @@ bool compileSpvShaderToGlsl(const path_t &input, const path_t &output, ShaderTyp
         options.version = es ? 300 : 330;
         options.es = es;
         options.enable_420pack_extension = false;
+        // Miren draws every instance from 0 (it has no base instance): the instance index is
+        // gl_InstanceID, without a uniform of the base.
+        options.vertex.support_nonzero_base_instance = false;
         compiler.set_common_options(options);
         restoreUboTypeNames(compiler);
         // GLSL without Vulkan semantics cannot do separate image/sampler: combining and the

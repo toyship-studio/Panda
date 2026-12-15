@@ -32,9 +32,9 @@
 #include <Panda/Serialization/ComponentDtos.hpp>
 #include <Panda/Serialization/ReferenceCollector.hpp>
 #include <Panda/Serialization/WorldMapper.hpp>
-#include <Panda/Prefabs/PrefabAsset.hpp>
-#include <Panda/Prefabs/PrefabComponent.hpp>
-#include <Panda/Prefabs/Prefabs.hpp>
+#include <Panda/Assets/WorldAsset.hpp>
+#include <Panda/Instances/InstanceComponent.hpp>
+#include <Panda/Instances/Instances.hpp>
 #include <Rain/Coders/BinaryDecoder.hpp>
 #include <Rain/Coders/BinaryEncoder.hpp>
 #include <Rain/Coders/JsonDecoder.hpp>
@@ -73,6 +73,8 @@
 #include <map>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -97,11 +99,11 @@ public:
     SmokeAssetHandler()
         : Panda::AssetHandler(Foundation::getAllocator()) {}
 
-    // The prefabs of the checks: the text of the file of each, by the id of its asset.
-    std::unordered_map<Panda::AssetId, std::string> prefabs;
+    // The worlds the checks place: the text of the file of each, by the id of its asset.
+    std::unordered_map<Panda::AssetId, std::string> worlds;
 
     bool hasAsset(Panda::AssetId id) const override {
-        return m_loadedAssets.contains(id) || prefabs.contains(id);
+        return m_loadedAssets.contains(id) || worlds.contains(id);
     }
     void reload(Panda::AssetId id) {
         loadInternal(id, true);
@@ -112,16 +114,18 @@ protected:
         auto it = m_loadedAssets.find(id);
         if (it != m_loadedAssets.end() && !forcedReload) { return it->second.asset; }
 #ifdef PND_EDITOR
-        const auto prefab = prefabs.find(id);
-        if (prefab != prefabs.end()) {
+        const auto placed = worlds.find(id);
+        if (placed != worlds.end()) {
             if (it != m_loadedAssets.end()) {
                 F_DELETE(m_allocator, it->second.asset);
                 m_loadedAssets.erase(it);
                 bumpResolveGeneration();
             }
-            auto *asset = F_NEW(m_allocator, Panda::PrefabAsset)();
+            // Read when its world is first asked for, as the editor reads a world file.
+            auto *asset = F_NEW(m_allocator, Panda::WorldAsset)([id, text = placed->second](Panda::World &world) {
+                Panda::Instances::loadTemplate(id, text, "World", world);
+            });
             m_loadedAssets[id] = {asset};
-            Panda::Prefabs::loadTemplate(id, prefab->second, *asset);
             return asset;
         }
 #endif
@@ -247,8 +251,8 @@ int main(int argc, const char **argv) {
         sun.getTransform().setRotation(glm::quatLookAt(-toLight, glm::vec3(0.f, 1.f, 0.f)));
         auto &light = sun.addComponent<Panda::DirectionalLightComponent>();
         light.intensity = 1.f;
-        // The sky lights the world: the light of its environment (it names no map: the sky of
-        // the air, lit by the sun) and a little flat ambient.
+        // The sky lights the world: the light of its environment (it names no material: the
+        // default sky, the studio picture) and a little flat ambient.
         Panda::Entity sky = world->instantiateEntity();
         sky.setName("Sky");
         sky.addComponent<Panda::SkyComponent>().ambientIntensity = 0.1f;
@@ -325,6 +329,23 @@ int main(int argc, const char **argv) {
         std::printf("  [%s] %s\n", ok ? " OK " : "FAIL", name);
         if (!ok) { failures++; }
     };
+
+    // An exception of the standard library reaches a `catch (const std::exception &)` of the
+    // image: the image has no copy of the type info of std::exception of its own. A vendored
+    // library built without RTTI that throws brings one, and where type info is compared by
+    // address (Apple) such a catch is passed — the editor ended on a shader the conversion refused.
+    std::printf("exceptions\n");
+    {
+        bool caught = false;
+        try {
+            static_cast<void>(std::stoi("not a number"));
+        } catch (const std::exception &) {
+            caught = true;
+        } catch (...) {
+            // It passed the catch above.
+        }
+        report("an exception of the standard library is caught as std::exception", caught);
+    }
 
     // The pack of a game (AssetPack) and the files a loader opens through GameFiles: what was
     // written is what is read, an entry is found by its path, a path outside the pack is a file.
@@ -991,10 +1012,10 @@ int main(int argc, const char **argv) {
     }
 
 #ifdef PND_EDITOR
-    // Prefabs (context/prefabs.md): an instance is an entry in a file and entities in a world;
-    // it follows its prefab except in what it differs in; what differs is found when the file
-    // is written. None of this is seen in a picture.
-    std::printf("prefabs\n");
+    // Worlds placed in worlds (context/instances.md): an instance is an entry in a file and
+    // entities in a world; it follows its world except in what it differs in; what differs is
+    // found when the file is written. None of this is seen in a picture.
+    std::printf("instances\n");
     {
         using Panda::UUID;
         const auto entity = [](const char *name, uint32_t id, uint32_t parent, const char *children, float y, const char *more) {
@@ -1031,31 +1052,34 @@ int main(int argc, const char **argv) {
             return text + "]}";
         };
         const Panda::AssetId LAMP(9001), POST(9002), LOOP(9003);
-        assetHandler->prefabs[LAMP] = lamp(10.f, 5.f, true, false);
+        assetHandler->worlds[LAMP] = lamp(10.f, 5.f, true, false);
         // A post: a lamp nested in it, its bulb wider there.
-        assetHandler->prefabs[POST] =
+        assetHandler->worlds[POST] =
             "{\"entities\":[" + entity("Post", 60, 0, "50", 0.f, noScripts.c_str()) +
-            ",{\"id\":50,\"prefab\":9001,\"relationshipComponent\":{\"parent\":60,\"children\":[]},"
+            ",{\"id\":50,\"world\":9001,\"relationshipComponent\":{\"parent\":60,\"children\":[]},"
             "\"transformComponent\":{\"position\":{\"x\":0,\"y\":3,\"z\":0},\"rotation\":{\"x\":0,\"y\":0,\"z\":0,\"w\":1}},"
             "\"overrides\":[{\"entity\":2,\"pointLightComponent\":{\"radius\":9}}]}]}";
-        // A prefab that holds itself.
-        assetHandler->prefabs[LOOP] =
+        // A world that holds itself.
+        assetHandler->worlds[LOOP] =
             "{\"entities\":[" + entity("Loop", 70, 0, "71", 0.f, noScripts.c_str()) +
-            ",{\"id\":71,\"prefab\":9003,\"relationshipComponent\":{\"parent\":70,\"children\":[]}}]}";
+            ",{\"id\":71,\"world\":9003,\"relationshipComponent\":{\"parent\":70,\"children\":[]}}]}";
         const std::function<void(Panda::AssetId)> reload = [assetHandler](Panda::AssetId id) { assetHandler->reload(id); };
 
         const std::string place = "\"transformComponent\":{\"position\":{\"x\":5,\"y\":0,\"z\":0},\"rotation\":{\"x\":0,\"y\":0,\"z\":0,\"w\":1}}";
+        // A street: its root, and under it the instances.
         const std::string file =
-            "{\"entities\":[{\"id\":100,\"prefab\":9001,\"relationshipComponent\":{\"parent\":0,\"children\":[101]}," + place +
+            "{\"entities\":[" + entity("Street", 1000, 0, "100,200,300,400", 0.f, noScripts.c_str()) +
+            ",{\"id\":100,\"world\":9001,\"relationshipComponent\":{\"parent\":1000,\"children\":[101]}," + place +
             ",\"overrides\":[{\"entity\":2,\"pointLightComponent\":{\"intensity\":20}}]}," + entity("Sticker", 101, 100, "", 0.f, noScripts.c_str()) +
-            ",{\"id\":200,\"prefab\":9001,\"relationshipComponent\":{\"parent\":0,\"children\":[]}," + place + "}," +
-            "{\"id\":300,\"prefab\":9002,\"relationshipComponent\":{\"parent\":0,\"children\":[]}," + place +
+            ",{\"id\":200,\"world\":9001,\"relationshipComponent\":{\"parent\":1000,\"children\":[]}," + place + "}," +
+            "{\"id\":300,\"world\":9002,\"relationshipComponent\":{\"parent\":1000,\"children\":[]}," + place +
             ",\"overrides\":[{\"entity\":[50,2],\"pointLightComponent\":{\"intensity\":33}}]}," +
-            "{\"id\":400,\"prefab\":9999,\"relationshipComponent\":{\"parent\":0,\"children\":[]}," + place +
+            "{\"id\":400,\"world\":9999,\"relationshipComponent\":{\"parent\":1000,\"children\":[]}," + place +
             ",\"overrides\":[{\"entity\":7,\"tagComponent\":{\"tag\":\"Kept\"}}]}]}";
 
         auto *instances = new Panda::World();
-        report("a world with instances loads", Panda::Prefabs::load(*instances, file));
+        bool madeRoot = true;
+        report("a world with instances loads", Panda::Instances::load(*instances, file, "Street", &madeRoot) && !madeRoot);
         const auto intensityOf = [](Panda::Entity entity) {
             return entity.isValid() && entity.hasComponent<Panda::PointLightComponent>() ? entity.getComponent<Panda::PointLightComponent>().intensity : -1.f;
         };
@@ -1077,84 +1101,84 @@ int main(int argc, const char **argv) {
             instances->getById(bulb100).isValid() && instances->getById(bulb200).isValid() && instances->getById(UUID(100)).getName() == "Lamp" &&
                 instances->getById(bulb100).getParent() == instances->getById(UUID(100))
         );
-        report("an instance has what it overrides, another one what the prefab has",
+        report("an instance has what it overrides, another one what its world has",
                intensityOf(instances->getById(bulb100)) == 20.f && intensityOf(instances->getById(bulb200)) == 10.f);
-        report("a reference inside a prefab names the entity of the instance",
+        report("a reference inside a placed world names the entity of the instance",
                bulbFieldOf(instances->getById(UUID(100))) == bulb100 && bulbFieldOf(instances->getById(UUID(200))) == bulb200);
         report("an entity added under an instance stands under it",
                instances->getById(UUID(101)).isValid() && instances->getById(UUID(101)).getParent() == instances->getById(UUID(100)));
         report(
-            "a prefab nested in a prefab: what the outer one overrides, and what the world overrides by the path",
+            "a world nested in a placed world: what the outer one overrides, and what the world overrides by the path",
             radiusOf(instances->getById(bulb300)) == 9.f && intensityOf(instances->getById(bulb300)) == 33.f
         );
-        report("an instance of a prefab that is not there is one entity", instances->getById(UUID(400)).isValid());
+        report("an instance of a world that is not there is one entity", instances->getById(UUID(400)).isValid());
 
         // The file again: every instance is one entry that holds what differs and nothing else.
-        const std::string saved = Panda::Prefabs::save(*instances);
+        const std::string saved = Panda::Instances::save(*instances);
         const std::map<uint32_t, std::string> entries = entitiesJson(saved);
         const auto entryOf = [&entries](uint32_t id) {
             const auto found = entries.find(id);
             return found != entries.end() ? found->second : std::string();
         };
-        report("a file holds an entry per instance, not its entities", entries.size() == 5 && entries.contains(100) && entries.contains(101));
+        report("a file holds an entry per instance, not its entities", entries.size() == 6 && entries.contains(100) && entries.contains(101));
         report(
             "an entry holds the name and the place of the instance, what it differs in and nothing else",
             entryOf(100) ==
-                "{\"id\":100,\"prefab\":9001,\"relationshipComponent\":{\"parent\":0,\"children\":[101]},"
+                "{\"id\":100,\"world\":9001,\"relationshipComponent\":{\"parent\":1000,\"children\":[101]},"
                 "\"tagComponent\":{\"tag\":\"Lamp\"},"
                 "\"transformComponent\":{\"position\":{\"x\":5.0,\"y\":0.0,\"z\":0.0},\"rotation\":{\"x\":0.0,\"y\":0.0,\"z\":0.0,\"w\":1.0}},"
                 "\"overrides\":[{\"entity\":2,\"pointLightComponent\":{\"intensity\":20.0}}]}"
         );
-        report("an entity of a nested prefab is named by the ids on the way down",
+        report("an entity of a nested world is named by the ids on the way down",
                entryOf(300).find("\"overrides\":[{\"entity\":[50,2],\"pointLightComponent\":{\"intensity\":33.0}}]") != std::string::npos);
-        report("the entry of a missing prefab is written back as it was read",
-               entryOf(400).find("\"prefab\":9999") != std::string::npos &&
+        report("the entry of a missing world is written back as it was read",
+               entryOf(400).find("\"world\":9999") != std::string::npos &&
                    entryOf(400).find("\"overrides\":[{\"entity\":7,\"tagComponent\":{\"tag\":\"Kept\"}}]") != std::string::npos);
         auto *again = new Panda::World();
-        const bool reloaded = Panda::Prefabs::load(*again, saved);
-        report("a world with instances saved twice is the same file", reloaded && Panda::Prefabs::save(*again) == saved);
+        const bool reloaded = Panda::Instances::load(*again, saved, "Street");
+        report("a world with instances saved twice is the same file", reloaded && Panda::Instances::save(*again) == saved);
         delete again;
 
-        // The prefab changes: brighter, wider, the shade gone, a cord come. Every instance
+        // The lamp changes: brighter, wider, the shade gone, a cord come. Every instance
         // follows, except in what it differs in.
-        assetHandler->prefabs[LAMP] = lamp(15.f, 7.f, false, true);
+        assetHandler->worlds[LAMP] = lamp(15.f, 7.f, false, true);
         const UUID shade200 = Panda::derivedEntityId(UUID(200), UUID(3));
         const bool shadeBefore = instances->getById(shade200).isValid();
-        Panda::Prefabs::prefabChanged(LAMP, {instances}, reload);
+        Panda::Instances::worldChanged(LAMP, {instances}, reload);
         report(
-            "a changed prefab reaches its instances, an override stays",
+            "a changed world reaches its instances, an override stays",
             intensityOf(instances->getById(bulb100)) == 20.f && radiusOf(instances->getById(bulb100)) == 7.f &&
                 intensityOf(instances->getById(bulb200)) == 15.f && radiusOf(instances->getById(bulb200)) == 7.f
         );
-        report("an entity the prefab lost leaves its instances, one it gained comes",
+        report("an entity the world lost leaves its instances, one it gained comes",
                shadeBefore && !instances->getById(shade200).isValid() && instances->getById(Panda::derivedEntityId(UUID(200), UUID(4))).isValid());
-        report("the prefab that nests it follows too",
+        report("the world that nests it follows too",
                radiusOf(instances->getById(bulb300)) == 9.f && intensityOf(instances->getById(bulb300)) == 33.f &&
                    instances->getById(Panda::derivedEntityId(UUID(300), Panda::derivedEntityId(UUID(50), UUID(4)))).isValid());
-        report("a prefab that changed leaves the world as saved as it was", !instances->isChanged());
+        report("a placed world that changed leaves the world as saved as it was", !instances->isChanged());
 
         // What differs, as the editor shows it; Revert and Apply.
         instances->getById(bulb200).getComponent<Panda::PointLightComponent>().radius = 3.f;
-        Panda::Prefabs::Difference difference = Panda::Prefabs::differenceOf(instances->getById(bulb200));
+        Panda::Instances::Difference difference = Panda::Instances::differenceOf(instances->getById(bulb200));
         report("what an entity differs in is named by its component and its field",
                difference.isPart && difference.differs("pointLightComponent", "radius") && !difference.differs("pointLightComponent", "intensity") &&
                    !difference.differs("transformComponent", ""));
-        Panda::Prefabs::Scope radius{instances->getById(bulb200), "pointLightComponent", "radius"};
-        Panda::Prefabs::setEntry(instances->getById(UUID(200)), Panda::Prefabs::entryWithout(instances->getById(UUID(200)), radius));
-        report("Revert puts the value of the prefab back",
-               radiusOf(instances->getById(bulb200)) == 7.f && !Panda::Prefabs::differenceOf(instances->getById(bulb200)).any());
+        Panda::Instances::Scope radius{instances->getById(bulb200), "pointLightComponent", "radius"};
+        Panda::Instances::setEntry(instances->getById(UUID(200)), Panda::Instances::entryWithout(instances->getById(UUID(200)), radius));
+        report("Revert puts the value of the placed world back",
+               radiusOf(instances->getById(bulb200)) == 7.f && !Panda::Instances::differenceOf(instances->getById(bulb200)).any());
         // A field of a script: the difference is named by the script and the field, and taking
-        // it back leaves the entity the scripts of the prefab — the list is read again, not joined.
+        // it back leaves the entity the scripts of its world — the list is read again, not joined.
         {
             Panda::Entity lamp200 = instances->getById(UUID(200));
             auto &scripts = lamp200.getComponent<Panda::ScriptListComponent>().scripts;
             if (!scripts.empty() && scripts[0].hasField("speed")) { scripts[0].getField("speed").value = 9.f; }
-            const bool named = Panda::Prefabs::differenceOf(lamp200).differs("scriptListComponent", "scripts/Blink/scriptFields/speed");
-            Panda::Prefabs::Scope speed{lamp200, "scriptListComponent", "scripts/Blink/scriptFields/speed"};
-            Panda::Prefabs::setEntry(lamp200, Panda::Prefabs::entryWithout(lamp200, speed));
+            const bool named = Panda::Instances::differenceOf(lamp200).differs("scriptListComponent", "scripts/Blink/scriptFields/speed");
+            Panda::Instances::Scope speed{lamp200, "scriptListComponent", "scripts/Blink/scriptFields/speed"};
+            Panda::Instances::setEntry(lamp200, Panda::Instances::entryWithout(lamp200, speed));
             auto &after = lamp200.getComponent<Panda::ScriptListComponent>().scripts;
             const float *value = after.size() == 1 && after[0].hasField("speed") ? std::get_if<float>(&after[0].getField("speed").value) : nullptr;
-            report("a script field taken back leaves the scripts of the prefab, once",
+            report("a script field taken back leaves the scripts of its world, once",
                    named && value != nullptr && *value == 2.f && bulbFieldOf(lamp200) == bulb200);
         }
         // The entity of a subtree by its name.
@@ -1170,39 +1194,39 @@ int main(int argc, const char **argv) {
             return Panda::Entity();
         };
         // What was put under an instance in the world is an addition: the instance differs from
-        // its prefab by it — and an instance of another prefab put there is one too.
+        // its world by it — and an instance of another world put there is one too.
         {
             Panda::Entity sticker = instances->getById(UUID(101));
-            const Panda::Prefabs::Addition addition = Panda::Prefabs::additionOf(sticker);
-            const Panda::Prefabs::Difference rootDifference = Panda::Prefabs::differenceOf(instances->getById(UUID(100)));
+            const Panda::Instances::Addition addition = Panda::Instances::additionOf(sticker);
+            const Panda::Instances::Difference rootDifference = Panda::Instances::differenceOf(instances->getById(UUID(100)));
             report("an entity put under an instance is an addition: the instance differs by it",
                    addition.instance == instances->getById(UUID(100)) && addition.top == sticker && rootDifference.added.size() == 1 &&
-                       rootDifference.added.front().id == UUID(101) && Panda::Prefabs::differenceCount(instances->getById(UUID(100))) == 2);
+                       rootDifference.added.front().id == UUID(101) && Panda::Instances::differenceCount(instances->getById(UUID(100))) == 2);
         }
         const Panda::AssetId TAG(9005);
-        assetHandler->prefabs[TAG] = "{\"entities\":[" + entity("Tag", 1, 0, "", 0.f, noScripts.c_str()) + "]}";
+        assetHandler->worlds[TAG] = "{\"entities\":[" + entity("Tag", 1, 0, "", 0.f, noScripts.c_str()) + "]}";
         Panda::EntityPlacement underBulb;
         underBulb.parent = instances->getById(bulb100);
-        instances->instantiate(Panda::AssetRef<Panda::PrefabAsset>(TAG), UUID(0), underBulb);
+        instances->instantiate(Panda::AssetRef<Panda::WorldAsset>(TAG), UUID(0), underBulb);
         instances->getById(UUID(100)).setName("Hall Lamp"); // what an instance is called is its own, like where it stands
-        const Panda::Prefabs::Applied applied = Panda::Prefabs::apply(instances->getById(UUID(100)), {}, assetHandler->prefabs[LAMP]);
-        report("Apply writes the difference into the prefab file", applied.any() && applied.file.find("\"intensity\": 20.0") != std::string::npos);
-        assetHandler->prefabs[LAMP] = applied.file;
-        Panda::Prefabs::prefabChanged(LAMP, {instances}, reload);
+        const Panda::Instances::Applied applied = Panda::Instances::apply(instances->getById(UUID(100)), {}, assetHandler->worlds[LAMP]);
+        report("Apply writes the difference into the file of the placed world", applied.any() && applied.file.find("\"intensity\": 20.0") != std::string::npos);
+        assetHandler->worlds[LAMP] = applied.file;
+        Panda::Instances::worldChanged(LAMP, {instances}, reload);
         report("after Apply the other instances have the value and the applied one differs in nothing",
-               intensityOf(instances->getById(bulb200)) == 20.f && Panda::Prefabs::differenceCount(instances->getById(UUID(100))) == 0);
-        report("the name of an instance is not applied, and not taken from it by the prefab",
+               intensityOf(instances->getById(bulb200)) == 20.f && Panda::Instances::differenceCount(instances->getById(UUID(100))) == 0);
+        report("the name of an instance is not applied, and not taken from it by its world",
                applied.file.find("Hall Lamp") == std::string::npos && instances->getById(UUID(100)).getName() == "Hall Lamp" &&
                    instances->getById(UUID(200)).getName() == "Lamp");
-        report("the sticker added under the instance became an entity of the prefab",
+        report("the sticker added under the instance became an entity of its world",
                applied.file.find("\"tag\": \"Sticker\"") != std::string::npos && named(UUID(200), "Sticker").isValid() &&
-                   Panda::Prefabs::instanceRoot(named(UUID(100), "Sticker")) == instances->getById(UUID(100)) && applied.reidentified);
+                   Panda::Instances::instanceRoot(named(UUID(100), "Sticker")) == instances->getById(UUID(100)) && applied.reidentified);
         {
             const Panda::Entity tag200 = named(UUID(200), "Tag");
-            report("an instance put under an instance is nested in the prefab after Apply",
-                   applied.file.find("\"prefab\": 9005") != std::string::npos && tag200.isValid() &&
-                       Panda::Prefabs::instanceRoot(tag200) == instances->getById(UUID(200)) &&
-                       tag200.getComponent<Panda::PrefabComponent>().prefab == TAG && Panda::Prefabs::differenceCount(instances->getById(UUID(100))) == 0);
+            report("an instance put under an instance is nested in its world after Apply",
+                   applied.file.find("\"world\": 9005") != std::string::npos && tag200.isValid() &&
+                       Panda::Instances::instanceRoot(tag200) == instances->getById(UUID(200)) &&
+                       tag200.getComponent<Panda::InstanceComponent>().world == TAG && Panda::Instances::differenceCount(instances->getById(UUID(100))) == 0);
         }
 
         // Apply Forced: the other instances lose what they had at the applied place — the Revert
@@ -1211,56 +1235,56 @@ int main(int argc, const char **argv) {
             instances->getById(bulb200).getComponent<Panda::PointLightComponent>().intensity = 44.f;
             instances->getById(bulb300).getComponent<Panda::PointLightComponent>().intensity = 46.f;
             instances->getById(bulb100).getComponent<Panda::PointLightComponent>().intensity = 55.f;
-            const std::string before = Panda::Prefabs::save(*instances);
-            const Panda::Prefabs::Scope intensity{instances->getById(bulb100), "pointLightComponent", "intensity"};
-            const Panda::Prefabs::Applied forced = Panda::Prefabs::apply(instances->getById(UUID(100)), intensity, assetHandler->prefabs[LAMP]);
+            const std::string before = Panda::Instances::save(*instances);
+            const Panda::Instances::Scope intensity{instances->getById(bulb100), "pointLightComponent", "intensity"};
+            const Panda::Instances::Applied forced = Panda::Instances::apply(instances->getById(UUID(100)), intensity, assetHandler->worlds[LAMP]);
             std::string stripped;
-            const bool strippedFile = Panda::Prefabs::stripApplied(forced, before, stripped);
+            const bool strippedFile = Panda::Instances::stripApplied(forced, before, stripped);
             const std::map<uint32_t, std::string> lines = strippedFile ? entitiesJson(stripped) : std::map<uint32_t, std::string>();
             const bool fileLost = lines.contains(200) && lines.contains(300) && lines.at(200).find("intensity") == std::string::npos &&
                                   lines.at(300).find("intensity") == std::string::npos && before.find("46.0") != std::string::npos;
-            assetHandler->prefabs[LAMP] = forced.file;
-            Panda::Prefabs::prefabChanged(LAMP, {instances}, reload, &forced);
+            assetHandler->worlds[LAMP] = forced.file;
+            Panda::Instances::worldChanged(LAMP, {instances}, reload, &forced);
             report("Apply Forced: the other instances lose what they had at the place, in a file and in an open world, nested ones too",
                    forced.any() && fileLost && intensityOf(instances->getById(bulb100)) == 55.f &&
                        intensityOf(instances->getById(bulb200)) == 55.f && intensityOf(instances->getById(bulb300)) == 55.f);
         }
-        // Put Back: a moved entity stands where the prefab has it, as the prefab has it there.
+        // Put Back: a moved entity stands where its world has it, as its world has it there.
         {
             Panda::Entity cord = instances->getById(Panda::derivedEntityId(UUID(200), UUID(4)));
             instances->setParent(cord, instances->getById(bulb200), /*keepWorldTransform*/ true);
-            const bool moved = Panda::Prefabs::differenceOf(cord).moved;
-            const Panda::Prefabs::Scope back{cord, "parent", ""};
-            Panda::Prefabs::setEntry(instances->getById(UUID(200)), Panda::Prefabs::entryWithout(instances->getById(UUID(200)), back));
-            report("Put Back brings a moved entity back under its prefab parent, as the prefab has it",
-                   moved && cord.getParent() == instances->getById(UUID(200)) && !Panda::Prefabs::differenceOf(cord).any());
+            const bool moved = Panda::Instances::differenceOf(cord).moved;
+            const Panda::Instances::Scope back{cord, "parent", ""};
+            Panda::Instances::setEntry(instances->getById(UUID(200)), Panda::Instances::entryWithout(instances->getById(UUID(200)), back));
+            report("Put Back brings a moved entity back under its parent in its world, as the world has it",
+                   moved && cord.getParent() == instances->getById(UUID(200)) && !Panda::Instances::differenceOf(cord).any());
         }
-        // Apply of one addition: it alone goes into the prefab, and every instance gets it.
+        // Apply of one addition: it alone goes into the placed world, and every instance gets it.
         {
             Panda::Entity badge = instances->instantiateEntity();
             badge.setName("Badge");
             instances->setParent(badge, instances->getById(UUID(200)), /*keepWorldTransform*/ false);
             instances->getById(bulb200).getComponent<Panda::PointLightComponent>().radius = 2.f; // stays the instance's own
-            const Panda::Prefabs::Applied one = Panda::Prefabs::apply(instances->getById(UUID(200)), {badge, "", ""}, assetHandler->prefabs[LAMP]);
-            assetHandler->prefabs[LAMP] = one.file;
-            Panda::Prefabs::prefabChanged(LAMP, {instances}, reload);
-            report("Apply of one addition takes it alone into the prefab, and every instance gets it",
+            const Panda::Instances::Applied one = Panda::Instances::apply(instances->getById(UUID(200)), {badge, "", ""}, assetHandler->worlds[LAMP]);
+            assetHandler->worlds[LAMP] = one.file;
+            Panda::Instances::worldChanged(LAMP, {instances}, reload);
+            report("Apply of one addition takes it alone into the placed world, and every instance gets it",
                    one.any() && one.file.find("Badge") != std::string::npos && named(UUID(100), "Badge").isValid() &&
-                       Panda::Prefabs::instanceRoot(named(UUID(200), "Badge")) == instances->getById(UUID(200)) &&
+                       Panda::Instances::instanceRoot(named(UUID(200), "Badge")) == instances->getById(UUID(200)) &&
                        radiusOf(instances->getById(bulb200)) == 2.f && radiusOf(instances->getById(bulb100)) != 2.f);
         }
-        // An addition that holds the prefab is not applied into it: the prefab would hold itself.
+        // An addition that holds the placed world is not applied into it: it would hold itself.
         {
             Panda::EntityPlacement underRoot;
             underRoot.parent = instances->getById(UUID(200));
-            Panda::Entity post = instances->instantiate(Panda::AssetRef<Panda::PrefabAsset>(POST), UUID(0), underRoot);
-            const Panda::Prefabs::Applied loop = Panda::Prefabs::apply(instances->getById(UUID(200)), {post, "", ""}, assetHandler->prefabs[LAMP]);
-            report("an addition that holds the prefab is not applied into it", post.isValid() && !loop.any());
+            Panda::Entity post = instances->instantiate(Panda::AssetRef<Panda::WorldAsset>(POST), UUID(0), underRoot);
+            const Panda::Instances::Applied loop = Panda::Instances::apply(instances->getById(UUID(200)), {post, "", ""}, assetHandler->worlds[LAMP]);
+            report("an addition that holds the placed world is not applied into it", post.isValid() && !loop.any());
             instances->destroy(post);
         }
 
         // Copies: a new instance, a duplicate of one — each points at its own entities.
-        Panda::Entity made = instances->instantiate(Panda::AssetRef<Panda::PrefabAsset>(LAMP));
+        Panda::Entity made = instances->instantiate(Panda::AssetRef<Panda::WorldAsset>(LAMP));
         const UUID madeBulb = made.isValid() ? Panda::derivedEntityId(made.getId(), UUID(2)) : UUID(0);
         report("a new instance: its entities by derived ids, its references its own",
                made.isValid() && instances->getById(madeBulb).isValid() && bulbFieldOf(made) == madeBulb);
@@ -1268,30 +1292,47 @@ int main(int argc, const char **argv) {
         const UUID copyBulb = copy.isValid() ? Panda::derivedEntityId(copy.getId(), UUID(2)) : UUID(0);
         report("a duplicate of an instance is an instance of its own",
                copy.isValid() && instances->getById(copyBulb).isValid() && bulbFieldOf(copy) == copyBulb &&
-                   Panda::Prefabs::instanceRoot(instances->getById(copyBulb)) == copy);
+                   Panda::Instances::instanceRoot(instances->getById(copyBulb)) == copy);
 
-        // A prefab that holds itself is refused, not followed forever.
+        // A world that holds itself is refused, not followed forever.
         auto *loop = new Panda::World();
-        const bool loopLoaded = Panda::Prefabs::load(
-            *loop, "{\"entities\":[{\"id\":500,\"prefab\":9003,\"relationshipComponent\":{\"parent\":0,\"children\":[]}}]}"
+        const bool loopLoaded = Panda::Instances::load(
+            *loop, "{\"entities\":[{\"id\":500,\"world\":9003,\"relationshipComponent\":{\"parent\":0,\"children\":[]}}]}", "Loop"
         );
-        report("a prefab that holds itself is refused", loopLoaded && loop->getById(UUID(500)).isValid());
+        report("a world that holds itself is refused", loopLoaded && loop->getById(UUID(500)).isValid());
         delete loop;
+
+        // A file a tool wrote with several entities at the top is read under a root made for
+        // them, named after the file — with the same id at every read, so that the instances of
+        // that world agree before and after the save that writes the root.
+        {
+            const std::string tops = "{\"entities\":[" + entity("A", 1, 0, "", 0.f, noScripts.c_str()) + "," +
+                                     entity("B", 2, 0, "", 0.f, noScripts.c_str()) + "]}";
+            Panda::World first, second;
+            bool madeFirst = false, madeSecond = false;
+            Panda::Instances::load(first, tops, "Yard", &madeFirst);
+            Panda::Instances::load(second, tops, "Yard", &madeSecond);
+            const std::vector<UUID> firstTop = first.orderedChildren(UUID(0)), secondTop = second.orderedChildren(UUID(0));
+            const Panda::Entity made = firstTop.size() == 1 ? first.getById(firstTop.front()) : Panda::Entity();
+            report("several entities at the top of a file stand under one root made for them, the same at every read",
+                   madeFirst && madeSecond && made.isValid() && made.getName() == "Yard" && secondTop == firstTop &&
+                       first.getById(UUID(1)).getParent() == made && first.isChanged());
+        }
 
         // The patch of an object: a list of named things is compared by name.
         Rain::Value base, value, patch;
         Rain::parseJson("{\"scripts\":[{\"name\":\"A\",\"speed\":1,\"at\":{\"x\":1,\"y\":2}},{\"name\":\"B\",\"speed\":2}],\"list\":[1,2]}", base);
         Rain::parseJson("{\"scripts\":[{\"name\":\"A\",\"speed\":5,\"at\":{\"x\":1,\"y\":3}},{\"name\":\"C\",\"speed\":3}],\"list\":[1,2]}", value);
-        const bool differs = Panda::Prefabs::diff(base, value, patch);
+        const bool differs = Panda::Instances::diff(base, value, patch);
         report("a list of named things is compared by name, a vector as one value",
                differs && Rain::writeJson(patch) ==
                               "{\"scripts\":{\"A\":{\"speed\":5,\"at\":{\"x\":1,\"y\":3}},\"C\":{\"speed\":3},\"B\":null}}");
-        Panda::Prefabs::merge(base, patch);
+        Panda::Instances::merge(base, patch);
         report("a patch merged into its base gives the value", base == value);
 
 #if PANDA_SMOKE_HAS_TERRAIN && PANDA_SMOKE_HAS_PHYSICS
-        // A tree of a terrain is a copy of a prefab that no entity stands for: the colliders of
-        // the prefab are shapes of the body of the terrain, where the tree stands, at its turn
+        // A tree of a terrain is a copy of a world that no entity stands for: the colliders of
+        // the world are shapes of the body of the terrain, where the tree stands, at its turn
         // and its size. Nothing of it is seen in a picture. (The terrain and the physics are
         // modules: the build without modules skips it.)
         {
@@ -1299,13 +1340,13 @@ int main(int argc, const char **argv) {
             const std::string trunk = noScripts + ",\"capsuleCollider3dComponent\":{\"isSensor\":false,"
                                                   "\"offset\":{\"x\":0,\"y\":0,\"z\":0},\"radius\":0.5,\"halfHeight\":1.5,"
                                                   "\"density\":1,\"friction\":0.5,\"restitution\":0}";
-            // The trunk stands 2 m above the root of the prefab.
-            assetHandler->prefabs[TREE] = "{\"entities\":[" + entity("Tree", 1, 0, "2", 0.f, noScripts.c_str()) + "," +
+            // The trunk stands 2 m above the root of the world.
+            assetHandler->worlds[TREE] = "{\"entities\":[" + entity("Tree", 1, 0, "2", 0.f, noScripts.c_str()) + "," +
                                           entity("Trunk", 2, 1, "", 2.f, trunk.c_str()) + "]}";
             Panda::FloraSettings flora;
             Panda::TreeLayer layer;
             layer.id = 1;
-            layer.prefab = Panda::AssetRef<Panda::Asset>(TREE);
+            layer.world = Panda::AssetRef<Panda::Asset>(TREE);
             flora.trees.push_back(layer);
             Panda::FloraPoints trees;
             Panda::FloraPoint tree;
@@ -1338,7 +1379,7 @@ int main(int argc, const char **argv) {
             // capsule of 3 m to each side and a radius of 1 — its top is 8 m above the ground.
             const float aside = fall(120.f, 120.f);
             const float atTree = fall(110.f, 112.f);
-            report("the trees of a prefab layer collide where they stand",
+            report("the trees of a layer of a world collide where they stand",
                    std::abs(atTree - 13.f) < 0.05f && std::abs(aside - 5.f) < 0.05f && touched == ground);
             forest->finishRunning();
             delete forest;
@@ -1346,7 +1387,7 @@ int main(int argc, const char **argv) {
 #endif
 
         delete instances;
-        Panda::Prefabs::clear();
+        Panda::Instances::clear();
     }
 #endif
 
@@ -1365,26 +1406,26 @@ int main(int argc, const char **argv) {
     check("ground under cube shadow is dark", shadowed < lit * 0.6f && lit > 40.f, shadowed, lit, far);
     check("ground past the shadow is lit", far > lit * 0.85f, shadowed, lit, far);
 
-    // The light of a sky that names no map follows the sun (Panda::AtmosphereSky): when the sun
-    // turns, the sky is drawn again and its light is baked again — a light baked once would keep
-    // the day, and a picture taken at one hour would not tell. A sun under the horizon leaves
-    // the flat ambient alone: the shade loses the blue of the sky, and no place is lit more than
-    // another.
-    std::printf("the sky of the air follows the sun\n");
+    // The light of the sky follows its material (Panda::SkyMap): when a field of the sky
+    // material changes, the sky is drawn into its map again and its light is baked again — a
+    // light baked once would keep the first sky, and a picture taken of one sky would not tell.
+    // The shade is lit by the sky alone (and a little flat ambient): it goes dark with a sky
+    // turned down, and comes back with it.
+    std::printf("the light of the sky follows its material\n");
     {
+        Panda::MaterialAsset &skyMaterial = *Panda::StaticResources::defaultSkyMaterial;
         const float shadeByDay = sampleGround(pixels, viewProj, -2.5f, 2);
-        Panda::Entity sun = world->findByTag("Sun");
-        const glm::quat day = sun.getTransform().getRotation();
-        const glm::vec3 toSetSun = glm::normalize(glm::vec3(1.f, -0.2f, 0.f));
-        sun.getTransform().setRotation(glm::quatLookAt(-toSetSun, glm::vec3(0.f, 1.f, 0.f)));
+        const Panda::MaterialField exposure = skyMaterial.getField("exposure");
+        skyMaterial.setFieldValue("exposure", 0.f);
         renderAndRead();
-        const float shadeByNight = sampleGround(pixels, viewProj, -2.5f, 2);
-        const float openByNight = sampleGround(pixels, viewProj, 4.f, 2);
-        std::printf("    blue of the shade by day %.1f, by night %.1f; of the open ground by night %.1f\n", shadeByDay,
-                    shadeByNight, openByNight);
-        report("the shade goes dark with the sky", shadeByNight < shadeByDay * 0.6f);
-        report("a sun that has set lights nothing", std::abs(openByNight - shadeByNight) < 2.f);
-        sun.getTransform().setRotation(day);
+        const float shadeDark = sampleGround(pixels, viewProj, -2.5f, 2);
+        skyMaterial.restoreField(exposure);
+        renderAndRead();
+        const float shadeBack = sampleGround(pixels, viewProj, -2.5f, 2);
+        std::printf("    blue of the shade %.1f, under a sky turned down %.1f, with the sky back %.1f\n", shadeByDay,
+                    shadeDark, shadeBack);
+        report("the shade goes dark with the sky", shadeDark < shadeByDay * 0.6f);
+        report("the shade comes back with the sky", std::abs(shadeBack - shadeByDay) < 2.f);
     }
 
     std::printf("shadows disabled\n");

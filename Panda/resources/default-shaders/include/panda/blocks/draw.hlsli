@@ -6,4 +6,5 @@ cbuffer PANDA_DRAW {
     float4x4 modelMtx;
     float4 meshBoxCenter;
     float4 meshBoxHalf;
+    float4 instanceCopies;
 };

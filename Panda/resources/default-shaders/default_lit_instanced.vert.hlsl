@@ -1,4 +1,5 @@
 #include "panda/draw.hlsli"
+#include "panda/instance.hlsli"
 
 struct VSInput {
     float3 position : POSITION;
@@ -7,12 +8,7 @@ struct VSInput {
     float4 color : COLOR0;
     float light : TEXCOORD1;
     uint id : TEXCOORD2;
-    // Instance data (the second vertex stream, per-instance step): the columns of the
-    // instance transform matrix (glm column-major). The locations continue the vertex ones.
-    float4 iModel0 : TEXCOORD3;
-    float4 iModel1 : TEXCOORD4;
-    float4 iModel2 : TEXCOORD5;
-    float4 iModel3 : TEXCOORD6;
+    PANDA_INSTANCE_INPUTS // the instance: a matrix of the stream, or a particle (panda/instance.hlsli)
 };
 
 struct VSOutput {
@@ -27,9 +23,9 @@ struct VSOutput {
 
 VSOutput main(VSInput input) {
     VSOutput output;
-    // The rows of the assembled matrix = glm columns → this is the transposed instance matrix;
-    // mul(row-vector, M^T) is equivalent to M * v.
-    float4x4 instMtx = float4x4(input.iModel0, input.iModel1, input.iModel2, input.iModel3);
+    // The rows of the instance matrix are its columns (panda/instance.hlsli): mul(row-vector, M^T)
+    // is equivalent to M * v.
+    const float4x4 instMtx = instanceMatrix(input);
     float4 localPos = mul(float4(input.position, 1.0), instMtx);
     float3 localNormal = mul(input.normal, (float3x3) instMtx);
     float4 worldPos = mul(modelMtx, localPos);

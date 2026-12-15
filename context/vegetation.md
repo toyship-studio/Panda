@@ -4,7 +4,7 @@ The vegetation surface of the engine: the material templates `veg_crown` and `ve
 their instanced variants), the vertex and texture contract they expect from a tree or grass glTF,
 what an export has to look like for the importer and the terrain flora, the seasons of deciduous
 foliage and the leaves it drops, and the impostor baker `FloraImposter` with its `flora_billboard` runtime (it bakes an
-`InstancedModel`: an imported mesh, or the meshes of a prefab at their places). The engine knows
+`InstancedModel`: an imported mesh, or the meshes of a world at their places). The engine knows
 nothing about how plants are authored: it consumes glTF, whose materials may say which shader of
 the engine they are made for. The consumers are the terrain flora (`context/terrain.md`) and the
 tree and grass exports of authoring tools, which build the engine as a subproject for their
@@ -36,8 +36,8 @@ previews. Moving all of this out of the core into a vegetation module is an open
   `canopyNormal` (0.6: the share of the volume normal in the lighting basis of a leaf; 1 lights
   the foliage as a mass), `translucency` (0.35: light through a leaf when the sun is behind it
   relative to the camera, and the light the leaves of a crown pass on), the season fields with
-  the `leafMapTexture` slot ("Seasons" below), the leaf fall fields ("Leaf fall") and
-  `crownDensity` ("The crown as a volume" below).
+  the `leafMapTexture` slot ("Seasons" below) and `crownDensity` ("The crown as a volume"
+  below).
   The block is declared once, in `panda/fields/veg_crown.hlsli`, for every shader a crown
   material is bound to (`context/rendering.md`, "Field blocks"). Diffuse and specular are Cook-Torrance from metallicFactor /
   roughnessFactor along the leaf normal (the normal tile through a tangent basis lerp(card plane
@@ -49,8 +49,7 @@ previews. Moving all of this out of the core into a vegetation module is an open
   of the whole card by id in the vertex shader (`veg_crown(_instanced).vert`), amplitude up to
   about 10 cm; the shadow depth pass does not sway cards.
 - **Per-instance tint** (`instanceTint`, a hash of the world XZ of the base) is one function of
-  `panda/flora.hlsli` for `veg_crown_instanced`, `veg_grass_instanced`, `flora_billboard` and
-  `veg_leaf_fall`.
+  `panda/flora.hlsli` for `veg_crown_instanced`, `veg_grass_instanced` and `flora_billboard`.
 
 ### The crown as a volume
 
@@ -140,6 +139,15 @@ they open again. An evergreen (the default of the template) does not change.
   sees) say which share is still on the tree — it scales the alpha — and how far the filtered
   color goes to the wood under the fallen leaves. In summer (every leaf open, none turning) the
   function returns before it reads anything.
+- **How fast a crown sheds** (`seasonShedding(year, shareB)` of `panda/season.hlsli`): the
+  density of the time a leaf falls, from the very lots of `seasonLeafYear` (the turn even over
+  its stretch, the hold even about the one of its color), over its bound — 0, no leaf leaves the
+  crown then; 1, they leave at the bound of the rate; `shareB` is the share of color B among the
+  leaves that fall then. A leaf that holds on past the end of the year falls in the next one. The
+  engine draws no falling leaf: a particle shader of a project asks this of the crown material
+  of the tree (`context/particles.md`, §3). Limits: a hold spread past 1 is taken as 1, and a
+  leaf that holds on into the spring falls by its own time, while the crown drops it when the
+  new leaf opens.
 - **Shadows.** The crown shader has a shadow variant (`ShaderAsset::setShadowVariant`:
   `veg_crown_shadow`, with an instanced one for the flora): the caster is cut by the same alpha
   and the same season, so a bare crown casts the shadow of its wood. A material whose shader has
@@ -150,55 +158,10 @@ they open again. An evergreen (the default of the template) does not change.
   atlas they have until the new one is whole. The bake mutes `seasonTreeSpread` (as it mutes the
   wind): the billboards of a species share the mean year, while the meshes near the camera each
   have their own.
-- **Limits.** A leaf that falls is drawn on its way down ("Leaf fall"), not on the ground. The
-  Occlusion Volume does not know the season (a bare forest still dims the light as a leafed
+- **Limits.** A fallen leaf does not lie on the ground. The Occlusion Volume does not know the
+  season (a bare forest still dims the light as a leafed
   one). Editing the season fields of a material does not bake its atlas again until the look
   changes.
-
-## Leaf fall
-
-The leaves a crown drops are drawn on their way down: `FloraLeafFall`, a pass of its own over the
-crown material (`veg_leaf_fall`, which declares the block of the crown — `context/rendering.md`,
-"Field blocks"), by the year of the crown and in the colors its leaves turned into.
-
-- **Nothing is simulated.** A falling leaf is a blade of a small mesh per crown
-  (`FloraLeafFall(FloraCrown)`): the places in the crown the leaves of one tree are born at —
-  through the ball of the crown, not lower than a meter above the origin, three per square meter
-  of the ground the crown of the model covers (16..512). It is drawn as instances of the trees,
-  with the stream the trees themselves stand by: one draw per species, in the scene pass only (a
-  leaf in the air casts no shadow and is not picked). Where a leaf is, is a function of the time,
-  the tree and the blade in the vertex shader: a blade falls again and again — each time from
-  its place turned anew about the vertical of the crown, at the steady speed of a leaf (0.9–1.5
-  m/s), rocking on two swings and rolling or spinning, carried downwind by the scene wind (20 m
-  at most) — and goes on under the origin of its tree, where the land hides it as the ground
-  really is, on a slope as on the level.
-- **As thick as the crown sheds.** On each fall a blade carries a leaf or stays empty, by
-  `seasonShedding` of `panda/season.hlsli`: the density of the time a leaf falls, from the very
-  lots of `seasonLeafYear` (the turn even over its stretch, the hold even about the one of its
-  color), over its bound. So the fall begins with the first leaf that leaves the crown, is
-  thickest when the crown sheds fastest and ends with the last; a falling leaf takes color B by
-  the share of those among the leaves that fall then. The year is the year of the tree
-  (`seasonTreeYear`), the tint the tint of the tree.
-- **The fields** of the crown material: `seasonFallDensity` — how many leaves are in the air over
-  a square meter of the ground under the crown when it sheds fastest (1; 0 — none; the blades of
-  a crown spread wider on a tree drawn larger, so a large one may show fewer than asked);
-  `seasonLeafSize` — the length of a falling leaf (m, 0.08; the authoring tool writes the
-  physical leaf of the species).
-- **Free when off.** `falling()` tells from the material and the year of the frame whether any
-  leaf may be in the air — never for an evergreen or a density of 0, nor outside the time the
-  crown sheds — and nothing is drawn then. A leaf is drawn while it is a pixel or two of the
-  picture: up to 500 times its length from the camera, going out one by one over the last third;
-  the one who draws gathers the trees within `reach()` (that range, the crown and the drift), and
-  the terrain flora takes a block with what its trees reach past it. At the peak of the fall the
-  pass was within the noise of a frame on a forest edge.
-- **Lit** as a leaf of the crown: the foliage ambient under the Occlusion Volume, the sun with
-  the cascade at the leaf, the light through the blade from behind, the lamps. The outline is a
-  pointed blade on a stalk, folded along the midrib, seen from both sides.
-- **Consumers**: the terrain flora (the trees near the camera, `context/terrain.md`) and the
-  preview of an authoring tool. A lone mesh entity with a crown material drops none.
-- **Limits.** The outline is the same for every species. The rate takes a hold spread past 1 as
-  1, and a leaf that holds on into the spring falls in it by its own time, while the crown drops
-  it when the new leaf opens.
 
 ## What an export has to look like
 
@@ -206,10 +169,12 @@ crown material (`veg_leaf_fall`, which declares the block of the crown — `cont
    `.glb`). The file is standard glTF — any viewer draws it as cutout PBR — and a material may add,
    in its `extras`, a `panda` object for the engine: the shader it is made for and the fields of
    that shader (`PandaSDK/docs/assets.md`, "glTF import"). A crown names `59` (Vegetation Crown)
-   with `viewFade`, `canopyNormal`, `translucency`, `seasonal` and, when seasonal, the season
-   fields (the leaf fall ones among them) and `leafMapTexture` — the file of the leaf map next to
-   the glTF; grass names `62`
-   (Vegetation Grass) with its gradient.
+   with `leafMapTexture` — the file of the leaf map next to the glTF — and the look of the
+   species: `viewFade`, `canopyNormal`, `translucency`, `seasonal` and, when seasonal, the season
+   fields. The look is written once per species: the crown
+   names as its `parent` a `.mat` of the species next to the models (`crown.mat`), which the tool
+   writes with those fields (`context/rendering.md`, "Parents of materials"); a crown without a
+   parent sets them itself. Grass names `62` (Vegetation Grass) with its gradient.
 2. Triangles with indices only; attributes POSITION, NORMAL, TEXCOORD_0, COLOR_0, COLOR_1.
 3. Leaves: alphaMode = MASK with alphaCutoff, doubleSided; the importer carries them into `.mat`.
 4. Material names are stable (`bark`, `crown`, `grass`): the name is the mesh slot, it survives a
@@ -224,10 +189,12 @@ crown material (`veg_leaf_fall`, which declares the block of the crown — `cont
 7. Collision is not exported: a `CapsuleCollider3D` is set up by hand (scattered flora has no
    physics).
 
-There is no setup in the editor: the import gives a material the shader its file names and the
-fields the file sets, and does so again whenever the file is written again — under the eyes of
-the editor or while it was closed (`context/architecture.md`, "Editor: reload from disk"; what
-the file does not name stays the user's). A plant from a tool that writes no `panda` object is imported as PBR; its `crown`
+There is no setup in the editor: the import gives a material the shader its file names, the
+parent and the fields the file sets, and does so again whenever the file is written again — under
+the eyes of the editor or while it was closed (`context/architecture.md`, "Editor: reload from
+disk"; what the file does not name stays the user's). The `.mat` of a species is the tool's own
+file: it sets its fields there at every export and keeps the others; an edit of a crown of one
+variation is an override of it, kept at a reimport. A plant from a tool that writes no `panda` object is imported as PBR; its `crown`
 material is switched to "Vegetation Crown" and its `grass` to "Vegetation Grass" by hand, once
 (the fields take the defaults of the template). Per-leaf normals, view fade, wind and seasons are
 properties of the shader; outside Panda the tree is static cutout foliage.
@@ -270,8 +237,7 @@ properties of the shader; outside Panda the tree is static cutout foliage.
 ## Open items
 
 - The leaves on the ground under a shedding crown: the share fallen by the year (the integral of
-  `seasonShedding`) over the ground the crown covers. The outline of the leaf of the species for
-  the falling ones. Falling leaves of a lone mesh entity.
+  `seasonShedding`) over the ground the crown covers.
 - The season in the Occlusion Volume.
 - The cards of a crown are far larger than their leaves: on generated trees of baked branches a
   twentieth of the card area is foliage. The fill is spent on texels that are cut out, and the

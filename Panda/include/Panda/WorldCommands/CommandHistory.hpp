@@ -37,7 +37,7 @@ public:
     }
 
     // Grows with every step made, undone or redone: who shows something derived from the document
-    // (what an instance of a prefab differs in) looks again when it is another number.
+    // (what an instance of a world differs in) looks again when it is another number.
     uint64_t revision() const {
         return m_revision;
     }

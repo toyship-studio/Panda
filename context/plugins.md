@@ -159,7 +159,7 @@ the package page and the future registry; the engine does not enforce them today
 
 | Registry | Contribution |
 |---|---|
-| `components` | `ComponentType`: name (the key in `.world`), type id, pool preparation, copy, Rain encode/decode, `serialized` and `duplicated` flags |
+| `components` | `ComponentType`: name (the key in `.world`), type id, pool preparation, copy, Rain encode/decode, `serialized` and `duplicated` flags, the references to entities (`entityRefs`), the main one of a kind (`isMain` / `setMain`), what the copies of a world a system places without entities have of it (`copies`, `context/instances.md`) |
 | `assetKinds` | `AssetKind`: name, open `AssetType` id, folder, extensions (an extension names one kind), `load` / `placeholder` / `save` for file kinds (a loader opens its file through `GameFiles`: in a game the file is an entry of the pack), `encodeReferences` for a kind whose file names other assets (the cook of a game follows them, `context/export.md`) |
 | `worldSystems` | `WorldSystem`: the frame phases `preFixed`, `fixed` (once per physics step), `postPhysics`, `update`, `postUpdate` (only while simulating; `World::runPhase` calls the hooks of a phase in the registry order and runs `destroyPending` after each), the order constraints `after` / `before` by system name (`"*"` is every other system), `submit` (all render modes, between sprites and meshes) and `submitBlended` (what a system blends over the scene: after the meshes, not in the shadow passes), `collectOccluders` and `occluderVersion` (occlusion volume), and the lifecycle hooks of a running world for a system with per-entity runtime state: `start` (in phase order; the world's entities exist, the scripts have not started) / `stop` (reverse order, after the scripts' shutdown), `entityRemoved` / `entityRestored` (an entity leaves the running world — destroyed, or deleted in the editor — or comes back when the deletion is undone), `componentsChanged(entity, typeId)` (a component added or removed), `transformChanged(entity, scale)` (a transform set from outside the simulation, for the entity and every tracked entity under it — `World::trackEntity`). A system keeps its state in `World::context<T>` and erases it at stop. The core registers `scripts` first (`CoreWorldSystems`): the scripts run after every other system in each phase, after `physics` and before `physics.step` of the Physics module in `Fixed` |
 | `settings` | `SettingsType {scope, name, encode, decode, copy, reset}` (`settingsType<T>(scope, name)` for a Rain-Codable value): a section of a settings scope — `World` (a top-level `.world` key, the data in `World::context<T>()`, `reset` on load and by `World::clear`, `copy` when the world is copied for Play), `Project` (`.Panda/project.json`) or `Editor` (the user's `settings.json`). `SettingsMapper` reads and writes the sections of a scope from a `TypeContext`; the core registers `lighting`, `graphics` and `wind` of the world through it, the editor owns the project and the editor scopes — each keeps its own keys as the fields of one struct (`WorldSettings`, `ProjectSettings`, `EditorSettings`: `settingsField<&Owner::field>(scope, name)` registers a key that is a field, of any type Rain codes), the modules add theirs by type; a key without a type is kept in `ForeignSettings` |
@@ -192,7 +192,7 @@ oldest, keeps 23–28, 38–40 and 53). Nothing is numbered by the order of crea
 (`Widgets/FormWidgets` with `addAssetRow`, `addNumberRow`, `addIntegerRow`, `addToggleRow`,
 `addColorRow`, `addComboRow`, `addVector3Row`, `addEntityRow`, each naming the field of the
 component it edits — `PropertyRow::setField`, the key in the file — from which the form of the
-entity finds what the targets differ in and what an instance of a prefab has of its own
+entity finds what the targets differ in and what an instance of a world has of its own
 (`ComponentFields`, `showMixed`);
 `AssetWell`, `EntityWell`, `Vector3Field`, `Picker`, `ObjectIcons`, `Typography`, `Icons`,
 `EditorView`), `Viewport/HelperLine`,
@@ -296,7 +296,7 @@ palette.
 - `Modules/Particles` (`dev.pandaengine.particles`; targets `PandaParticles`,
   `PandaParticlesEditor`): `particleEmitterComponent`, CPU simulation with its own clock (once
   a frame, in `submit`), instanced camera-facing quads in `submitBlended` or — an emitter with a
-  `prefab` — the meshes of the prefab as instances with the opaque world; the script table `particles`
+  `world` — the meshes of that world as instances with the opaque world; the script table `particles`
   (`Bamboo/Components/ParticleEmitterComponentAPI.hpp`): emission on and off, and bursts — a
   number of particles at once at a place of the world, with a tint and a part of the texture
   per burst. It was added without touching the core.
@@ -310,7 +310,6 @@ palette.
 - **Vegetation in the core.** The flora impostor baker (`Panda/Renderer/FloraImposter`, two
   Miren views, five shaders, the billboard mesh, material and layout) and the vegetation material
   templates (`veg_crown`, `veg_grass`, six shaders, the templates and the instanced variants)
-  with the leaves a crown drops (`FloraLeafFall` and its shader)
   live in the core with ids in the core sequence, while their only consumers are the terrain
   flora and the tree and grass exports of authoring tools (`context/vegetation.md`). The clean
   shape is a `dev.pandaengine.vegetation` module (the templates, the impostors, the billboards;

@@ -8,7 +8,7 @@
 #include "Panda/Assets/FontAsset.hpp"
 #include "Panda/Assets/StaticResources.hpp"
 #include "Panda/Extensions/Extensions.hpp"
-#include "Panda/Prefabs/PrefabAsset.hpp"
+#include "Panda/Assets/WorldAsset.hpp"
 
 #include <Fern/Fern.hpp>
 #include <algorithm>
@@ -208,18 +208,18 @@ namespace InternalCalls {
         if (source.isValid()) {
             created = world->duplicateEntity(source, placement);
         } else if (AssetHandler *assets = GameContext::getAssetHandler(); assets != nullptr && assets->hasAsset(original)) {
-            created = world->instantiate(AssetRef<PrefabAsset>(AssetId(original)), UUID(0), placement);
+            created = world->instantiate(AssetRef<WorldAsset>(AssetId(original)), UUID(0), placement);
         }
         if (!created.isValid()) {
             static std::unordered_set<uint32_t> reported;
             if (reported.insert(static_cast<uint32_t>(original)).second) {
                 LOG_ERROR(
-                    "A script asked for a copy of %u, which is neither an entity of the world nor a prefab.",
+                    "A script asked for a copy of %u, which is neither an entity of the world nor a world.",
                     static_cast<uint32_t>(original)
                 );
                 if (Foundation::EditorLogger::isInitialized()) {
                     LOG_ERROR_EDITOR(
-                        "Script call: instantiate of %u, which is neither an entity of the world nor a prefab",
+                        "Script call: instantiate of %u, which is neither an entity of the world nor a world",
                         static_cast<uint32_t>(original)
                     );
                 }
@@ -255,18 +255,6 @@ namespace InternalCalls {
 
     void skyComponent_SetAmbientIntensity(Handle id, float intensity) {
         if (SkyComponent *sky = scriptSky(id, "SkyComponentAPI::setAmbientIntensity")) { sky->ambientIntensity = intensity; }
-    }
-
-    void skyComponent_SetEnvironmentIntensity(Handle id, float intensity) {
-        if (SkyComponent *sky = scriptSky(id, "SkyComponentAPI::setEnvironmentIntensity")) { sky->environmentIntensity = intensity; }
-    }
-
-    void skyComponent_SetEnvironmentMap(Handle id, Handle textureId) {
-        if (textureId && !AssetRef<TextureAsset>(textureId).get()) {
-            LOG_ERROR_EDITOR("A script sets texture %u as the environment map, and it does not exist.", static_cast<unsigned>(textureId));
-            return;
-        }
-        if (SkyComponent *sky = scriptSky(id, "SkyComponentAPI::setEnvironmentMap")) { sky->environmentMap = AssetRef<Asset>(textureId); }
     }
 
     // The component of the entity becomes the main one of its kind (the camera, the sun, the sky,
@@ -679,6 +667,15 @@ namespace InternalCalls {
         material->setFieldValue(name, texture);
     }
 
+    float material_GetFloatValue(Handle materialHandle, const char *name, float fallback) {
+        auto material = AssetRef<MaterialAsset>(materialHandle);
+        if (!material) {
+            LOG_ERROR_EDITOR("MaterialAPI::getFloat: material %u does not exist.", static_cast<unsigned>(materialHandle));
+            return fallback;
+        }
+        return material->getFloatFieldValue(name, fallback);
+    }
+
     /// TEXTURE
 
     uint32_t texture_ReadPixelsRGBA8(
@@ -993,14 +990,13 @@ namespace {
         s_hostApi.input_GetMousePosition = InternalCalls::input_GetMousePosition;
         s_hostApi.input_GetMouseScroll = InternalCalls::input_GetMouseScroll;
         s_hostApi.pointLightComponent_Set = InternalCalls::pointLightComponent_Set;
-        s_hostApi.skyComponent_SetEnvironmentIntensity = InternalCalls::skyComponent_SetEnvironmentIntensity;
         s_hostApi.cameraComponent_SetFieldOfView = InternalCalls::cameraComponent_SetFieldOfView;
         s_hostApi.cameraComponent_GetFieldOfView = InternalCalls::cameraComponent_GetFieldOfView;
-        s_hostApi.skyComponent_SetEnvironmentMap = InternalCalls::skyComponent_SetEnvironmentMap;
         s_hostApi.mesh_Read = InternalCalls::mesh_Read;
         s_hostApi.world_Instantiate = InternalCalls::world_Instantiate;
         s_hostApi.haptics_Play = InternalCalls::haptics_Play;
         s_hostApi.entity_SetMain = InternalCalls::entity_SetMain;
+        s_hostApi.material_GetFloatValue = InternalCalls::material_GetFloatValue;
         s_hostApi.console_Log = InternalCalls::console_Log;
         GameUI::bindHostApi(s_hostApi);
 

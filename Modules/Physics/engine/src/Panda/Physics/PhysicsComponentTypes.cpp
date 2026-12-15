@@ -1,9 +1,11 @@
 #include "Panda/Physics/PhysicsExtensions.hpp"
 #include "Panda/Physics/PhysicsComponents.hpp"
 #include "Panda/Physics/PhysicsDtos.hpp"
+#include "Panda/Physics/Physics3D.hpp"
 
 #include <Panda/Extensions/ComponentTypes.hpp>
 #include <Panda/GameLogic/Entity.hpp>
+#include <Panda/GameLogic/World.hpp>
 
 namespace Panda::Physics {
 
@@ -480,7 +482,7 @@ namespace {
 
     // A joint names the entity that carries the other body: the reference of the component to an
     // entity (ComponentType::entityRefs), so a copy of the two — a duplicate, an instance of a
-    // prefab — is joined to its own copy.
+    // world — is joined to its own copy.
     template<typename Joint>
     ComponentType jointType(
         const char *name, void (*encode)(Rain::Encoder &, Entity), void (*decode)(Rain::Decoder &, Entity)
@@ -492,20 +494,43 @@ namespace {
         return type;
     }
 
+    // A 3D collider works on copies of a world a system places without entities (the trees of a
+    // terrain layer): the copies collide, as shapes of a static body that names the owner — while
+    // the physics runs.
+    template<typename Collider, uint32_t Kinds>
+    ComponentType colliderType(
+        const char *name, void (*encode)(Rain::Encoder &, Entity), void (*decode)(Rain::Decoder &, Entity)
+    ) {
+        ComponentType type = componentType<Collider>(name, encode, decode);
+        type.copies.place = [](World &world, const CopyGroup &group) {
+            if (Physics3D *physics = world.findContext<Physics3D>()) { physics->placeCopies(group, Kinds); }
+        };
+        type.copies.clear = [](World &world, UUID owner, uint64_t key) {
+            if (Physics3D *physics = world.findContext<Physics3D>()) { physics->clearCopies(owner, key); }
+        };
+        type.copies.wanted = [](World &world) {
+            Physics3D *physics = world.findContext<Physics3D>();
+            return physics != nullptr && physics->isInitialized();
+        };
+        return type;
+    }
+
 } // namespace
 
 void registerComponentTypes(ComponentTypeRegistry &registry) {
     registry.add(componentType<Rigidbody2DComponent>("rigidbody2dComponent", encodeRigidbody2D, decodeRigidbody2D));
     registry.add(componentType<BoxCollider2DComponent>("boxCollider2dComponent", encodeBoxCollider2D, decodeBoxCollider2D));
     registry.add(componentType<Rigidbody3DComponent>("rigidbody3dComponent", encodeRigidbody3D, decodeRigidbody3D));
-    registry.add(componentType<BoxCollider3DComponent>("boxCollider3dComponent", encodeBoxCollider3D, decodeBoxCollider3D));
-    registry.add(componentType<SphereCollider3DComponent>(
+    registry.add(colliderType<BoxCollider3DComponent, Physics3D::BOX_COLLIDERS>(
+        "boxCollider3dComponent", encodeBoxCollider3D, decodeBoxCollider3D
+    ));
+    registry.add(colliderType<SphereCollider3DComponent, Physics3D::SPHERE_COLLIDERS>(
         "sphereCollider3dComponent", encodeSphereCollider3D, decodeSphereCollider3D
     ));
-    registry.add(componentType<CapsuleCollider3DComponent>(
+    registry.add(colliderType<CapsuleCollider3DComponent, Physics3D::CAPSULE_COLLIDERS>(
         "capsuleCollider3dComponent", encodeCapsuleCollider3D, decodeCapsuleCollider3D
     ));
-    registry.add(componentType<MeshCollider3DComponent>(
+    registry.add(colliderType<MeshCollider3DComponent, Physics3D::MESH_COLLIDERS>(
         "meshCollider3dComponent", encodeMeshCollider3D, decodeMeshCollider3D
     ));
     registry.add(jointType<RevoluteJoint2DComponent>(

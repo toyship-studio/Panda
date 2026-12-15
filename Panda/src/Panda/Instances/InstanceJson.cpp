@@ -1,12 +1,12 @@
-// Prefabs (Prefabs.hpp): the JSON a patch is made of, and the patch of an object.
+// Instances (Instances.hpp): the JSON a patch is made of, and the patch of an object.
 
-#include "Panda/Prefabs/Prefabs.hpp"
+#include "Panda/Instances/Instances.hpp"
 
 #ifdef PND_EDITOR
 
-#    include "Panda/Prefabs/PrefabsInternal.hpp"
+#    include "Panda/Instances/InstancesInternal.hpp"
 
-namespace Panda::Prefabs::Detail {
+namespace Panda::Instances::Detail {
 
 /* ------------------------------ JSON ------------------------------ */
 
@@ -46,7 +46,7 @@ bool isNamed(const Json &value) {
 }
 
 bool isReserved(const char *key) {
-    return std::strcmp(key, ID) == 0 || std::strcmp(key, RELATIONSHIP) == 0 || std::strcmp(key, PREFAB_LINK_KEY) == 0 ||
+    return std::strcmp(key, ID) == 0 || std::strcmp(key, RELATIONSHIP) == 0 || std::strcmp(key, INSTANCE_LINK_KEY) == 0 ||
            std::strcmp(key, MISSING) == 0;
 }
 
@@ -98,12 +98,12 @@ void prune(Json &entry) {
 }
 
 bool isOwnOfRoot(const char *key) {
-    return isReserved(key) || std::strcmp(key, PREFAB) == 0 || std::strcmp(key, OVERRIDES) == 0 || std::strcmp(key, TAG) == 0;
+    return isReserved(key) || std::strcmp(key, WORLD) == 0 || std::strcmp(key, OVERRIDES) == 0 || std::strcmp(key, TAG) == 0;
 }
 
-} // namespace Panda::Prefabs::Detail
+} // namespace Panda::Instances::Detail
 
-namespace Panda::Prefabs {
+namespace Panda::Instances {
 
 using namespace Detail;
 
@@ -194,6 +194,6 @@ void merge(Json &target, const Json &patch) {
     target = Json(patch);
 }
 
-} // namespace Panda::Prefabs
+} // namespace Panda::Instances
 
 #endif // PND_EDITOR

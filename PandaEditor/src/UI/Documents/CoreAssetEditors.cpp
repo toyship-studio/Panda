@@ -41,6 +41,16 @@ namespace {
         if (auto *thumbnails = Panda::AssetPreviews::shared()) { thumbnails->invalidate(id); }
     }
 
+    // The names and the kinds of the fields of a material, as one number: what its shader gives it.
+    uint64_t fieldSetOf(Panda::MaterialAsset &material) {
+        uint64_t key = 0xCBF29CE484222325ull;
+        for (const Panda::MaterialField &field : material.getInputs().inputs) {
+            for (const char c : field.name) { key = (key ^ static_cast<uint8_t>(c)) * 0x100000001B3ull; }
+            key = (key ^ static_cast<uint64_t>(field.type)) * 0x100000001B3ull;
+        }
+        return key;
+    }
+
     /* ------------------------------ Texture ------------------------------ */
 
     // Import settings: live — they are written to the registry meta and reload the asset (no
@@ -143,9 +153,7 @@ namespace {
             if (!asset) { return false; }
             if (fields) {
                 for (const Panda::MaterialField &field : fields->inputs) {
-                    if (!field.runtime && asset->getInputs().hasField(field.name)) {
-                        asset->setFieldValue(field.name.c_str(), field.value);
-                    }
+                    if (!field.runtime && asset->getInputs().hasField(field.name)) { asset->restoreField(field); }
                 }
             }
             asset->setChanged(true);
@@ -163,6 +171,18 @@ namespace {
     public:
         explicit MaterialEditor(const AssetEditorContext &context)
             : m_context(context) {}
+
+        // A field the material takes shows the value of its parent: an edit of a parent is seen here.
+        // The rows are the fields of the shader: a shader read again may bring or take some.
+        bool outdated() override {
+            Panda::AssetRef<Panda::MaterialAsset> material{m_context.asset};
+            const uint64_t stamp = material ? material->parentsStamp() : 0;
+            const uint64_t fields = material ? fieldSetOf(*material) : 0;
+            if (stamp == m_parentsStamp && fields == m_fieldSet) { return false; }
+            m_parentsStamp = stamp;
+            m_fieldSet = fields;
+            return true;
+        }
 
         void build(View &container) override {
             const Panda::AssetId id = m_context.asset;
@@ -186,13 +206,22 @@ namespace {
             }, /*required*/ true);
             section->addContent(std::make_shared<PropertyRow>("Shader", shaderWell));
 
+            // The parent: the fields the material has no value of its own for are its parent's,
+            // of the same name and value shape. An own value of a field the parent has is marked
+            // as an override is, and Revert gives the field back to the parent.
+            m_parentsStamp = material->parentsStamp();
+            m_fieldSet = fieldSetOf(*material);
+            const Panda::AssetId parentId = material->getParentId();
+            auto parentWell = makeAssetWell("material", static_cast<uint32_t>(parentId), [this, id](uint32_t parent) {
+                setParent(id, Panda::AssetId(parent));
+            });
+            auto parentRow = std::make_shared<PropertyRow>("Parent", parentWell);
+            parentRow->setHelp("The material whose fields of the same name this one takes where it has no value of its own");
+            section->addContent(parentRow);
+
             // The alpha mode of the material, when its shader has one: Cutout and Blend have
             // fields of their own.
-            uint32_t alphaMode = 0;
-            if (material->getInputs().hasField("alphaMode")) {
-                const Panda::MaterialFieldValue &mode = material->getInputs().getField("alphaMode").value;
-                if (const uint32_t *value = std::get_if<uint32_t>(&mode)) { alphaMode = *value; }
-            }
+            const Panda::MaterialAlphaMode alphaMode = material->alphaMode();
             for (const Panda::MaterialField &field : material->getInputs().inputs) {
                 if (field.runtime) { continue; } // fed by the system every frame — not shown to the author
                 const std::string fieldName = field.name;
@@ -204,7 +233,17 @@ namespace {
                 // and a link to the component of the world that controls it. A tooltip does not
                 // work: a disabled view is excluded from hit-testing.
                 const bool systemField = Panda::MaterialSystemValues::isSystem(field);
-                const Panda::MaterialFieldValue &shownValue = Panda::MaterialSystemValues::resolve(field);
+                const Panda::MaterialFieldValue &shownValue = material->resolve(field);
+                // An own value where the parent has the field is an override: marked, and Revert
+                // in the menu of its row gives the field back to the parent.
+                const bool overridden = parentId != 0 && !field.inherited && material->parentField(field) != nullptr;
+                const auto markOverride = [this, id, fieldName, overridden](const std::shared_ptr<PropertyRow> &row) {
+                    row->setOverridden(overridden);
+                    if (!overridden) { return; }
+                    row->setOnContextMenu([this, id, fieldName](PropertyRow &menuRow, Point at) {
+                        showOverrideMenu(menuRow, at, id, fieldName);
+                    });
+                };
                 const auto markSystem = [systemField, &section, &fieldName](std::shared_ptr<View> widget) {
                     if (!systemField) { return; }
                     widget->setEnabled(false);
@@ -261,6 +300,7 @@ namespace {
                                                      "Blend — drawn over what is behind it, after the opaque surfaces");
                             section->addContent(row);
                             markSystem(widget);
+                            markOverride(row);
                             continue;
                         }
                         // A flag is a toggle, and its tooltip says what it turns on.
@@ -277,6 +317,7 @@ namespace {
                             row->setHelp(fieldName + ": " + flag);
                             section->addContent(row);
                             markSystem(widget);
+                            markOverride(row);
                             continue;
                         }
                         auto widget = std::make_shared<NumberField>();
@@ -347,7 +388,7 @@ namespace {
                     }
                     case Panda::MaterialFieldType::TEXTURE: {
                         const uint32_t textureId =
-                            static_cast<uint32_t>(std::get<Panda::AssetRef<Panda::Asset>>(field.value).getId());
+                            static_cast<uint32_t>(std::get<Panda::AssetRef<Panda::Asset>>(shownValue).getId());
                         row = addAssetRow(*section, title.c_str(), "texture", textureId, [emitField](uint32_t tid) {
                             emitField(assetRefOf(tid));
                         });
@@ -357,9 +398,10 @@ namespace {
                 }
                 if (row) {
                     row->setHelp(fieldName);
+                    markOverride(row);
                     // A field of another alpha mode does nothing now.
-                    if (fieldName == "alphaCutoff") { row->setVisible(alphaMode == 1); }
-                    if (fieldName == "transmissionFactor") { row->setVisible(alphaMode == 2); }
+                    if (fieldName == "alphaCutoff") { row->setVisible(alphaMode == Panda::MaterialAlphaMode::Cutout); }
+                    if (fieldName == "transmissionFactor") { row->setVisible(alphaMode == Panda::MaterialAlphaMode::Blend); }
                 }
             }
             container.addSubview(section);
@@ -383,15 +425,62 @@ namespace {
             Panda::MaterialAsset *asset = material.get();
             if (!asset || !asset->getInputs().hasField(fieldName)) { return; }
             // An undo command into the document stack; a series of gesture ticks merges into one
-            // step (canMerge); execute applies it to the live asset and marks the document.
-            Panda::EditMaterialFieldCommand command(
-                id, fieldName, asset->getInputs().getField(fieldName).value, std::move(value)
-            );
+            // step (canMerge); execute applies it to the live asset and marks the document. The
+            // value becomes the material's own.
+            const Panda::MaterialField before = asset->getField(fieldName.c_str());
+            Panda::MaterialField after = before;
+            after.value = std::move(value);
+            after.inherited = false;
+            Panda::EditMaterialFieldCommand command(id, before, after);
             editorHost().assetUndoStack(id).execute(command);
             invalidateThumbnail(id);
+            // The first own value of a field the parent has makes an override: its row is marked.
+            if (before.inherited && asset->getParentId() != 0 && m_context.rebuild) { m_context.rebuild(); }
+        }
+
+        // The field goes back to the parent: its own value is dropped.
+        void revertField(Panda::AssetId id, const std::string &fieldName) {
+            Panda::AssetRef<Panda::MaterialAsset> material{id};
+            Panda::MaterialAsset *asset = material.get();
+            if (!asset || !asset->getInputs().hasField(fieldName)) { return; }
+            const Panda::MaterialField before = asset->getField(fieldName.c_str());
+            if (before.inherited) { return; }
+            Panda::MaterialField after = before;
+            after.inherited = true;
+            Panda::EditMaterialFieldCommand command(id, before, after, /*gesture*/ false);
+            editorHost().assetUndoStack(id).execute(command);
+            invalidateThumbnail(id);
+            if (m_context.rebuild) { m_context.rebuild(); }
+        }
+
+        void showOverrideMenu(PropertyRow &row, Point at, Panda::AssetId id, const std::string &fieldName) {
+            Context *context = row.getContext();
+            if (context == nullptr) { return; }
+            auto menu = std::make_shared<Menu>();
+            menu->addItem("Revert", [this, id, fieldName] { revertField(id, fieldName); });
+            auto popup = std::make_shared<Popup>(menu, Rect(at.x, at.y, 0.f, 0.f));
+            menu->setOnItemSelected([p = popup.get()] { p->dismiss(); });
+            context->addOverlay(popup);
+        }
+
+        void setParent(Panda::AssetId id, Panda::AssetId parentId) {
+            Panda::AssetRef<Panda::MaterialAsset> material{id};
+            if (!material || material->getParentId() == parentId) { return; }
+            const Panda::AssetRef<Panda::MaterialAsset> parent{parentId};
+            if (parent && parent->takesFrom(material.get())) {
+                LOG_WARN_EDITOR("Not its parent: that material takes its fields from this one.");
+                if (m_context.rebuild) { m_context.rebuild(); } // the well shows the parent it has
+                return;
+            }
+            Panda::SetMaterialParentCommand command(id, parentId);
+            editorHost().assetUndoStack(id).execute(command);
+            invalidateThumbnail(id);
+            if (m_context.rebuild) { m_context.rebuild(); }
         }
 
         AssetEditorContext m_context;
+        uint64_t m_parentsStamp = 0; // of the parents whose values the form shows
+        uint64_t m_fieldSet = 0;     // of the fields the form has rows for
     };
 
     /* ------------------------------ Postprocessing ------------------------------ */
@@ -701,7 +790,6 @@ void registerCoreAssetKinds(EditorExtensions &extensions) {
     extensions.assetKinds.add({"mesh", Ic::Mesh, Color(0x8B7FD1FF), createMeshEditor});
     extensions.assetKinds.add({"runtimeMesh", Ic::Mesh, Color(0x8B7FD1FF), nullptr});
     extensions.assetKinds.add({"world", Ic::AssetWorld, Color(0x6FC1FFFF), nullptr});
-    extensions.assetKinds.add({"prefab", Ic::Prefab, Color(0x5B9BF0FF), nullptr});
     extensions.assetKinds.add({"postfx", Ic::Sprite, Color(0xD16FA8FF), createPostprocessingEditor});
     extensions.assetKinds.add({"font", Ic::FileFont, Color(0xE0B35AFF), createFontEditor});
 }

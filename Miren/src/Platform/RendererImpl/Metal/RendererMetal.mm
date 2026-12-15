@@ -573,6 +573,8 @@ void RendererMetal::submit(RenderPass *draw, RenderPassInputs &viewInputs) {
     // An empty draw (a dynamic mesh/batch without geometry) is a no-op in GL/D3D11;
     // Metal validation asserts on indexCount==0.
     if (draw->m_numIndices == 0) { return; }
+    // Instances without a stream of their data, none of them: nothing to draw.
+    if (!draw->m_instanceBuffer.isValid() && draw->m_numInstances == 0) { return; }
     if (!draw->m_shader.isValid()) { return; }
     MetalShader &shader = m_shaders[draw->m_shader.id];
     if (!shader.isValid()) { return; }
@@ -584,16 +586,18 @@ void RendererMetal::submit(RenderPass *draw, RenderPassInputs &viewInputs) {
     PND_ASSERT(layoutHandle.id != MIREN_INVALID_HANDLE, "Invalid handle");
     VertexBufferLayoutData &layout = m_vertexLayouts[layoutHandle.id];
 
-    const bool instanced = draw->m_instanceBuffer.isValid() && draw->m_numInstances > 0;
+    // Instances come with a stream of their data, or as a count alone (SV_InstanceID).
+    const bool streamed = draw->m_instanceBuffer.isValid() && draw->m_numInstances > 0;
+    const bool instanced = streamed || draw->m_numInstances > 1;
     VertexBufferLayoutData *instanceLayout = nullptr;
-    if (instanced) {
+    if (streamed) {
         PND_ASSERT(draw->m_instanceLayout.isValid(), "Instance buffer requires layout");
         instanceLayout = &m_vertexLayouts[draw->m_instanceLayout.id];
     }
 
     MetalShader::PipelineKey key;
     key.layoutId = layoutHandle.id;
-    key.instanceLayoutId = instanced ? draw->m_instanceLayout.id : MIREN_INVALID_HANDLE;
+    key.instanceLayoutId = streamed ? draw->m_instanceLayout.id : MIREN_INVALID_HANDLE;
     key.blend = (draw->m_state & MIREN_STATE_BLEND) != 0;
     key.colorWrite = (draw->m_state & MIREN_STATE_NO_COLOR_WRITE) == 0;
     key.colorCount = m_currentColorCount;
@@ -654,10 +658,12 @@ void RendererMetal::submit(RenderPass *draw, RenderPassInputs &viewInputs) {
 
     MetalIndexBuffer &indexBuffer = m_indexBuffers[draw->m_indexBuffer.id];
     if (instanced) {
-        MetalVertexBuffer &instanceBuffer = m_vertexBuffers[draw->m_instanceBuffer.id];
-        [encoder setVertexBuffer:(id<MTLBuffer>)instanceBuffer.getBuffer()
-                          offset:static_cast<NSUInteger>(draw->m_instancesOffset)
-                         atIndex:METAL_INSTANCE_STREAM_BUFFER_INDEX];
+        if (streamed) {
+            MetalVertexBuffer &instanceBuffer = m_vertexBuffers[draw->m_instanceBuffer.id];
+            [encoder setVertexBuffer:(id<MTLBuffer>)instanceBuffer.getBuffer()
+                              offset:static_cast<NSUInteger>(draw->m_instancesOffset)
+                             atIndex:METAL_INSTANCE_STREAM_BUFFER_INDEX];
+        }
         [encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle
                             indexCount:draw->m_numIndices
                              indexType:static_cast<MTLIndexType>(indexBuffer.getIndexType())

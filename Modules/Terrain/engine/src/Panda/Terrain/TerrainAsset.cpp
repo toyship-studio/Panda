@@ -91,6 +91,7 @@ void TerrainAsset::markAllDirty() {
     m_dataVersion++;
     resetMeshes();
     if (m_flora) { m_flora->invalidate(); }
+    noteAllTreesChanged();
 }
 
 void TerrainAsset::markFloraMaskDirty(uint32_t minX, uint32_t minZ, uint32_t maxX, uint32_t maxZ) {
@@ -104,6 +105,7 @@ void TerrainAsset::markFloraMaskDirty(uint32_t minX, uint32_t minZ, uint32_t max
 void TerrainAsset::plantPoint(FloraList list, const FloraPoint &point) {
     points(list).add(point);
     invalidateFloraAround({point});
+    if (list == FloraList::Trees) { noteTreesChangedAround({point}); }
 #ifdef PND_EDITOR
     setChanged(true);
 #endif
@@ -115,7 +117,9 @@ size_t TerrainAsset::erasePoints(
     const size_t before = outRemoved.size();
     const size_t removed = points(list).removeInRadius(x, z, radius, layer, &outRemoved);
     if (removed == 0) { return 0; }
-    invalidateFloraAround(std::vector<FloraPoint>(outRemoved.begin() + before, outRemoved.end()));
+    const std::vector<FloraPoint> erased(outRemoved.begin() + before, outRemoved.end());
+    invalidateFloraAround(erased);
+    if (list == FloraList::Trees) { noteTreesChangedAround(erased); }
 #ifdef PND_EDITOR
     setChanged(true);
 #endif
@@ -141,9 +145,14 @@ void TerrainAsset::applyPointEdit(
     constexpr size_t REGION_LIMIT = 256;
     if (removed.size() + added.size() > REGION_LIMIT) {
         if (m_flora) { m_flora->invalidate(); }
+        if (list == FloraList::Trees) { noteAllTreesChanged(); }
     } else {
         invalidateFloraAround(removed);
         invalidateFloraAround(added);
+        if (list == FloraList::Trees) {
+            noteTreesChangedAround(removed);
+            noteTreesChangedAround(added);
+        }
     }
     commitPointEdits(list);
 #ifdef PND_EDITOR
@@ -168,6 +177,42 @@ void TerrainAsset::invalidateFloraAround(const std::vector<FloraPoint> &points) 
         toVertex(minX, m_data.cellsX), toVertex(minZ, m_data.cellsZ), toVertex(maxX, m_data.cellsX) + 1,
         toVertex(maxZ, m_data.cellsZ) + 1, m_data.cellSize
     );
+}
+
+void TerrainAsset::noteTreesChanged(const glm::vec4 &region) {
+    // As many as the edits of a few frames: a reader further behind places everything again.
+    constexpr size_t KEPT = 64;
+    m_treesSerial++;
+    if (m_treeChanges.size() == KEPT) { m_treeChanges.erase(m_treeChanges.begin()); }
+    m_treeChanges.push_back({m_treesSerial, region});
+}
+
+void TerrainAsset::noteTreesChangedAround(const std::vector<FloraPoint> &points) {
+    if (points.empty()) { return; }
+    glm::vec4 region(points.front().x, points.front().z, points.front().x, points.front().z);
+    for (const FloraPoint &point : points) {
+        region = glm::vec4(
+            std::min(region.x, point.x), std::min(region.y, point.z), std::max(region.z, point.x),
+            std::max(region.w, point.z)
+        );
+    }
+    noteTreesChanged(region);
+}
+
+void TerrainAsset::noteAllTreesChanged() {
+    m_treesSerial++;
+    m_treesWholeSerial = m_treesSerial;
+    m_treeChanges.clear();
+}
+
+bool TerrainAsset::treeChangesSince(uint64_t serial, std::vector<glm::vec4> &outRegions) const {
+    if (serial < m_treesWholeSerial) { return false; }
+    // The changes are numbered one by one: a gap before the oldest kept one is a change lost.
+    if (!m_treeChanges.empty() && m_treeChanges.front().serial > serial + 1) { return false; }
+    for (const TreeChange &change : m_treeChanges) {
+        if (change.serial > serial) { outRegions.push_back(change.region); }
+    }
+    return true;
 }
 
 void TerrainAsset::convertFloraMaskChannel(uint32_t channel, GrassPlacement from, GrassPlacement to) {
@@ -279,6 +324,11 @@ void TerrainAsset::markVerticesDirty(uint32_t minX, uint32_t minZ, uint32_t maxX
     m_dataVersion++;
     // The flora roots sit on the relief: only the blocks covered by the edit are re-scattered.
     if (m_flora) { m_flora->invalidateRegion(minX, minZ, maxX, maxZ, m_data.cellSize); }
+    // A root reads the heights of the vertices around it: the cells next to the edit count too.
+    noteTreesChanged(glm::vec4(
+        (static_cast<float>(minX) - 1.f) * m_data.cellSize, (static_cast<float>(minZ) - 1.f) * m_data.cellSize,
+        (static_cast<float>(maxX) + 1.f) * m_data.cellSize, (static_cast<float>(maxZ) + 1.f) * m_data.cellSize
+    ));
     // A vertex height affects the normals of the neighboring vertices — the range is expanded by 1.
     minX = minX > 0 ? minX - 1 : 0;
     minZ = minZ > 0 ? minZ - 1 : 0;
@@ -364,6 +414,7 @@ void TerrainAsset::resize(uint32_t cellsX, uint32_t cellsZ) {
     m_dataVersion++;
     resetMeshes();
     if (m_flora) { m_flora->invalidate(); }
+    noteAllTreesChanged();
     commitPointEdits(FloraList::Trees);
 #ifdef PND_EDITOR
     setChanged(true);

@@ -1,4 +1,4 @@
-// Particle: instance color × texture, alpha-blend (the render state reads alphaMode 2), unlit.
+// Particle: its color × the texture, unlit; blended when the material says so (alphaMode 2).
 cbuffer MATERIAL_FIELDS {
     uint alphaMode;
     uint doubleSided;

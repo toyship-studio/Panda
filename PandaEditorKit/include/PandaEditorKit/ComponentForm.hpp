@@ -19,7 +19,7 @@ namespace Editor {
 // of the section change — and `commit`, which writes that copy to every target that has T as
 // one undoable edit (commitComponent<T>; consecutive edits of the same targets are one undo
 // step). Each row names the field it edits as the file names it: the form of the entity finds
-// from that what the targets differ in and what an instance of a prefab has of its own.
+// from that what the targets differ in and what an instance of a world has of its own.
 //
 //     ComponentForm<Light> form(context);
 //     auto data = form.data;

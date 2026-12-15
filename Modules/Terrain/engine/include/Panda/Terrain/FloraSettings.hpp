@@ -114,12 +114,12 @@ struct TreeLayer {
     std::string name = "Tree";
     bool enabled = true;
     // What a tree of the layer is. A mesh — an imported model as a whole, standing on the bottom
-    // of its box. Or a prefab (it wins when both are named): every mesh the prefab draws, where
-    // it stands under the root, with the root on the ground — and the colliders of the prefab,
-    // which every tree of the layer gets in the physics of the terrain (TerrainPhysics).
+    // of its box. Or a world (it wins when both are named): every mesh the world draws, where it
+    // stands under the root, with the root on the ground — and what else of the world works on
+    // copies, its colliders and its emitters, at every tree of the layer (TerrainCopies).
     AssetRef<Asset> mesh;         // ImportedMeshAsset
     AssetRef<Asset> meshMaterial; // override of a mesh; empty = the slot layout of the mesh asset
-    AssetRef<Asset> prefab;       // PrefabAsset
+    AssetRef<Asset> world;        // WorldAsset
     // Beyond the tree range (FloraDistances::tree) the tree continues as a billboard with
     // a baked atlas up to the cap of the imposter zone; disabled — it disappears at the range.
     bool imposter = true;

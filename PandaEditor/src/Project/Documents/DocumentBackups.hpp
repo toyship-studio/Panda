@@ -22,7 +22,7 @@ struct LeftBackup final {
 // in it — does not take them along (FileDocuments::backUp; context/architecture.md, "Backups").
 // They are no files of the project: each session of a project writes into a folder of its own in
 // the user data directory, `Backups/<project>-<hash of its path>/<session>/` — the text of each
-// document (`<key>.world`, `<key>.prefab`) and the list of them (`backups.json`) — and holds the
+// document (`<key>.world`) and the list of them (`backups.json`) — and holds the
 // lock of that folder (Fern::FileLock) while it lives. An orderly end of the session removes the
 // folder; a folder whose lock nobody holds was left behind by a session that did not end so, and
 // its copies are offered back when the project opens. Another editor that has the project open
@@ -42,7 +42,7 @@ public:
     // The copy of the document `key` holds what it would be written as at `revision` (of its
     // world), with `file` and `stamp` as the document has them.
     bool isCurrent(uint32_t key, uint64_t revision, const path_t &file, int64_t stamp) const;
-    // The text of the document `key` (the extension of the copy — ".world", ".prefab" — is for a
+    // The text of the document `key` (the extension of the copy — ".world" — is for a
     // person who looks into the folder). false — nothing was written; the log says why, once.
     bool write(uint32_t key, uint64_t revision, const path_t &file, int64_t stamp, const std::string &text);
     void remove(uint32_t key);

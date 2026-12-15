@@ -66,6 +66,13 @@ void Frame::setInstanceBuffer(
     draw->m_numInstances = count;
 }
 
+void Frame::setInstanceCount(uint32_t count) {
+    RenderPass *draw = getCurrentDrawCall();
+    if (!draw) { return; }
+    draw->m_instanceBuffer = MIREN_INVALID_HANDLE;
+    draw->m_numInstances = count;
+}
+
 void Frame::addInput(std::string_view name, RenderPassInputType type, const void *value, size_t size) {
     RenderPass *draw = getCurrentDrawCall();
     if (!draw) { return; }

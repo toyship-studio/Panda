@@ -1,5 +1,7 @@
 #include "Panda/Particles/ParticlesResources.hpp"
 #include "Panda/Assets/StaticResources.hpp"
+#include "Panda/Extensions/Extensions.hpp"
+#include "Panda/GameLogic/GameContext.hpp"
 #include "Panda/Renderer/MeshData.hpp"
 #include "Panda/Renderer/Vertex.hpp"
 
@@ -10,7 +12,6 @@ namespace Panda::Particles::Resources {
 AssetRef<ShaderAsset> shader;
 AssetRef<MaterialAsset> material;
 std::unique_ptr<RuntimeMesh> quadMesh;
-Miren::VertexLayoutHandle instanceLayout{MIREN_INVALID_HANDLE};
 
 namespace {
 
@@ -23,11 +24,12 @@ namespace {
         );
         MaterialData data;
         data.inputs = {
-            MaterialField("baseColorTexture", MaterialFieldType::TEXTURE, StaticResources::whiteTexture.asBaseAsset(), true),
-            MaterialField("alphaMode", MaterialFieldType::UINT, 2u),   // 2 = blend (Renderer3D: MIREN_STATE_BLEND)
-            MaterialField("doubleSided", MaterialFieldType::UINT, 1u), // quad always faces the camera — no culling
+            MaterialField("baseColorTexture", MaterialFieldType::TEXTURE, AssetRef<Asset>()), // empty: drawn white
+            MaterialField("alphaMode", MaterialFieldType::UINT, 2u),   // 2 = blend: drawn after the opaque world
+            MaterialField("doubleSided", MaterialFieldType::UINT, 1u), // a quad turned any way is seen
         };
         material = handler.createAsset<MaterialAsset>(MATERIAL_ID, data, shader);
+        GameContext::getExtensions().shaderTemplates.add({SHADER_ID, "Particle", material});
 
         // A [-0.5..0.5]² quad in the XY plane, normal +Z, uv (0,0)…(1,1), the common Vertex layout.
         const Color white(1.f, 1.f, 1.f, 1.f);
@@ -47,23 +49,12 @@ namespace {
         quad.vertexStride = sizeof(Vertex);
         quadMesh = std::make_unique<RuntimeMesh>();
         quadMesh->update(quad);
-
-        Miren::VertexBufferLayoutData instanceData;
-        instanceData.pushVec4(); // columns of the instance matrix (glm column-major)
-        instanceData.pushVec4();
-        instanceData.pushVec4();
-        instanceData.pushVec4();
-        instanceData.pushVec4(); // color
-        instanceData.pushVec4(); // the part of the texture: x, y, width, height
-        instanceLayout = Miren::createVertexLayout(instanceData);
     }
 
     void release() {
         shader.reset();
         material.reset();
         quadMesh.reset();
-        if (instanceLayout.isValid()) { Miren::deleteVertexLayout(instanceLayout); }
-        instanceLayout = Miren::VertexLayoutHandle{MIREN_INVALID_HANDLE};
     }
 
 } // namespace

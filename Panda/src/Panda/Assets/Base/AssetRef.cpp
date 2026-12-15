@@ -6,7 +6,7 @@
 #include "Panda/Assets/ImportedMeshAsset.hpp"
 #include "Panda/Assets/TextureAsset.hpp"
 #include "Panda/Assets/ShaderAsset.hpp"
-#include "Panda/Prefabs/PrefabAsset.hpp"
+#include "Panda/Assets/WorldAsset.hpp"
 
 namespace Panda {
 
@@ -18,6 +18,6 @@ template class AssetRef<RuntimeMeshAsset>;
 template class AssetRef<ImportedMeshAsset>;
 template class AssetRef<PostprocessingAsset>;
 template class AssetRef<FontAsset>;
-template class AssetRef<PrefabAsset>;
+template class AssetRef<WorldAsset>;
 
 } // namespace Panda

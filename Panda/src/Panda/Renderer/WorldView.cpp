@@ -32,6 +32,12 @@ WorldView::~WorldView() {
     Miren::deleteTexture(m_depth);
 }
 
+const SkyComponent *WorldView::skyOf(World &world) const {
+    const Entity sky = world.findMain<SkyComponent>();
+    if (sky.isValid()) { return &sky.getComponent<SkyComponent>(); }
+    return m_stageSky ? &*m_stageSky : nullptr;
+}
+
 void WorldView::resize(uint32_t width, uint32_t height) {
     m_width = width;
     m_height = height;
@@ -79,7 +85,7 @@ void WorldView::render(World &world, const ViewCamera &camera) {
     // What the world draws is read once, for every pass of the frame.
     m_meshes.collect(world);
     // The light of the frame, fitted to the camera, and the scene blocks every pass reads it from.
-    m_renderer3d.setLighting(m_lighting.update(world, camera.viewProj, camera.position));
+    m_renderer3d.setLighting(m_lighting.update(world, skyOf(world), camera.viewProj, camera.position));
     // The views are made in the order they are executed: the scene samples the atlases the shadow
     // passes draw. The first view of an atlas clears it, also when nothing casts into it — no
     // ghost shadows after the casters are gone.
@@ -134,7 +140,7 @@ void WorldView::submitWorld(
     const bool shadowPass = m_renderer3d.getMode() == RenderingMode::SHADOW_DEPTH;
     RenderSystem::Frustum frustum = RenderSystem::Frustum::of(viewProj);
     if (casters != nullptr) { frustum.narrow(*casters); }
-    if (m_camera.drawsSky) { RenderSystem::submitSky(world, m_renderer3d, skyViewProj); }
+    if (m_camera.drawsSky) { RenderSystem::submitSky(skyOf(world), m_renderer3d, skyViewProj); }
     if (!shadowPass) { RenderSystem::submitSprites(world, m_renderer2d, frustum); }
     // World systems (contributions of the worldSystems registry) — between sprites and meshes, in
     // all modes.

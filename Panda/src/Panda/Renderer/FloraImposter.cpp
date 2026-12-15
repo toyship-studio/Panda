@@ -328,8 +328,11 @@ void FloraImposter::bakeTile(Entry &entry, int tile) {
         // angles catches its own "edges", and the billboard systematically lost foliage. The
         // wind is muted for the same reason: the atlas would bake in a random phase forever —
         // the drift of the cards and the tilt of the leaves at the moment of the bake.
-        const float savedViewFade = material->getFloatFieldValue("viewFade", 0.f);
-        if (savedViewFade != 0.f) { material->setFieldValue("viewFade", 0.f); }
+        // Each muted field is put back as it was — its value, and whether the value is the
+        // material's own or its parent's.
+        const MaterialField savedViewFade = material->getField("viewFade");
+        const bool muteViewFade = material->getFloatFieldValue("viewFade", 0.f) != 0.f;
+        if (muteViewFade) { material->setFieldValue("viewFade", 0.f); }
         // The wind strength is a SYSTEM field (the value is set by SceneWind, editing the
         // material field is powerless): the registry itself is muted for the two submits of
         // the bake.
@@ -341,13 +344,15 @@ void FloraImposter::bakeTile(Entry &entry, int tile) {
         if (savedWind != 0.f) { MaterialSystemValues::set("windStrength", 0.f); }
         // So is the spread of the season between trees: the atlas is the tree of the year of
         // the scene, not the one whose lot the origin happens to draw.
-        const float savedTreeSpread = material->getFloatFieldValue("seasonTreeSpread", 0.f);
-        if (savedTreeSpread != 0.f) { material->setFieldValue("seasonTreeSpread", 0.f); }
+        const MaterialField savedTreeSpread = material->getField("seasonTreeSpread");
+        const bool muteTreeSpread = material->getFloatFieldValue("seasonTreeSpread", 0.f) != 0.f;
+        if (muteTreeSpread) { material->setFieldValue("seasonTreeSpread", 0.f); }
         // And the light a leaf passes on from behind it: under the even light of the bake it
         // would go into the atlas as a brighter, warmer leaf, and the billboard — which adds
         // that light itself — would be lighter than the mesh by the share of the translucency.
-        const float savedTranslucency = material->getFloatFieldValue("translucency", 0.f);
-        if (savedTranslucency != 0.f) { material->setFieldValue("translucency", 0.f); }
+        const MaterialField savedTranslucency = material->getField("translucency");
+        const bool muteTranslucency = material->getFloatFieldValue("translucency", 0.f) != 0.f;
+        if (muteTranslucency) { material->setFieldValue("translucency", 0.f); }
 
         // Color: the primitive's material as is (textures/cutoff/fields), ambient light.
         Miren::ProgramHandle colorShader = material->getShaderAsset()->getMirenHandle();
@@ -388,8 +393,8 @@ void FloraImposter::bakeTile(Entry &entry, int tile) {
         // into the atlas inverted — the billboard was darker than the mesh.
         // doubleSided is muted for the pass (it is the only one that reads the field — the
         // flip gets disabled).
-        const uint32_t savedDoubleSided = material->getUIntFieldValue("doubleSided", 0u);
-        const bool suppressDoubleSided = grassTemplate && savedDoubleSided != 0u;
+        const MaterialField savedDoubleSided = material->getField("doubleSided");
+        const bool suppressDoubleSided = grassTemplate && material->isDoubleSided();
         if (suppressDoubleSided) { material->setFieldValue("doubleSided", 0u); }
         if (crownTemplate || pbrTemplate) { material->bindFields(); }
         if (crownTemplate) {
@@ -405,11 +410,11 @@ void FloraImposter::bakeTile(Entry &entry, int tile) {
         Miren::setIndexBuffer(primitive.indexBuffer, 0, primitive.indicesCount);
         Miren::submit(normalView, normalShader);
 
-        if (suppressDoubleSided) { material->setFieldValue("doubleSided", savedDoubleSided); }
-        if (savedViewFade != 0.f) { material->setFieldValue("viewFade", savedViewFade); }
+        if (suppressDoubleSided) { material->restoreField(savedDoubleSided); }
+        if (muteViewFade) { material->restoreField(savedViewFade); }
         if (savedWind != 0.f) { MaterialSystemValues::set("windStrength", savedWind); }
-        if (savedTreeSpread != 0.f) { material->setFieldValue("seasonTreeSpread", savedTreeSpread); }
-        if (savedTranslucency != 0.f) { material->setFieldValue("translucency", savedTranslucency); }
+        if (muteTreeSpread) { material->restoreField(savedTreeSpread); }
+        if (muteTranslucency) { material->restoreField(savedTranslucency); }
     }
 }
 

@@ -7,7 +7,8 @@ The state of a system for one world lives in that world's context, `World::conte
 ```cpp
 WorldSystem system;
 system.name = "particles";
-system.submitBlended = submit;     // the scene pass, after the opaque world
+system.submit = submit;               // with the opaque world: the scene and the shadow passes
+system.submitBlended = submitBlended; // the scene pass, after the opaque world
 extensions.worldSystems.add(std::move(system));
 ```
 
@@ -75,12 +76,12 @@ the world does not run:
   blocks) moves its state there, once, and the other passes of the frame traverse what it
   prepared — the same geometry in the shadow as in the scene. (The GPU runs the depth passes
   before the scene all the same: the order of the passes is not the order of the traversals.) A system that must not cast
-  shadows or be picked returns early for the other modes (particles); a terrain submits in all
-  of them. Geometry goes through `Renderer3D::submit(id, model, mesh, material)` for a
+  shadows or be picked returns early for those modes (the particles are not picked); a terrain
+  submits in all of them. Geometry goes through `Renderer3D::submit(id, model, mesh, material)` for a
   `RuntimeMesh` the system owns (a mesh with a custom vertex layout takes its own depth and id
-  programs — [Static resources and shaders](resources.md)) and
+  programs — [Static resources and shaders](resources.md)),
   `submitInstanced(model, mesh, material, instanceBuffer, instanceLayout, count)` for
-  instancing;
+  instancing and `submitParticles` for particles;
 - `collectOccluders(World &, minWorld, maxWorld, std::vector<Occluder> &out)` and
   `occluderVersion(World &)` — the occlusion volume of the lighting asks for the occluders in
   a world AABB (`Occluder {center, radiusXZ, radiusY, density}`: the tree crowns of a terrain)

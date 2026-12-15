@@ -316,6 +316,8 @@ void RendererOpenGL::viewChanged(View &view) {
 void RendererOpenGL::submit(RenderPass *draw, RenderPassInputs &viewInputs) {
     // TODO: Capture time
     if (!draw->m_shader.isValid()) { return; }
+    // Instances without a stream of their data, none of them: nothing to draw.
+    if (!draw->m_instanceBuffer.isValid() && draw->m_numInstances == 0) { return; }
     if (!m_shaders[draw->m_shader.id].isValid()) { return; }
     GL_CALL(glBindVertexArray(m_uselessVao));
     m_shaders[draw->m_shader.id].bind();
@@ -375,8 +377,10 @@ void RendererOpenGL::submit(RenderPass *draw, RenderPassInputs &viewInputs) {
     VertexBufferLayoutData &layout = m_vertexLayouts[layoutHandle.id];
     m_shaders[draw->m_shader.id].bindAttributes(layout, draw->m_verticesOffset);
     uint32_t attributesCount = layout.m_elementsCount;
-    const bool instanced = draw->m_instanceBuffer.isValid() && draw->m_numInstances > 0;
-    if (instanced) {
+    // Instances come with a stream of their data, or as a count alone (SV_InstanceID).
+    const bool streamed = draw->m_instanceBuffer.isValid() && draw->m_numInstances > 0;
+    const bool instanced = streamed || draw->m_numInstances > 1;
+    if (streamed) {
         // Instance stream: the attributes go after the vertex ones, per-instance step (divisor 1).
         // glVertexAttribPointer reads the current GL_ARRAY_BUFFER — bind the instance VB before
         // the layout.

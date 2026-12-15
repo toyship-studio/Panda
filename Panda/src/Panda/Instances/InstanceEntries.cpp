@@ -1,13 +1,13 @@
-// Prefabs (Prefabs.hpp): an entry ↔ the entities of an instance, and the files of the worlds that
+// Instances (Instances.hpp): an entry ↔ the entities of an instance, and the files of the worlds that
 // hold entries.
 
-#include "Panda/Prefabs/Prefabs.hpp"
+#include "Panda/Instances/Instances.hpp"
 
 #ifdef PND_EDITOR
 
-#    include "Panda/Prefabs/PrefabsInternal.hpp"
+#    include "Panda/Instances/InstancesInternal.hpp"
 
-namespace Panda::Prefabs::Detail {
+namespace Panda::Instances::Detail {
 
 /* ------------------------------ Entities as JSON ------------------------------ */
 
@@ -51,9 +51,9 @@ void applyObject(Entity entity, const Json &target, const Json &current) {
 
 std::unordered_map<UUID, Parts> partsByInstance(World &world, UUID only) {
     std::unordered_map<UUID, Parts> instances;
-    auto view = world.getAllEntitiesWith<PrefabComponent>();
+    auto view = world.getAllEntitiesWith<InstanceComponent>();
     for (auto handle : view) {
-        const PrefabComponent &link = view.get<PrefabComponent>(handle);
+        const InstanceComponent &link = view.get<InstanceComponent>(handle);
         if (only != UUID(0) && link.instance != only) { continue; }
         Parts &parts = instances[link.instance];
         (world.isValidEntt(handle) ? parts.live : parts.buried)[link.source] = world.entity(handle);
@@ -62,20 +62,20 @@ std::unordered_map<UUID, Parts> partsByInstance(World &world, UUID only) {
 }
 
 bool isRootOfInstance(Entity entity) {
-    return entity.isValid() && entity.hasComponent<PrefabComponent>() &&
-           entity.getComponent<PrefabComponent>().instance == entity.getId();
+    return entity.isValid() && entity.hasComponent<InstanceComponent>() &&
+           entity.getComponent<InstanceComponent>().instance == entity.getId();
 }
 
 void resolveReferences(World &world, UUID instance) {
     const ComponentTypeRegistry &types = GameContext::getExtensions().components;
     for (auto &[root, parts] : partsByInstance(world, instance)) {
-        std::unordered_map<UUID, UUID> ids; // the id in the prefab → the id in the world
+        std::unordered_map<UUID, UUID> ids; // the id in the world → the id in the world
         for (auto &[source, entity] : parts.live) { ids[source] = entity.getId(); }
         for (auto &[source, entity] : parts.live) {
             types.forEachReference(entity, [&](UUID &reference) {
                 const auto found = ids.find(reference);
                 if (found != ids.end()) { reference = found->second; }
-            }, PREFAB_TYPE);
+            }, INSTANCE_TYPE);
         }
     }
 }
@@ -86,7 +86,7 @@ void expandEntry(
     const Template &tmpl, const Json &entry, const std::function<UUID(UUID)> &idFor, std::vector<ExpandedPart> &parts
 ) {
     const UUID instance = idIn(entry, ID);
-    // What the entry says of the entities under the root, by their ids in the prefab.
+    // What the entry says of the entities under the root, by their ids in the world.
     std::unordered_map<UUID, const Json *> overrides;
     if (const Json *list = entry.find(OVERRIDES); list != nullptr && list->isArray()) {
         for (const Json &item : list->items()) {
@@ -94,7 +94,7 @@ void expandEntry(
             const UUID source = named != nullptr ? resolvePath(tmpl, pathFrom(*named)) : UUID(0);
             if (source == UUID(0) || source == tmpl.root) {
                 LOG_WARN_EDITOR(
-                    "The instance %u of %s overrides an entity the prefab does not have (%s): the override is left out.",
+                    "The instance %u of %s overrides an entity the world does not have (%s): the override is left out.",
                     static_cast<uint32_t>(instance), tmpl.nameOf(tmpl.root).c_str(), named != nullptr ? Rain::writeJson(*named).c_str() : "?"
                 );
                 continue;
@@ -125,7 +125,7 @@ void expandEntry(
             Json patch = Json::object();
             for (auto member = entry.members().begin(); member != entry.members().end(); ++member) {
                 const char *key = member->key.c_str();
-                if (isReserved(key) || std::strcmp(key, PREFAB) == 0 || std::strcmp(key, OVERRIDES) == 0) { continue; }
+                if (isReserved(key) || std::strcmp(key, WORLD) == 0 || std::strcmp(key, OVERRIDES) == 0) { continue; }
                 patch.add(key, Json(member->value));
             }
             merge(part.object, patch);
@@ -148,15 +148,15 @@ void expandEntry(
             part.parent = placed != nullptr ? idOf(*placed) : above == tmpl.root ? instance : idFor(above);
         }
         // The object is of this instance now: its id, and where it came from. The root of an
-        // instance nested in the prefab keeps the prefab it is of.
+        // instance nested in the world keeps the world it is of.
         const auto nested = tmpl.links.find(source);
         Json link = Json::object();
         link.add("instance", Json(static_cast<uint32_t>(instance)));
         link.add("source", Json(static_cast<uint32_t>(source)));
-        link.add("prefab", Json(static_cast<uint32_t>(source == tmpl.root ? tmpl.id : nested != tmpl.links.end() ? nested->second.prefab : AssetId(0))));
+        link.add("world", Json(static_cast<uint32_t>(source == tmpl.root ? tmpl.id : nested != tmpl.links.end() ? nested->second.world : AssetId(0))));
         part.object.set(ID, Json(static_cast<uint32_t>(part.id)));
         part.object.erase(RELATIONSHIP);
-        part.object.set(PREFAB_LINK_KEY, std::move(link));
+        part.object.set(INSTANCE_LINK_KEY, std::move(link));
         parts.push_back(std::move(part));
     }
 }
@@ -167,7 +167,7 @@ Json buildEntry(
 ) {
     Json entry = Json::object();
     entry.add(ID, Json(static_cast<uint32_t>(idIn(root, ID))));
-    entry.add(PREFAB, Json(static_cast<uint32_t>(tmpl.id)));
+    entry.add(WORLD, Json(static_cast<uint32_t>(tmpl.id)));
     // Its place in the world, and the entities of the file under its root.
     Json relationship = Json::object();
     relationship.add(PARENT, Json(static_cast<uint32_t>(parentOf(root))));
@@ -181,9 +181,9 @@ Json buildEntry(
     relationship.add(CHILDREN, std::move(children));
     entry.add(RELATIONSHIP, std::move(relationship));
     // What the root differs in. What it is called and where it stands are its own: the
-    // name, the position and the rotation are always written, whatever the prefab has —
+    // name, the position and the rotation are always written, whatever the world has —
     // first, and in one order, so that an entry does not change its lines when a value
-    // starts or stops being the one of the prefab.
+    // starts or stops being the one of the world.
     Json patch = Json::object();
     diffEntity(*tmpl.objects.at(tmpl.root), root, patch);
     if (const Json *tag = root.find(TAG)) { entry.add(TAG, Json(*tag)); }
@@ -225,7 +225,7 @@ Json buildEntry(
         Json item = Json::object();
         item.add(ENTITY, pathJson(path));
         diffEntity(*tmpl.objects.at(source), *part->second, item);
-        // It stands under another entity than the prefab says — or what it stood under is gone.
+        // It stands under another entity than the world says — or what it stood under is gone.
         const UUID parent = parentOf(*part->second);
         if (above == parts.end() || parent != idIn(*above->second, ID)) {
             item.add(PARENT, Json(static_cast<uint32_t>(parent)));
@@ -238,7 +238,7 @@ Json buildEntry(
 
 bool readEntry(Entity root, Json &entry, const Template *&tmpl) {
     if (!isRootOfInstance(root)) { return false; }
-    tmpl = templateOf(root.getComponent<PrefabComponent>().prefab);
+    tmpl = templateOf(root.getComponent<InstanceComponent>().world);
     if (tmpl == nullptr) { return false; }
     World &world = *root.getWorld();
     Parts parts = partsByInstance(world, root.getId())[root.getId()];
@@ -254,15 +254,15 @@ bool readEntry(Entity root, Json &entry, const Template *&tmpl) {
     if (rootObject == byId.end()) { return false; }
     const auto isImplied = [&world](UUID id) {
         Entity child = world.getById(id);
-        return child.isValid() && child.hasComponent<PrefabComponent>() && child.getComponent<PrefabComponent>().instance != id;
+        return child.isValid() && child.hasComponent<InstanceComponent>() && child.getComponent<InstanceComponent>().instance != id;
     };
     entry = buildEntry(*tmpl, *rootObject->second, byId, isImplied);
     return true;
 }
 
-} // namespace Panda::Prefabs::Detail
+} // namespace Panda::Instances::Detail
 
-namespace Panda::Prefabs {
+namespace Panda::Instances {
 
 using namespace Detail;
 
@@ -276,7 +276,7 @@ namespace {
         Json *entities = document.find(ENTITIES);
         bool any = false;
         if (entities != nullptr && entities->isArray()) {
-            for (const Json &entry : entities->items()) { any = any || entry.find(PREFAB) != nullptr; }
+            for (const Json &entry : entities->items()) { any = any || entry.find(WORLD) != nullptr; }
         }
         if (!any) { return false; }
         // The ids of the file are taken; the ids of the entities of an instance are derived around
@@ -285,26 +285,26 @@ namespace {
         std::vector<const Json *> instances;
         for (const Json &entry : entities->items()) {
             taken.insert(idIn(entry, ID));
-            if (entry.find(PREFAB) != nullptr) { instances.push_back(&entry); }
+            if (entry.find(WORLD) != nullptr) { instances.push_back(&entry); }
         }
         std::sort(instances.begin(), instances.end(), [](const Json *l, const Json *r) { return idIn(*l, ID) < idIn(*r, ID); });
 
         std::unordered_map<UUID, std::vector<ExpandedPart>> expandedOf; // by the id of the root
-        std::unordered_map<UUID, Json> lone;                           // an instance of a prefab that is not there
+        std::unordered_map<UUID, Json> lone;                           // an instance of a world that is not there
         for (const Json *entry : instances) {
             const UUID instance = idIn(*entry, ID);
-            const AssetId prefab = idIn(*entry, PREFAB);
-            const Template *tmpl = templateOf(prefab);
+            const AssetId placed = idIn(*entry, WORLD);
+            const Template *tmpl = templateOf(placed);
             if (tmpl == nullptr) {
-                if (isBeingRead(prefab)) {
+                if (isBeingRead(placed)) {
                     LOG_ERROR_EDITOR(
-                        "A prefab holds an instance of itself (asset %u, entity %u): the instance is left out — take it out of the file.",
-                        static_cast<uint32_t>(prefab), static_cast<uint32_t>(instance)
+                        "A world holds an instance of itself (asset %u, entity %u): the instance is left out — take it out of the file.",
+                        static_cast<uint32_t>(placed), static_cast<uint32_t>(instance)
                     );
                 } else {
                     LOG_ERROR_EDITOR(
-                        "An instance (entity %u) is of a prefab the project does not have (asset %u): it is kept as it is until the prefab is back.",
-                        static_cast<uint32_t>(instance), static_cast<uint32_t>(prefab)
+                        "An instance (entity %u) is of a world the project does not have (asset %u): it is kept as it is until the world is back.",
+                        static_cast<uint32_t>(instance), static_cast<uint32_t>(placed)
                     );
                 }
                 // One entity in its place, with the entry as it was read: it is written back as it is.
@@ -313,13 +313,13 @@ namespace {
                 const Json *relationship = entry->find(RELATIONSHIP);
                 entity.add(RELATIONSHIP, relationship != nullptr ? Json(*relationship) : Json::object());
                 Json tag = Json::object();
-                tag.add("tag", Json("Missing Prefab"));
+                tag.add("tag", Json("Missing World"));
                 entity.add(TAG, std::move(tag));
                 Json link = Json::object();
                 link.add("instance", Json(static_cast<uint32_t>(instance)));
                 link.add("source", Json(0u));
-                link.add("prefab", Json(static_cast<uint32_t>(prefab)));
-                entity.add(PREFAB_LINK_KEY, std::move(link));
+                link.add("world", Json(static_cast<uint32_t>(placed)));
+                entity.add(INSTANCE_LINK_KEY, std::move(link));
                 entity.add(MISSING, Json(*entry));
                 lone[instance] = std::move(entity);
                 continue;
@@ -402,12 +402,12 @@ namespace {
     bool collapseEntries(Json &document) {
         Json *entities = document.find(ENTITIES);
         if (entities == nullptr || !entities->isArray()) { return false; }
-        // The entities of instances, by the root of their instance and their id in the prefab.
+        // The entities of instances, by the root of their instance and their id in the world.
         std::unordered_map<UUID, std::unordered_map<UUID, const Json *>> partsOf;
         std::unordered_set<UUID> implied; // the entities a file does not list: parts that are not roots
         std::unordered_set<UUID> roots;
         for (const Json &entity : entities->items()) {
-            const Json *link = entity.find(PREFAB_LINK_KEY);
+            const Json *link = entity.find(INSTANCE_LINK_KEY);
             if (link == nullptr) { continue; }
             const UUID id = idIn(entity, ID);
             const UUID instance = idIn(*link, "instance");
@@ -425,7 +425,7 @@ namespace {
         std::unordered_set<UUID> written; // the entities that stay entities of the file
         for (Json &entity : entities->items()) {
             const UUID id = idIn(entity, ID);
-            const Json *link = entity.find(PREFAB_LINK_KEY);
+            const Json *link = entity.find(INSTANCE_LINK_KEY);
             if (link == nullptr) {
                 result.push(std::move(entity));
                 continue;
@@ -433,20 +433,20 @@ namespace {
             const UUID instance = idIn(*link, "instance");
             if (instance != id) {
                 if (implied.contains(id)) { continue; } // said by the entry of its instance
-                entity.erase(PREFAB_LINK_KEY);         // its instance is gone: an entity like any other
+                entity.erase(INSTANCE_LINK_KEY);         // its instance is gone: an entity like any other
                 result.push(std::move(entity));
                 continue;
             }
-            const Template *tmpl = templateOf(idIn(*link, "prefab"));
+            const Template *tmpl = templateOf(idIn(*link, "world"));
             if (tmpl == nullptr) {
-                // The prefab is not there. The entry that was read is written back, at the place the
+                // The world is not there. The entry that was read is written back, at the place the
                 // entity stands now; without one the entity stays an entity.
                 if (Json *kept = entity.find(MISSING)) {
                     Json entry = Json(*kept);
                     if (const Json *relationship = entity.find(RELATIONSHIP)) { entry.set(RELATIONSHIP, Json(*relationship)); }
                     result.push(std::move(entry));
                 } else {
-                    entity.erase(PREFAB_LINK_KEY);
+                    entity.erase(INSTANCE_LINK_KEY);
                     for (auto &[source, part] : partsOf[instance]) { implied.erase(idIn(*part, ID)); }
                     result.push(std::move(entity));
                 }
@@ -454,12 +454,12 @@ namespace {
             }
             result.push(buildEntry(*tmpl, entity, partsOf[instance], isImplied));
         }
-        // A part whose prefab turned out to be missing is an entity of the file after all.
+        // A part whose world turned out to be missing is an entity of the file after all.
         for (Json &entity : entities->items()) {
             if (!entity.isObject()) { continue; } // moved into the result
-            const Json *link = entity.find(PREFAB_LINK_KEY);
+            const Json *link = entity.find(INSTANCE_LINK_KEY);
             if (link != nullptr && !implied.contains(idIn(entity, ID)) && idIn(*link, "instance") != idIn(entity, ID)) {
-                entity.erase(PREFAB_LINK_KEY);
+                entity.erase(INSTANCE_LINK_KEY);
                 result.push(std::move(entity));
             }
         }
@@ -491,26 +491,54 @@ std::string collapse(const std::string &expanded) {
     return Rain::writeJson(document, Rain::JsonLayout::Pretty);
 }
 
-bool load(World &world, const std::string &text) {
+bool load(World &world, const std::string &text, const std::string &rootName, bool *madeRoot) {
     Json document;
     if (!Rain::parseJson(text, document)) { return false; }
     expandEntries(document);
     if (!WorldMapper::load(world, document)) { return false; }
     resolveReferences(world);
-    world.setChanged(false);
+    const bool made = giveOneRoot(world, rootName);
+    if (madeRoot != nullptr) { *madeRoot = made; }
+    world.setChanged(made);
+    return true;
+}
+
+bool giveOneRoot(World &world, const std::string &name) {
+    const std::vector<UUID> tops = world.orderedChildren(UUID(0));
+    if (tops.size() == 1) { return false; }
+    // The id is the same at every read of the file — the one its next save writes: a template
+    // read before that save and one read after it agree on the root of their instances.
+    uint32_t hash = 2166136261u;
+    for (const char c : name) { hash = (hash ^ static_cast<uint8_t>(c)) * 16777619u; }
+    const UUID id = freeDerivedEntityId(UUID(hash), UUID(0x526f6f74u), [&world](UUID candidate) {
+        return world.getById(candidate).isValid();
+    });
+    Entity root = world.instantiateEntity(id);
+    root.setName(name);
+    for (UUID top : tops) {
+        Entity entity = world.getById(top);
+        if (entity.isValid()) { world.setParent(entity, root); }
+    }
+    if (tops.size() > 1) {
+        LOG_WARN_EDITOR(
+            "%s: %zu entities stood at the top of the world, and a world has one root: they stand under \"%s\", made for them; "
+            "the next save writes it.",
+            name.c_str(), tops.size(), name.c_str()
+        );
+    }
     return true;
 }
 
 std::string save(World &world, Entity root) {
     Json document;
-    const bool instances = world.getAllEntitiesWith<PrefabComponent>().begin() != world.getAllEntitiesWith<PrefabComponent>().end();
+    const bool instances = world.getAllEntitiesWith<InstanceComponent>().begin() != world.getAllEntitiesWith<InstanceComponent>().end();
     {
         // The entities of instances are written as a file names them, and put back as they were.
         std::unique_ptr<TemplateSpace> space = instances ? std::make_unique<TemplateSpace>(world) : nullptr;
         document = root.isValid() ? WorldMapper::saveTree(world, root) : WorldMapper::save(world);
     }
     if (instances) { collapseEntries(document); }
-    // The root of a prefab file stands under nothing.
+    // The root of a world file stands under nothing.
     if (root.isValid() && root.getParent().isValid()) {
         if (Json *entities = document.find(ENTITIES); entities != nullptr && entities->isArray()) {
             for (Json &entity : entities->items()) {
@@ -522,6 +550,6 @@ std::string save(World &world, Entity root) {
     return Rain::writeJson(document, Rain::JsonLayout::Pretty);
 }
 
-} // namespace Panda::Prefabs
+} // namespace Panda::Instances
 
 #endif // PND_EDITOR

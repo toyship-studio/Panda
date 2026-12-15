@@ -24,13 +24,15 @@ struct ParticleEmitterDto : public Rain::Codable {
     Color startColor{1.f, 0.8f, 0.3f, 1.f};
     Color endColor{1.f, 0.2f, 0.05f, 0.f};
     uint32_t maxParticles = 500;
-    UUID texture = 0;
+    UUID material = 0;
     bool worldSpace = true;
     float emitRadius = 0.f;
     float turbulence = 0.f;
-    UUID prefab = 0;
-    uint32_t orientation = 0; // ParticleOrientation
+    UUID world = 0;
+    uint32_t orientation = 3; // ParticleOrientation
     float spinDegrees = 90.f;
+    float reach = 0.f;
+    float drawDistance = 0.f;
 
     RAIN_FIELDS_BEGIN(ParticleEmitterDto)
     RAIN_FIELD(playing)
@@ -46,13 +48,15 @@ struct ParticleEmitterDto : public Rain::Codable {
     RAIN_FIELD(startColor)
     RAIN_FIELD(endColor)
     RAIN_FIELD(maxParticles)
-    RAIN_FIELD(texture)
+    RAIN_FIELD(material)
     RAIN_FIELD(worldSpace)
     RAIN_FIELD(emitRadius)
     RAIN_FIELD(turbulence)
-    RAIN_FIELD(prefab)
+    RAIN_FIELD(world)
     RAIN_FIELD(orientation)
     RAIN_FIELD(spinDegrees)
+    RAIN_FIELD(reach)
+    RAIN_FIELD(drawDistance)
     RAIN_FIELDS_END
 };
 

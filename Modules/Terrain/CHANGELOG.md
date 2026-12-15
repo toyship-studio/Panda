@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- A tree layer names a world for its trees: `world` of the layer, any `.world` file (it was
+  `prefab`; the engine has no `.prefab` files any more — a world is placed in a world). A layer
+  written with `prefab` draws its mesh until a world is chosen for it.
+- The trees of a world layer are copies of the world: its colliders and its particle emitters
+  work at every tree (`TerrainCopies`, through the field `copies` of the component types; the
+  terrain names no kind). The trees are placed in groups of 64 × 64 m: planting, erasing and
+  sculpting under them while the game runs move their colliders too, and the emitters of the
+  trees play in the editor. The page of a tree layer names, under a warning, what of its world
+  the trees leave out (a light, a script).
+- The flora draws no falling leaves any more: the leaves a crown drops are a particle effect of a
+  project — an emitter in the world of a tree, which a world layer places at every tree.
 - The editor of a terrain is pages one enters instead of one long form: Relief, Ground, Grass &
   Bushes and Trees, and under the last two a page per layer with everything of that layer — its
   name and model, its placement, its far look. A brush is on the page of what it edits, under
@@ -34,8 +45,8 @@
   fourteen kinds: 448 draws a frame against 3235.
 - `.terrain` is format version 8 (older files do not open): the layer shares, no palette in the
   vegetation settings, a `grain` and an `id` per grass layer, a second list of points.
-- A plant of the flora — a tree, a grass mesh — stands on the origin of its model, as a prefab
-  stands on its root; it used to stand on the bottom of the model's box, which lifted a tree
+- A plant of the flora — a tree, a grass mesh — stands on the origin of its model, as a placed
+  world stands on its root; it used to stand on the bottom of the model's box, which lifted a tree
   whose branches hang lower than its trunk begins. A model whose origin is not where it stands
   is moved in its source.
 - The voxel terrain is gone: a terrain is a heightmap. One component (`terrainComponent` in

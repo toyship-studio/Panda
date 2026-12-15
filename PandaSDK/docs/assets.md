@@ -17,7 +17,7 @@ the `Assets` folder.
 - `id` — a random uint32, the stable identity of the asset: worlds (`importedMesh`, script
   fields) and materials (`value` of texture fields) refer to it.
 - `type`: 1 TEXTURE, 2 CUBE_MAP, 3 SHADER, 4 MATERIAL, 5 RUNTIME_MESH, 6 IMPORTED_MESH, 7 WORLD,
-  8 POSTPROCESSING, 9 TERRAIN (the Terrain module), 11 FONT, 12 PREFAB; a kind a module adds
+  8 POSTPROCESSING, 9 TERRAIN (the Terrain module), 11 FONT; a kind a module adds
   has an id of its own (an audio clip).
 - `meta` — depends on the type. Texture: `srgb` (role: color true / data false), filters
   (`minFiltering`, `magFiltering`), `numMips`. Mesh: what the import read from the file — its
@@ -72,6 +72,14 @@ field the shader has and the file does not takes its default, a field the shader
 is dropped at the next save, the order is the shader's — so a file may name only the fields it
 changes, in any order. Writing a shader of your own: [Shaders](shaders.md).
 
+A material may name a parent — `"parent": <the id of another .mat>` — and take from it every
+field the two have by the same name and type, whatever their shaders, unless it sets the field
+itself. Its file then holds only what it sets: a field it does not name comes from the parent (and
+from the parent's parent). In the material tab the Parent row names it; a field the material sets
+is marked, and Revert of its context menu hands it back to the parent. Naming a parent keeps the
+look — a field equal to what the parent gives is taken from then on — and clearing it copies the
+taken values into the material. A parent that would close a circle is refused.
+
 The fields of a material on the built-in PBR shader: `baseColorTexture` / `baseColorFactor`,
 `metallicRoughnessTexture` (g — roughness, b — metallic) / `metallicFactor` / `roughnessFactor`,
 `normalTexture` / `normalScale`, `occlusionTexture` / `occlusionStrength`, `emissiveTexture` /
@@ -97,12 +105,16 @@ A material of a glTF may say what it is in the engine, in its `extras`:
   glTF (a texture field). A name the shader does not have is skipped.
 - A picture named here is read by its exact values: the texture is imported linear, not
   compressed, with one level and no filtering — an id map, a lookup table.
+- `parent` — a `.mat` the material takes what it does not set from (Material `.mat` above): its
+  path relative to the glTF, `"crown.mat"`. A tool that exports variations of one thing writes
+  what they share once, into that file, and names it from each of them.
 - What the file names follows the file at every reimport; what it does not name stays as the
   user set it in the editor. The roles of the glTF spec (base color, normal, the factors, the
-  alpha mode) are imported as for any material.
+  alpha mode) are imported as for any material, and with a parent they are the material's own.
 
-The tree authoring tool of the studio writes this object for its crowns and grass; a file without
-it imports as PBR.
+The tree authoring tool of the studio writes this object for its crowns and grass, and the crown
+of a species as the parent of the crowns of its variations; a file without the object imports as
+PBR.
 
 ## Changes on disk
 

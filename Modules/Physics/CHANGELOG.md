@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The 3D colliders work on copies of a world a system places without entities (the trees of a
+  terrain layer): `Physics3D::placeCopies(group, kinds)` makes their shapes for every copy, on one
+  static body per owner registered for the owner entity, `clearCopies(owner, key)` takes them
+  away. The four collider types take copies through the field `copies` of their component
+  types, while the physics runs. `Physics3D::addStaticShapes` is gone.
+
 ## 0.4.0
 
 - `Physics3D::addStaticShapes`: the colliders an entity carries — of any world, of the template
