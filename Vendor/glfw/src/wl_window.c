@@ -1281,6 +1281,13 @@ static void pointerHandleEnter(void* userData,
 
     window->wl.hovered = GLFW_TRUE;
 
+    // Panda: the surface is entered at a position, and that is where the cursor is until the
+    // first motion. Without it a press that follows the enter at once is reported at the last
+    // position this window knew (0, 0 for a new one). Kept before the notification, so that
+    // whoever is told of the enter can already ask where.
+    window->wl.cursorPosX = wl_fixed_to_double(sx);
+    window->wl.cursorPosY = wl_fixed_to_double(sy);
+
     _glfwSetCursorWayland(window, window->wl.currentCursor);
     _glfwInputCursorEnter(window, GLFW_TRUE);
 }

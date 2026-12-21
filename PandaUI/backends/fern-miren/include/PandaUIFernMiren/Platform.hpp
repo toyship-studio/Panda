@@ -45,7 +45,8 @@ public:
     // windows are not this one's.
     bool handleEvent(Fern::Event *event);
     // The size, the scale and the safe area of the window into the context (after a resize;
-    // once a frame for a window whose resize events are not routed here).
+    // once a frame for a window whose resize events are not routed here). What has not changed
+    // costs nothing: the context lays out and redraws only for a value that is new to it.
     void syncViewport();
 
 private:

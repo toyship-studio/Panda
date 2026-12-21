@@ -78,8 +78,7 @@ namespace {
         // the part of the tree that is kept in another file reads apart from what the world holds.
         void setIcon(const char *name, bool placed = false) {
             const bool hidden = name == nullptr;
-            m_icon->setHidden(hidden);
-            m_iconBox->layout().setDisplay(hidden ? Display::None : Display::Flex);
+            m_iconBox->setCollapsed(hidden);
             if (!hidden) {
                 m_icon->setTexture(icons().get(name));
                 m_icon->setTintColor(placed ? ThemeColor::accentText : ThemeColor::textMuted);

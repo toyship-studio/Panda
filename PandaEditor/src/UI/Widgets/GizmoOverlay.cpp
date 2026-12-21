@@ -18,8 +18,7 @@ GizmoOverlayView::GizmoOverlayView() {
 }
 
 void GizmoOverlayView::setVisible(bool visible) {
-    setHidden(!visible);
-    layout().setDisplay(visible ? Display::Flex : Display::None);
+    setCollapsed(!visible);
 }
 
 void GizmoOverlayView::update(double) {
@@ -32,8 +31,8 @@ void GizmoOverlayView::update(double) {
     }
 }
 
-void GizmoOverlayView::draw(float, float) {
-    // Gizmo coordinates are absolute screen (like PandaUI offset+frame.origin), so offset is ignored.
+void GizmoOverlayView::draw(Rect) {
+    // Gizmo coordinates are those of the window already: the frame of the overlay is not needed.
     Context *context = getContext();
     if (!context) { return; }
     UIRenderer &renderer = context->getRenderer();

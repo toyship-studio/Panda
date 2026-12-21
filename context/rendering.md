@@ -541,8 +541,7 @@ resolves it.
   the actual value and is disabled (opacity 0.55). Under it there are the hint and a link button
   (`ButtonStyle::Link`) named after the component of the world the value comes from: it selects
   the entity of the main one (`MaterialSystemValues::component(name)` →
-  `editorHost().showMain(component)`; "Wind"). A tooltip does not work on a disabled view (it is
-  excluded from hit testing), which is why the hint is a line of its own.
+  `editorHost().showMain(component)`; "Wind").
 - The system values of today are `windStrength` and `windGustiness`, published by the scene wind
   (two sections below), and `seasonPhase`, published by the scene season (the section after it).
 

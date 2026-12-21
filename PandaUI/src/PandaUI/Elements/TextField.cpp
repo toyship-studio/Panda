@@ -5,10 +5,10 @@
 #include "PandaUI/Core/Clipboard.hpp"
 #include "PandaUI/Core/Profile.hpp"
 #include "PandaUI/Core/Theme.hpp"
+#include "PandaUI/Core/Utf8.hpp"
 #include "PandaUI/Rendering/UIRenderer.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -21,87 +21,12 @@ namespace {
     // insets do; the bound only keeps the field from degenerating with a tiny font/insets, which
     // allows building compact fields (inspector, toolbars).
     constexpr double CARET_BLINK_INTERVAL = 0.5;
-    constexpr double CLICK_CHAIN_INTERVAL = 0.5;
-    constexpr float CLICK_CHAIN_DISTANCE = 5.f;
 
     enum class CharacterClass {
         Whitespace,
         Word,
         Punctuation,
     };
-
-    double currentTimeSeconds() {
-        using Clock = std::chrono::steady_clock;
-        return std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
-    }
-
-    bool isContinuationByte(unsigned char byte) {
-        return (byte & 0xC0) == 0x80;
-    }
-
-    size_t previousUtf8Boundary(std::string_view text, size_t index) {
-        if (index == 0) { return 0; }
-        index = std::min(index, text.size()) - 1;
-        while (index > 0 && isContinuationByte(static_cast<unsigned char>(text[index]))) {
-            --index;
-        }
-        return index;
-    }
-
-    size_t nextUtf8Boundary(std::string_view text, size_t index) {
-        if (index >= text.size()) { return text.size(); }
-        ++index;
-        while (index < text.size() && isContinuationByte(static_cast<unsigned char>(text[index]))) {
-            ++index;
-        }
-        return index;
-    }
-
-    void appendUtf8(std::string &text, uint32_t codepoint) {
-        if (codepoint <= 0x7F) {
-            text.push_back(static_cast<char>(codepoint));
-        } else if (codepoint <= 0x7FF) {
-            text.push_back(static_cast<char>(0xC0 | (codepoint >> 6)));
-            text.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
-        } else if (codepoint <= 0xFFFF) {
-            text.push_back(static_cast<char>(0xE0 | (codepoint >> 12)));
-            text.push_back(static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F)));
-            text.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
-        } else {
-            text.push_back(static_cast<char>(0xF0 | (codepoint >> 18)));
-            text.push_back(static_cast<char>(0x80 | ((codepoint >> 12) & 0x3F)));
-            text.push_back(static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F)));
-            text.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
-        }
-    }
-
-    uint32_t decodeUtf8At(std::string_view text, size_t index, size_t *nextIndex = nullptr) {
-        if (index >= text.size()) {
-            if (nextIndex) { *nextIndex = text.size(); }
-            return 0;
-        }
-
-        const auto *bytes = reinterpret_cast<const unsigned char *>(text.data());
-        size_t next = index + 1;
-        const unsigned char first = bytes[index];
-        uint32_t codepoint = first;
-
-        if (first < 0x80) {
-            codepoint = first;
-        } else if ((first >> 5) == 0x6 && next < text.size()) {
-            codepoint = ((first & 0x1F) << 6) | (bytes[next++] & 0x3F);
-        } else if ((first >> 4) == 0xE && next + 1 < text.size()) {
-            codepoint = ((first & 0x0F) << 12) | ((bytes[next] & 0x3F) << 6) | (bytes[next + 1] & 0x3F);
-            next += 2;
-        } else if ((first >> 3) == 0x1E && next + 2 < text.size()) {
-            codepoint = ((first & 0x07) << 18) | ((bytes[next] & 0x3F) << 12)
-                | ((bytes[next + 1] & 0x3F) << 6) | (bytes[next + 2] & 0x3F);
-            next += 3;
-        }
-
-        if (nextIndex) { *nextIndex = next; }
-        return codepoint;
-    }
 
     CharacterClass characterClassFor(uint32_t codepoint) {
         if (codepoint == ' ' || codepoint == '\t' || codepoint == '\n' || codepoint == '\r') {
@@ -114,8 +39,9 @@ namespace {
         return CharacterClass::Punctuation;
     }
 
+    // The class of the character that starts at `index`, which is inside the text.
     CharacterClass characterClassAt(std::string_view text, size_t index) {
-        return characterClassFor(decodeUtf8At(text, index));
+        return characterClassFor(Utf8::decode(text, index));
     }
 
     float widthOfTextRange(const FontAtlas &font, std::string_view text, size_t start, size_t end, float fontSize) {
@@ -154,10 +80,7 @@ TextField::TextField(std::string text)
     , m_isSelectingWithPointer(false)
     , m_selectionPointerType(PointerType::Mouse)
     , m_selectionPointerId(0)
-    , m_clickCount(0)
     , m_selectionClickCount(1)
-    , m_lastClickTimestamp(0.0)
-    , m_lastClickPosition()
     , m_pointerSelectionAnchorRange() {
     setCursor(Cursor::IBeam);
     setUsesIntrinsicContentSize(true);
@@ -286,10 +209,21 @@ void TextField::update(double deltaTime) {
 bool TextField::pointerDown(PointerEvent &event) {
     if (!acceptsPointer(event)) { return false; }
 
-    m_isSelectingWithPointer = true;
     m_selectionPointerType = event.type;
     m_selectionPointerId = event.pointerId;
-    m_selectionClickCount = nextClickCount(event.position);
+    if (event.type == PointerType::Touch) {
+        // A finger does not say at the down what it is: a tap, a long press or the swipe of a list.
+        // The caret and the selection stay as they are until it does.
+        m_isSelectingWithPointer = false;
+        m_touchPending = true;
+        m_touchDownPosition = m_touchPosition = event.position;
+        setHighlighted(true);
+        return true;
+    }
+
+    m_touchPending = false;
+    m_isSelectingWithPointer = true;
+    m_selectionClickCount = std::min(event.clickCount, 3); // a click, a word, a line
     m_pointerSelectionAnchorRange = selectionRangeAt(event.position, m_selectionClickCount);
     if (m_selectionClickCount == 1) {
         setCaretIndex(m_pointerSelectionAnchorRange.start, false);
@@ -301,6 +235,22 @@ bool TextField::pointerDown(PointerEvent &event) {
 }
 
 bool TextField::pointerUp(PointerEvent &event) {
+    if (event.type == PointerType::Touch && event.pointerId == m_selectionPointerId && !m_isSelectingWithPointer) {
+        // A tap puts the caret; a second and a third one in the same place take the word and the
+        // line, as clicks do. A finger that went away and was left to the field did nothing.
+        if (m_touchPending) {
+            m_touchPending = false;
+            const int tapCount = std::min(event.clickCount, 3);
+            const SelectionRange range = selectionRangeAt(event.position, tapCount);
+            if (tapCount == 1) {
+                setCaretIndex(range.start, false);
+            } else {
+                selectRange(range);
+            }
+        }
+        setHighlighted(false);
+        return true;
+    }
     if (!isSelectionPointer(event)) { return false; }
     if (m_selectionClickCount == 1) {
         placeCaret(event.position, true);
@@ -314,6 +264,14 @@ bool TextField::pointerUp(PointerEvent &event) {
 }
 
 bool TextField::pointerMove(PointerEvent &event) {
+    if (event.type == PointerType::Touch && event.pointerId == m_selectionPointerId && !m_isSelectingWithPointer) {
+        // Past the slop the finger is a drag and no tap any more. A scroll view that can go its
+        // way has taken it by now (interactionCancelled).
+        m_touchPosition = event.position;
+        const float slop = Context::TOUCH_SLOP;
+        if (squaredDistance(event.position, m_touchDownPosition) >= slop * slop) { m_touchPending = false; }
+        return true;
+    }
     if (!isSelectionPointer(event)) { return false; }
     if (m_selectionClickCount == 1) {
         placeCaret(event.position, true);
@@ -346,7 +304,7 @@ bool TextField::keyDown(KeyEvent &event) {
         return true;
     }
     if (commandModifier && event.key == Key::V) {
-        pasteClipboard();
+        insertText(getClipboardText());
         return true;
     }
 
@@ -409,20 +367,58 @@ bool TextField::keyDown(KeyEvent &event) {
     }
 }
 
-bool TextField::textInput(TextInputEvent &event) {
-    if (!isEnabled() || event.codepoint == 0) { return false; }
-    if (event.codepoint < 32 && event.codepoint != '\n') { return false; }
-    if (event.codepoint == '\n' && !isMultiline()) { return false; }
-
-    std::string input;
-    appendUtf8(input, event.codepoint);
-    insertText(input);
+bool TextField::insertText(std::string_view text) {
+    if (!isEnabled()) { return false; }
+    const std::string accepted = acceptedText(text);
+    if (accepted.empty()) { return false; }
+    replaceSelectionWith(accepted);
     return true;
 }
 
 void TextField::interactionCancelled() {
     Control::interactionCancelled();
     m_isSelectingWithPointer = false;
+    m_touchPending = false;
+}
+
+bool TextField::longPress(PointerEvent &event) {
+    // The finger this field was pressed with, which has not said yet what it is.
+    if (!m_touchPending || event.pointerId != m_selectionPointerId) { return false; }
+    beginTouchSelection();
+    return m_isSelectingWithPointer;
+}
+
+void TextField::beginTouchSelection() {
+    m_touchPending = false;
+    Context *context = getContext();
+    if (!context || !isEnabled()) { return; }
+    context->setFocusedView(this); // a selection shows in the field that has the focus
+    // The word under the finger; from here the finger selects by words, and keeps itself
+    // (keepsTouch), as a mouse that double-clicked and drags.
+    m_isSelectingWithPointer = true;
+    m_selectionClickCount = 2;
+    m_pointerSelectionAnchorRange = selectionRangeAt(m_touchPosition, m_selectionClickCount);
+    selectRange(m_pointerSelectionAnchorRange);
+}
+
+Rect TextField::caretRect() const {
+    const Rect frame = getWorldFrame();
+    std::shared_ptr<FontAtlas> font = resolveFont();
+    if (!font) { return frame; }
+
+    const TextLayoutResult &layout = cachedTextLayout(*font, textMaxWidth(frame.size));
+    float lineHeight = layout.lineHeight;
+    if (lineHeight <= 0.f) { lineHeight = font->getLineHeight() * (effectiveFontSize() / font->getPixelSize()); }
+    float x = m_appearance.contentInsets.left + textOriginX(layout, frame.size) - m_scrollOffsetX;
+    float y = m_appearance.contentInsets.top + textOriginY(frame.size, layout);
+    if (!layout.lines.empty()) {
+        const size_t lineIndex = lineIndexForCaret(layout);
+        x += caretXInLine(*font, layout.lines[lineIndex], m_caretIndex);
+        y += (lineHeight + layout.lineSpacing) * static_cast<float>(lineIndex);
+    }
+    // A single line scrolls sideways inside the field when it is drawn: the caret is within it.
+    x = std::clamp(x, 0.f, std::max(0.f, frame.size.width - m_appearance.caretWidth));
+    return Rect(frame.origin.x + x, frame.origin.y + y, m_appearance.caretWidth, lineHeight);
 }
 
 Size TextField::intrinsicContentSize(Size availableSize) const {
@@ -442,14 +438,13 @@ Size TextField::intrinsicContentSize(Size availableSize) const {
     };
 }
 
-void TextField::draw(float offsetX, float offsetY) {
+void TextField::draw(Rect frame) {
     PANDA_UI_PROFILE_SCOPE_N("PandaUI::TextField::draw");
     Context *context = getContext();
     if (!context) { return; }
     std::shared_ptr<FontAtlas> font = resolveFont();
     if (!font) { return; }
 
-    Rect frame = getFrame();
     const float maxWidth = textMaxWidth(frame.size);
     // A single layout of m_text per frame serves the selection and caret, and — when the text is
     // non-empty — the body as well.
@@ -465,8 +460,8 @@ void TextField::draw(float offsetX, float offsetY) {
     // single-line: the caret is kept within the visible area, a long line is scrolled horizontally.
     m_scrollOffsetX = clampedScrollOffsetX(*font, textLayout, frame.size);
     const float textX =
-        offsetX + frame.origin.x + m_appearance.contentInsets.left + textOriginX(bodyLayout, frame.size) - m_scrollOffsetX;
-    const float textY = offsetY + frame.origin.y + m_appearance.contentInsets.top + textOriginY(frame.size, bodyLayout);
+        frame.origin.x + m_appearance.contentInsets.left + textOriginX(bodyLayout, frame.size) - m_scrollOffsetX;
+    const float textY = frame.origin.y + m_appearance.contentInsets.top + textOriginY(frame.size, bodyLayout);
     if (isFocused() && hasSelection() && !m_text.empty()) {
         drawSelection(*font, textLayout, {textX, textY});
     }
@@ -496,9 +491,13 @@ void TextField::draw(float offsetX, float offsetY) {
     context->getRenderer().drawRect(caret);
 }
 
-void TextField::controlStateChanged(ControlState, ControlState) {
+void TextField::controlStateChanged(ControlState previousState, ControlState currentState) {
     updateAppearance();
     resetCaretBlink();
+    // The field that takes the focus shows where the typing goes.
+    if (!contains(previousState, ControlState::Focused) && contains(currentState, ControlState::Focused)) {
+        caretDidMove();
+    }
 }
 
 TextLayoutOptions TextField::makeLayoutOptions(float maxWidth) const {
@@ -571,11 +570,6 @@ void TextField::submit() {
     if (m_onSubmit) { m_onSubmit(*this); }
 }
 
-void TextField::insertText(std::string_view text) {
-    if (text.empty()) { return; }
-    replaceSelectionWith(text);
-}
-
 void TextField::copySelection() const {
     if (!hasSelection()) { return; }
     setClipboardText(std::string_view(m_text).substr(getSelectionStart(), getSelectionEnd() - getSelectionStart()));
@@ -587,20 +581,14 @@ void TextField::cutSelection() {
     replaceSelectionWith("");
 }
 
-void TextField::pasteClipboard() {
-    const std::string sanitized = sanitizePastedText(getClipboardText());
-    if (sanitized.empty()) { return; }
-    insertText(sanitized);
-}
-
-std::string TextField::sanitizePastedText(std::string_view text) const {
-    // Printable codepoints (>= 0x20) are kept, and '\n' only for multiline; other
-    // control characters are dropped — same as the input filter in textInput.
+std::string TextField::acceptedText(std::string_view text) const {
+    // Printable codepoints (>= 0x20) are kept, and '\n' only for multiline; other control
+    // characters are dropped — one rule for what is typed and for what is pasted.
     std::string result;
     result.reserve(text.size());
     for (size_t index = 0; index < text.size();) {
         size_t next = index;
-        const uint32_t codepoint = decodeUtf8At(text, index, &next);
+        const uint32_t codepoint = Utf8::decode(text, next);
         if (codepoint == '\n') {
             if (isMultiline()) { result.push_back('\n'); }
         } else if (codepoint >= 0x20) {
@@ -622,7 +610,7 @@ void TextField::replaceSelectionWith(std::string_view text) {
         m_caretIndex += text.size();
     }
     m_selectionAnchorIndex = m_caretIndex;
-    resetCaretBlink();
+    caretDidMove();
     textDidChange();
 }
 
@@ -632,17 +620,23 @@ void TextField::resetCaretBlink() {
     setNeedsDisplay();
 }
 
+void TextField::caretDidMove() {
+    resetCaretBlink();
+    Context *context = getContext();
+    if (context && isFocused()) { context->revealCaret(); }
+}
+
 void TextField::deleteBackward() {
     if (hasSelection()) {
         replaceSelectionWith("");
         return;
     }
     if (m_caretIndex == 0) { return; }
-    const size_t previous = previousUtf8Boundary(m_text, m_caretIndex);
+    const size_t previous = Utf8::previousBoundary(m_text, m_caretIndex);
     m_text.erase(previous, m_caretIndex - previous);
     m_caretIndex = previous;
     m_selectionAnchorIndex = m_caretIndex;
-    resetCaretBlink();
+    caretDidMove();
     textDidChange();
 }
 
@@ -652,10 +646,10 @@ void TextField::deleteForward() {
         return;
     }
     if (m_caretIndex >= m_text.size()) { return; }
-    const size_t next = nextUtf8Boundary(m_text, m_caretIndex);
+    const size_t next = Utf8::nextBoundary(m_text, m_caretIndex);
     m_text.erase(m_caretIndex, next - m_caretIndex);
     m_selectionAnchorIndex = m_caretIndex;
-    resetCaretBlink();
+    caretDidMove();
     textDidChange();
 }
 
@@ -663,7 +657,7 @@ void TextField::moveCaretLeft(bool extendsSelection) {
     if (hasSelection() && !extendsSelection) {
         setCaretIndex(getSelectionStart(), false);
     } else {
-        setCaretIndex(previousUtf8Boundary(m_text, m_caretIndex), extendsSelection);
+        setCaretIndex(Utf8::previousBoundary(m_text, m_caretIndex), extendsSelection);
     }
 }
 
@@ -671,7 +665,7 @@ void TextField::moveCaretRight(bool extendsSelection) {
     if (hasSelection() && !extendsSelection) {
         setCaretIndex(getSelectionEnd(), false);
     } else {
-        setCaretIndex(nextUtf8Boundary(m_text, m_caretIndex), extendsSelection);
+        setCaretIndex(Utf8::nextBoundary(m_text, m_caretIndex), extendsSelection);
     }
 }
 
@@ -720,7 +714,7 @@ void TextField::moveCaretVertically(int direction, bool extendsSelection) {
     float bestDistance = std::abs(caretX);
     float x = 0.f;
     for (size_t index = nextLine.start; index < nextLineEnd;) {
-        const size_t next = nextUtf8Boundary(m_text, index);
+        const size_t next = Utf8::nextBoundary(m_text, index);
         x += widthOfTextRange(*font, m_text, index, next, effectiveFontSize());
         const float distance = std::abs(x - caretX);
         if (distance < bestDistance) {
@@ -735,7 +729,7 @@ void TextField::moveCaretVertically(int direction, bool extendsSelection) {
 void TextField::setCaretIndex(size_t index, bool extendsSelection) {
     m_caretIndex = std::min(index, m_text.size());
     if (!extendsSelection) { m_selectionAnchorIndex = m_caretIndex; }
-    resetCaretBlink();
+    caretDidMove();
     setNeedsDisplay();
 }
 
@@ -746,7 +740,7 @@ void TextField::selectRange(SelectionRange range) {
 
     m_selectionAnchorIndex = range.start;
     m_caretIndex = range.end;
-    resetCaretBlink();
+    caretDidMove();
     setNeedsDisplay();
 }
 
@@ -762,7 +756,7 @@ void TextField::extendSelectionToRange(SelectionRange range) {
         m_selectionAnchorIndex = m_pointerSelectionAnchorRange.start;
         m_caretIndex = range.end;
     }
-    resetCaretBlink();
+    caretDidMove();
     setNeedsDisplay();
 }
 
@@ -785,17 +779,6 @@ TextField::SelectionRange TextField::selectionRangeAt(Point windowPosition, int 
     if (clickCount <= 1) { return {textIndex, textIndex}; }
     if (clickCount == 2) { return wordRangeAt(textIndex); }
     return lineRangeAt(textIndex);
-}
-
-int TextField::nextClickCount(Point position) {
-    const double timestamp = currentTimeSeconds();
-    const bool continuesClickChain = timestamp - m_lastClickTimestamp <= CLICK_CHAIN_INTERVAL
-        && squaredDistance(position, m_lastClickPosition) <= CLICK_CHAIN_DISTANCE * CLICK_CHAIN_DISTANCE;
-
-    m_clickCount = continuesClickChain ? std::min(m_clickCount + 1, 3) : 1;
-    m_lastClickTimestamp = timestamp;
-    m_lastClickPosition = position;
-    return m_clickCount;
 }
 
 bool TextField::isSelectionPointer(const PointerEvent &event) const {
@@ -852,7 +835,7 @@ size_t TextField::closestTextIndexAt(Point localContentPosition) const {
     float bestDistance = std::abs(localX);
     float x = 0.f;
     for (size_t index = line.start; index < lineEnd;) {
-        const size_t next = nextUtf8Boundary(m_text, index);
+        const size_t next = Utf8::nextBoundary(m_text, index);
         x += widthOfTextRange(*font, m_text, index, next, effectiveFontSize());
         const float distance = std::abs(x - localX);
         if (distance < bestDistance) {
@@ -885,21 +868,19 @@ TextField::SelectionRange TextField::wordRangeAt(size_t textIndex) const {
     if (m_text.empty()) { return {}; }
 
     textIndex = std::min(textIndex, m_text.size());
-    if (textIndex == m_text.size()) {
-        textIndex = previousUtf8Boundary(m_text, textIndex);
-    }
+    if (textIndex == m_text.size()) { textIndex = Utf8::previousBoundary(m_text, textIndex); }
 
     const CharacterClass selectedClass = characterClassAt(m_text, textIndex);
     size_t start = textIndex;
     while (start > 0) {
-        const size_t previous = previousUtf8Boundary(m_text, start);
+        const size_t previous = Utf8::previousBoundary(m_text, start);
         if (characterClassAt(m_text, previous) != selectedClass) { break; }
         start = previous;
     }
 
-    size_t end = nextUtf8Boundary(m_text, textIndex);
+    size_t end = Utf8::nextBoundary(m_text, textIndex);
     while (end < m_text.size() && characterClassAt(m_text, end) == selectedClass) {
-        end = nextUtf8Boundary(m_text, end);
+        end = Utf8::nextBoundary(m_text, end);
     }
 
     return {start, end};

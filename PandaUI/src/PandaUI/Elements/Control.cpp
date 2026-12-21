@@ -93,9 +93,7 @@ void Control::interactionCancelled() {
 }
 
 bool Control::acceptsPointer(const PointerEvent &event) const {
-    if (!isEnabled()) { return false; }
-    if (event.type == PointerType::Touch) { return true; }
-    return event.button == PointerButton::Left;
+    return isEnabled() && event.isPrimaryButton();
 }
 
 void Control::performPrimaryAction() {

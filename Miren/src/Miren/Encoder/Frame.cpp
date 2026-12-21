@@ -96,6 +96,10 @@ ViewId Frame::addView(const ViewDescription &description) {
     return id;
 }
 
+Rect Frame::getViewport(ViewId id) const {
+    return isViewOfThisFrame(id) ? m_views[id].m_viewport : Rect::zero();
+}
+
 bool Frame::isViewOfThisFrame(ViewId id) const {
     // An id kept from another frame names nothing: its draw would land in a pass it knows nothing about.
     PND_ASSERT_F(id < m_viewCount, "Miren: view %d is not a view of this frame (%d views added)", id, m_viewCount);

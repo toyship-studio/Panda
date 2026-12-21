@@ -236,7 +236,7 @@ ExportWindowView::ExportWindowView(Panda::EditorLayer &app, std::function<void()
     m_notices->layout().setPadding(Edge::Horizontal, Spacing::xl);
     m_notices->layout().setPadding(Edge::Top, Spacing::md);
     m_notices->layout().setGap(Spacing::sm);
-    m_notices->layout().setDisplay(Display::None);
+    m_notices->setCollapsed(true);
     addSubview(m_notices);
 
     auto actions = clearPanel();
@@ -530,7 +530,7 @@ void ExportWindowView::syncChoices() {
         }
         m_notices->addSubview(row);
     }
-    m_notices->layout().setDisplay(notices.empty() ? Display::None : Display::Flex);
+    m_notices->setCollapsed(notices.empty());
     setNeedsLayout();
 }
 
@@ -608,8 +608,7 @@ void ExportWindowView::syncRun() {
     m_build->setEnabled(canStart);
     m_openIde->setEnabled(canStart);
     m_cook->setEnabled(canStart);
-    m_stop->setHidden(!exportRunning); // there while there is something to stop
-    m_stop->layout().setDisplay(exportRunning ? Display::Flex : Display::None);
+    m_stop->setCollapsed(!exportRunning); // there while there is something to stop
     m_stop->setText("Stop");
     m_stop->setEnabled(true);
     m_openIde->setText(std::string("Open in ") + ProjectBuilds::exportIdeName(m_builds.exportTarget()));
@@ -646,10 +645,7 @@ void ExportWindowView::syncGame() {
     if (title == m_gameTitle->getText() && detail == m_gameDetail->getText()) { return; }
     m_gameTitle->setText(title);
     m_gameDetail->setText(detail);
-    const auto show = [](const std::shared_ptr<Button> &button, bool on) {
-        button->setHidden(!on);
-        button->layout().setDisplay(on ? Display::Flex : Display::None);
-    };
+    const auto show = [](const std::shared_ptr<Button> &button, bool on) { button->setCollapsed(!on); };
     show(m_reveal, !game.product.empty());
     show(m_run, !game.executable.empty());
     setNeedsLayout();
@@ -712,10 +708,7 @@ void ExportWindowView::revealLeftOut(int index) {
 void ExportWindowView::showTab(Tab tab) {
     m_tab = tab;
     if (m_tabs->selectedIndex() != static_cast<int>(tab)) { m_tabs->setSelectedIndex(static_cast<int>(tab)); }
-    const auto show = [](View &view, bool on) {
-        view.setHidden(!on);
-        view.layout().setDisplay(on ? Display::Flex : Display::None);
-    };
+    const auto show = [](View &view, bool on) { view.setCollapsed(!on); };
     show(*m_resultView, tab == Tab::Result);
     show(*m_leftOutView, tab == Tab::LeftOut);
     show(*m_log, tab == Tab::Log);

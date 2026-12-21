@@ -62,7 +62,7 @@ public:
     // A tab was moved FROM another TabView (of the same group) into this one, to position destIndex; tabId
     // is its id in source. Applying the move (transferring the data/panel) is up to the application.
     using TabMovedCallback = std::function<void(TabView &source, std::uint64_t tabId, int destIndex)>;
-    using TabContextMenuCallback = std::function<void(TabView &, int index, Point windowPosition)>; // tab right-click
+    using TabContextMenuCallback = std::function<void(TabView &, int index, Point windowPosition)>; // the menu of a tab
     using TabDoubleClickCallback = std::function<void(TabView &, int index)>; // double-click (pins the preview)
     // Gate for closing via the close button: false — the close is cancelled (unsaved changes, etc.).
     using TabCloseRequestCallback = std::function<bool(TabView &, int index)>;
@@ -118,7 +118,8 @@ public:
     void setOnReorder(ReorderCallback callback);     // (from, to) after a reorder within this bar
     void setOnTabClosed(TabClosedCallback callback); // (index) after a tab is closed via the close button
     void setOnTabMoved(TabMovedCallback callback);   // a tab was moved in from another bar (of the same group)
-    void setOnTabContextMenu(TabContextMenuCallback callback); // right-click on a tab (index, window position)
+    // The menu of a tab was asked for (View::contextMenu: the secondary button, a held finger).
+    void setOnTabContextMenu(TabContextMenuCallback callback);
     void setOnTabDoubleClicked(TabDoubleClickCallback callback); // double-click on a tab
     void setOnTabCloseRequest(TabCloseRequestCallback callback); // gate BEFORE closing via the close button
 
@@ -157,8 +158,9 @@ private:
 
     void selectTab(Tab *tab);
     void closeTab(Tab *tab);
-    void tabContextMenu(Tab *tab, Point windowPosition); // right-click on a tab → callback with the index
-    void tabDoubleClicked(Tab *tab);                     // double-click → callback with the index
+    // The menu of a tab → callback with the index; false — the tabs have no menu.
+    bool tabContextMenu(Tab *tab, Point windowPosition);
+    void tabDoubleClicked(Tab *tab); // double-click → callback with the index
     int indexOfTab(Tab *tab) const;
     int indexOfTabId(std::uint64_t id) const;
     int computeInsertIndex(float windowX) const; // insertion position from the cursor X (0..tabCount)

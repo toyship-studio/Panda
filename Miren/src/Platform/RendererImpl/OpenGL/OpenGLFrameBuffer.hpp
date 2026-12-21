@@ -16,6 +16,8 @@ public:
     void terminate();
     void bind();
     void unbind();
+    // The size of the target in pixels: of its first attachment, as the texture is now.
+    Size getSize(RendererOpenGL *renderer);
     void readPixels(RendererOpenGL *renderer, int index, int x, int y, int width, int height, void *data);
     void clearIntAttachment(int index, int value);
     void clearUIntAttachment(int index, uint32_t value);

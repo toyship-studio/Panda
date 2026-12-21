@@ -177,6 +177,11 @@ void allocTransientIndexBuffer(TransientIndexBuffer *buffer, uint32_t count) {
     s_context->allocTransientIndexBuffer(buffer, count);
 }
 
+uint32_t availTransientIndexBuffer() {
+    PND_ASSERT(s_context != nullptr, "MIREN NOT INITIALIZED");
+    return s_context->availTransientIndexBuffer();
+}
+
 bool renderFrame() {
     // PND_ASSERT(s_context != nullptr, "MIREN NOT INITIALIZED");
     if (!s_context) { return false; }
@@ -205,6 +210,11 @@ uint32_t getFrameNumber() {
 ViewId addView(const ViewDescription &description) {
     PND_ASSERT(s_context != nullptr, "MIREN NOT INITIALIZED");
     return s_context->addView(description);
+}
+
+Rect getViewport(ViewId id) {
+    PND_ASSERT(s_context != nullptr, "MIREN NOT INITIALIZED");
+    return s_context->getViewport(id);
 }
 
 void setState(uint32_t state) {

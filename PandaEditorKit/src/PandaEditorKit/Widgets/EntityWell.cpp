@@ -206,8 +206,7 @@ void EntityWell::refresh() {
     m_icon->setTexture(icons().get(entityIconName(entity)));
     m_icon->setTintColor(found ? Theme::current().textPrimary : Theme::current().textMuted);
     // The clear button exists only while there is something to clear.
-    m_clearButton->setHidden(!hasValue);
-    m_clearButton->layout().setDisplay(hasValue ? Display::Flex : Display::None);
+    m_clearButton->setCollapsed(!hasValue);
 }
 
 void EntityWell::applyStyle() {

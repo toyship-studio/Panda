@@ -18,7 +18,8 @@ pull requests go to the engine repository.
 - **A graphics context per window** (`Fern/GraphicsContext`): Metal on macOS and iOS, Direct3D 11
   on Windows, OpenGL on every desktop and OpenGL ES on iOS — one of them for a build, chosen when
   it is configured. A renderer gets the native device, the back buffer and the loader of the
-  OpenGL functions from it.
+  OpenGL functions from it, and of an OpenGL context the size of its back buffer in pixels —
+  asked on the thread that draws, where the window system is not to be asked.
 - **Events** (`Fern/Events`): a queue the program drains once a frame — keys with their modifiers,
   typed characters, the mouse, the wheel, the swipe and the pinch of a trackpad, touches with a
   stable id per finger, files dropped from the file manager, menu commands, focus, minimizing,

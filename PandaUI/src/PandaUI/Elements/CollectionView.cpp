@@ -79,11 +79,11 @@ public:
     }
 
 protected:
+    bool contextMenu(PointerEvent &event) override {
+        return m_owner->handleContextMenu(m_index, event.position); // the menu of the cell: no click on it
+    }
     bool pointerDown(PointerEvent &event) override {
-        if (event.button == PointerButton::Right) {
-            m_owner->handleContextMenu(m_index, event.position);
-            return true; // right-click — context menu, without click selection
-        }
+        if (!event.isPrimaryButton()) { return false; } // the other buttons of a mouse do nothing to a cell
         if (event.clickCount >= 2) {
             m_owner->handleCellActivated(m_index); // double-click (selection already made by the first click)
             return true;
@@ -223,13 +223,9 @@ void CollectionView::setOnContextMenu(ContextMenuCallback callback) {
     m_onContextMenu = std::move(callback);
 }
 
-bool CollectionView::pointerDown(PointerEvent &event) {
-    // Right-click on an empty area (cells intercept their own right-click) → background context menu.
-    if (event.button == PointerButton::Right) {
-        handleContextMenu(-1, event.position);
-        return true;
-    }
-    return ScrollView::pointerDown(event);
+bool CollectionView::contextMenu(PointerEvent &event) {
+    // Asked here when no cell answered, on an empty area: the menu of the background.
+    return handleContextMenu(-1, event.position);
 }
 
 void CollectionView::setSelectionMode(CollectionSelectionMode mode) {
@@ -446,8 +442,9 @@ Rect CollectionView::frameOfIndex(int index) const {
     return it != m_visibleCells.end() && it->second && !it->second->isHidden() ? it->second->getWorldFrame() : Rect();
 }
 
-void CollectionView::handleContextMenu(int index, Point position) {
-    // A right-click on an unselected item makes it the selection (as in file managers); index<0 — background.
+bool CollectionView::handleContextMenu(int index, Point position) {
+    if (!m_onContextMenu) { return false; } // a collection with no menu: the press is a press
+    // The menu of an unselected item makes it the selection (as in file managers); index<0 — background.
     if (index >= 0 && m_selectionMode != CollectionSelectionMode::None && !isSelected(index)) {
         m_selection.assign(1, index);
         m_anchorIndex = index;
@@ -455,7 +452,8 @@ void CollectionView::handleContextMenu(int index, Point position) {
         applySelectionToVisible();
         if (m_onSelectionChanged) { m_onSelectionChanged(*this); }
     }
-    if (m_onContextMenu) { m_onContextMenu(*this, index, position); }
+    m_onContextMenu(*this, index, position);
+    return true;
 }
 
 void CollectionView::applySelectionToVisible() {

@@ -34,8 +34,7 @@ void ContextMenuArea::setupStyle() {
     surface().setBorderColor(ThemeColor::border);
 }
 
-bool ContextMenuArea::pointerDown(PointerEvent &event) {
-    if (event.button != PointerButton::Right) { return false; }
+bool ContextMenuArea::contextMenu(PointerEvent &event) {
     showMenu(event.position);
     return true;
 }

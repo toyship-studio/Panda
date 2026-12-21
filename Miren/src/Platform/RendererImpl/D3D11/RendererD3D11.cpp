@@ -182,26 +182,27 @@ bool RendererD3D11::addInput(ProgramHandle program, const PassInput &input) {
     return true;
 }
 
-uint32_t RendererD3D11::currentRenderTargetHeight() {
+Size RendererD3D11::currentRenderTargetSize() {
     if (m_currentFrameBuffer.isValid()) {
         const FrameBufferSpecification &specification = m_frameBuffers[m_currentFrameBuffer.id].getSpecification();
-        if (specification.num > 0) { return m_textures[specification.attachments[0].handle.id].getHeight(); }
-        return 0;
+        if (specification.num == 0) { return Size(); }
+        const D3D11Texture &texture = m_textures[specification.attachments[0].handle.id];
+        return Size(texture.getWidth(), texture.getHeight());
     }
     auto *renderTarget = static_cast<ID3D11RenderTargetView *>(m_ctx->nativeBackBufferRTV());
-    if (!renderTarget) { return 0; }
+    if (!renderTarget) { return Size(); }
     ID3D11Resource *resource = nullptr;
     renderTarget->GetResource(&resource);
     ID3D11Texture2D *texture = nullptr;
-    uint32_t height = 0;
+    Size size;
     if (resource && SUCCEEDED(resource->QueryInterface(__uuidof(ID3D11Texture2D), reinterpret_cast<void **>(&texture)))) {
         D3D11_TEXTURE2D_DESC desc = {};
         texture->GetDesc(&desc);
-        height = desc.Height;
+        size = Size(static_cast<int>(desc.Width), static_cast<int>(desc.Height));
         texture->Release();
     }
     if (resource) { resource->Release(); }
-    return height;
+    return size;
 }
 
 void RendererD3D11::viewChanged(View &view) {
@@ -233,18 +234,23 @@ void RendererD3D11::viewChanged(View &view) {
         );
     }
 
-    if (!view.m_viewport.isZero()) {
+    // A view that names no viewport covers its target. The device keeps the viewport of whoever
+    // drew last — of another target, of the frame before — so it is set for every view.
+    const Size targetSize = currentRenderTargetSize();
+    D3D11_VIEWPORT viewport = {};
+    if (view.m_viewport.isZero()) {
+        viewport.Width = static_cast<float>(targetSize.width);
+        viewport.Height = static_cast<float>(targetSize.height);
+    } else {
         // Miren viewports use GL conventions (origin bottom-left).
-        const uint32_t targetHeight = currentRenderTargetHeight();
-        D3D11_VIEWPORT viewport = {};
         viewport.TopLeftX = view.m_viewport.origin.x;
         viewport.TopLeftY =
-            static_cast<float>(targetHeight) - view.m_viewport.origin.y - view.m_viewport.size.height;
+            static_cast<float>(targetSize.height) - view.m_viewport.origin.y - view.m_viewport.size.height;
         viewport.Width = view.m_viewport.size.width;
         viewport.Height = view.m_viewport.size.height;
-        viewport.MaxDepth = 1.f;
-        m_deviceContext->RSSetViewports(1, &viewport);
     }
+    viewport.MaxDepth = 1.f;
+    m_deviceContext->RSSetViewports(1, &viewport);
 
     if (view.m_clearEnabled) {
         const uint32_t rgba = view.m_clearColor;
@@ -397,7 +403,7 @@ void RendererD3D11::submit(RenderPass *draw, RenderPassInputs &viewInputs) {
     applyRenderStates(draw, scissorEnabled);
     if (scissorEnabled) {
         // Scissor rects arrive in GL conventions (origin bottom-left).
-        const uint32_t targetHeight = currentRenderTargetHeight();
+        const int targetHeight = currentRenderTargetSize().height;
         D3D11_RECT rect = {};
         rect.left = static_cast<LONG>(draw->m_scissorRect.origin.x);
         rect.top = static_cast<LONG>(

@@ -2,6 +2,7 @@
 
 #include "PandaUI/Runtime/Context.hpp"
 #include "PandaUI/Core/Profile.hpp"
+#include "PandaUI/Core/Utf8.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -27,32 +28,6 @@ namespace {
             points[count++] = point;
         }
     };
-
-    uint32_t decodeUtf8(std::string_view text, size_t &index) {
-        const auto *bytes = reinterpret_cast<const unsigned char *>(text.data());
-        const unsigned char first = bytes[index++];
-        if (first < 0x80) { return first; }
-
-        if ((first >> 5) == 0x6 && index < text.size()) {
-            const uint32_t second = bytes[index++] & 0x3F;
-            return ((first & 0x1F) << 6) | second;
-        }
-
-        if ((first >> 4) == 0xE && index + 1 < text.size()) {
-            const uint32_t second = bytes[index++] & 0x3F;
-            const uint32_t third = bytes[index++] & 0x3F;
-            return ((first & 0x0F) << 12) | (second << 6) | third;
-        }
-
-        if ((first >> 3) == 0x1E && index + 2 < text.size()) {
-            const uint32_t second = bytes[index++] & 0x3F;
-            const uint32_t third = bytes[index++] & 0x3F;
-            const uint32_t fourth = bytes[index++] & 0x3F;
-            return ((first & 0x07) << 18) | (second << 12) | (third << 6) | fourth;
-        }
-
-        return '?';
-    }
 
     bool hasArea(const Rect &rect) {
         return rect.size.width > 0.f && rect.size.height > 0.f;
@@ -510,7 +485,7 @@ void UIRenderer::drawText(
     const glm::vec4 vertexColor = color;
 
     for (size_t i = 0; i < text.size();) {
-        const uint32_t codepoint = decodeUtf8(text, i);
+        const uint32_t codepoint = Utf8::decode(text, i);
         if (codepoint == '\n') {
             penX = startX;
             baselineY += font.getLineHeight() * scale;

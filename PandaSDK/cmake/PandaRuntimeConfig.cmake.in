@@ -63,6 +63,12 @@ function(_panda_sdk_add_static_library TARGET_NAME LIB_NAME)
     )
 endfunction()
 
+# The archives of the engine, each an imported target. A game links PandaSDK::PandaRuntime and
+# its scripts link PandaSDK::PandaSDK: those two carry what they need. The rest are the parts
+# they are made of: a part linked alone brings its headers and no other library, unless it says
+# so below (the engine part of a module links PandaSDK::Panda and is itself linked into a game
+# beside the runtime). A program without the engine — a tool on PandaUI, Fern and Miren — builds
+# those folders from their sources, where every target carries its dependencies.
 _panda_sdk_add_static_library(PandaSDK::PandaRuntime PandaRuntime)
 _panda_sdk_add_static_library(PandaSDK::Panda Panda)
 # The engine as its libraries were compiled: with the editor-side API the layout of engine classes

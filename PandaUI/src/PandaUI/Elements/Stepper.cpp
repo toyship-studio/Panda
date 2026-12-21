@@ -50,14 +50,13 @@ protected:
         applyStyle();
         setNeedsDisplay();
     }
-    void draw(float offsetX, float offsetY) override {
+    void draw(Rect frame) override {
         Context *context = getContext();
         if (!context) { return; }
         UIRenderer &renderer = context->getRenderer();
-        const Rect frame = getFrame();
         const StepperAppearance &a = m_owner->appearance();
-        const float cx = offsetX + frame.origin.x + frame.size.width * 0.5f;
-        const float cy = offsetY + frame.origin.y + frame.size.height * 0.5f;
+        const float cx = frame.origin.x + frame.size.width * 0.5f;
+        const float cy = frame.origin.y + frame.size.height * 0.5f;
         const Color color = (hasControlState(ControlState::Disabled) ? a.symbolDisabled : a.symbol).resolve();
         const float half = a.symbolHalf;
         const float thick = a.symbolThickness;

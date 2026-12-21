@@ -58,6 +58,12 @@ void OpenGLFrameBuffer::unbind() {
     GL_CALL(glBindFramebuffer(GL_FRAMEBUFFER, 0));
 }
 
+Size OpenGLFrameBuffer::getSize(RendererOpenGL *renderer) {
+    if (spec.num == 0) { return Size(); }
+    OpenGLTexture &texture = renderer->getTexture(spec.attachments[0].handle);
+    return Size(texture.getWidth(), texture.getHeight());
+}
+
 void OpenGLFrameBuffer::terminate() {
     PND_ASSERT(m_id != -1, "FRAMEBUFFER ALREADY DELETED");
     GL_CALL(glDeleteFramebuffers(1, &m_id));

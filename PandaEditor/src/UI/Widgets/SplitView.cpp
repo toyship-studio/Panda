@@ -163,16 +163,17 @@ void SplitView::addPane(std::shared_ptr<View> content, float weight) {
 
 void SplitView::setPaneVisible(int index, bool visible) {
     if (index < 0 || index >= static_cast<int>(m_panes.size())) { return; }
-    const Display display = visible ? Display::Flex : Display::None;
-    m_panes[index].wrapper->layout().setDisplay(display);
+    // Collapsed, not only out of the layout: what a hidden pane holds takes no key, no focus by
+    // Tab and no update, and is no element of the window.
+    m_panes[index].wrapper->setCollapsed(!visible);
 
     // Adjacent divider: before the pane (or after the first one) — otherwise a double/dangling line
     // would remain. m_dividers[i] stands between panes i and i+1; for index>0 it is [index-1], for
     // the first one — [0].
     const int dividerIndex = index > 0 ? index - 1 : 0;
     if (dividerIndex >= 0 && dividerIndex < static_cast<int>(m_dividers.size())) {
-        m_dividers[dividerIndex].line->layout().setDisplay(display);
-        m_dividers[dividerIndex].grab->layout().setDisplay(display);
+        m_dividers[dividerIndex].line->setCollapsed(!visible);
+        m_dividers[dividerIndex].grab->setCollapsed(!visible);
     }
     setNeedsLayout();
 }

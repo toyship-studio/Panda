@@ -72,12 +72,10 @@ void IconButton::setOnContextMenu(std::function<void()> callback) {
     m_onContextMenu = std::move(callback);
 }
 
-bool IconButton::pointerDown(PointerEvent &event) {
-    if (event.button == PointerButton::Right && m_onContextMenu) {
-        m_onContextMenu();
-        return true; // consume the RMB, the primary action is not triggered
-    }
-    return Control::pointerDown(event);
+bool IconButton::contextMenu(PointerEvent &) {
+    if (!m_onContextMenu) { return false; }
+    m_onContextMenu();
+    return true;
 }
 
 void IconButton::setButtonSize(float width, float height) {

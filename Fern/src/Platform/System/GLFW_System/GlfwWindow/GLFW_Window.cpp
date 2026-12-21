@@ -347,6 +347,12 @@ void GLFW_Window::addEventHandlers() {
             self
         );
     });
+    // The framebuffer in pixels, for the thread that draws: it follows the size of the window and
+    // the scale of its monitor, and the context is told of both here.
+    glfwSetFramebufferSizeCallback(m_windowHandle, [](GLFWwindow *windowHandle, int width, int height) {
+        GLFW_Window *self = static_cast<GLFW_Window *>(glfwGetWindowUserPointer(windowHandle));
+        static_cast<GLFW_GLContext *>(self->m_graphicsContext)->setFrameBufferSize(width, height);
+    });
     glfwSetWindowContentScaleCallback(m_windowHandle, [](GLFWwindow *windowHandle, float, float) {
         // Re-post the size so layout picks up the new logical size when the window
         // moves to a monitor with a different scale factor.

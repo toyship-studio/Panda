@@ -197,7 +197,7 @@ void Label::invalidateLayoutCache() {
     m_cachedLayoutValid = false;
 }
 
-void Label::draw(float offsetX, float offsetY) {
+void Label::draw(Rect frame) {
     PANDA_UI_PROFILE_SCOPE_N("PandaUI::Label::draw");
     if (m_text.empty()) { return; }
     Context *context = getContext();
@@ -205,7 +205,6 @@ void Label::draw(float offsetX, float offsetY) {
     std::shared_ptr<FontAtlas> font = context->getFontAtlas(m_font.weight, m_font.family);
     if (!font) { return; }
 
-    Rect frame = getFrame();
     // The text lives in the content box: the padding of the label itself (Yoga accounts for it when
     // measuring, but the drawing is done here) shifts the origin and narrows the available width.
     const float padLeft = this->layout().computedPadding(Edge::Left);
@@ -267,7 +266,7 @@ void Label::draw(float offsetX, float offsetY) {
                                           ? std::string_view(m_text.data() + line.start, line.length)
                                           : std::string_view(line.displayText);
         const float lineY = yOffset + (layout.lineHeight + layout.lineSpacing) * static_cast<float>(lineIndex);
-        const Point origin(offsetX + frame.origin.x + xOffset, offsetY + frame.origin.y + lineY);
+        const Point origin(frame.origin.x + xOffset, frame.origin.y + lineY);
         if (outline) {
             const float w = m_textOutline.width;
             const float d = w * 0.7071f;

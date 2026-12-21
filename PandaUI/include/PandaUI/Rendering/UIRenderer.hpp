@@ -31,6 +31,9 @@ public:
         Size size;
         Color color;
         float rotation;
+        // A transform of the rectangle as a whole, in the points of the window, over its center
+        // and rotation: what a view draws turned around a point of its own (the digits of a dial
+        // that turns) gives its shapes one.
         glm::mat4 transform;
         TextureHandle texture;
     };

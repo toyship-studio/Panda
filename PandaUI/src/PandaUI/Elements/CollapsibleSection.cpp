@@ -83,15 +83,14 @@ protected:
         applyStyle();
         setNeedsDisplay();
     }
-    void draw(float offsetX, float offsetY) override {
+    void draw(Rect frame) override {
         Context *context = getContext();
         if (!context) { return; }
         UIRenderer &renderer = context->getRenderer();
 
         const CollapsibleSectionAppearance &a = m_owner->appearance();
-        const Rect frame = getFrame();
-        const float cx = offsetX + frame.origin.x + a.headerPadLeft + a.disclosureSize * 0.5f;
-        const float cy = offsetY + frame.origin.y + frame.size.height * 0.5f;
+        const float cx = frame.origin.x + a.headerPadLeft + a.disclosureSize * 0.5f;
+        const float cy = frame.origin.y + frame.size.height * 0.5f;
         const Color color = a.chevron.resolve();
         const float lng = a.chevronLong;
         const float sht = a.chevronShort;

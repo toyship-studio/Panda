@@ -155,7 +155,7 @@ public:
         return m_clipsToBounds;
     }
 
-    void draw(UIRenderer &renderer, Rect frame, const glm::mat4 &transform) const;
+    void draw(UIRenderer &renderer, Rect frame) const;
 
 private:
     void setOwner(View *owner);

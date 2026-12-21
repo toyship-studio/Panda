@@ -17,6 +17,14 @@ public:
     virtual void swapBuffers() = 0;
     virtual void update() = 0;
     virtual uint32_t getDefaultFrameBufferId() = 0;
+    // GL contexts: the size of the default framebuffer — the back buffer of the window — in
+    // pixels: what a view that names no viewport covers. The renderer asks on its own thread
+    // while it draws, so the answer never needs the thread of the window: it is what the context
+    // keeps, or what the system tells any thread. The explicit-API backends (D3D11, Metal) keep
+    // the default: their renderers read the size from the back buffer they are given.
+    virtual Size getDefaultFrameBufferSize() {
+        return {};
+    }
     // GL contexts: the address of an OpenGL function of this context's implementation, for the
     // loader of the renderer (Miren loads glad once, with the context current on its thread). The
     // window library creates contexts and knows their loader; the renderer is the one that calls

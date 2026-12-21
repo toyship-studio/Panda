@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PandaUI/Core/Appearance.hpp"
+#include "PandaUI/Core/TextInput.hpp"
 #include "PandaUI/Elements/Control.hpp"
 #include "PandaUI/Rendering/Font.hpp" // FontAtlas (resource) + Font (descriptor)
 
@@ -29,7 +30,7 @@ struct TextFieldAppearance {
     float caretWidth = 1.5f;
 };
 
-class TextField : public Control {
+class TextField : public Control, public TextInput {
 public:
     using TextChangedCallback = std::function<void(TextField &)>;
     using SubmitCallback = std::function<void(TextField &)>;
@@ -73,9 +74,6 @@ public:
     bool isMultiline() const {
         return m_numberOfLines != 1;
     }
-    bool isTextInput() const override {
-        return true;
-    }
     void setLineSpacing(float lineSpacing);
     void setContentInsets(EdgeInsets insets);
     void setTextAlignment(TextAlignment alignment); // single-line: horizontal text alignment
@@ -101,13 +99,18 @@ public:
     bool keepsTouch() const override {
         return m_isSelectingWithPointer; // the finger selects text: no scroll view takes it
     }
+    bool longPress(PointerEvent &event) override; // a held finger selects the word under it
     bool keyDown(KeyEvent &event) override;
-    bool textInput(TextInputEvent &event) override;
     void interactionCancelled() override;
+
+    // TextInput. The field takes what can be printed, and a line break when it has several lines:
+    // typed or pasted, the rest of a text is left out.
+    bool insertText(std::string_view text) override;
+    Rect caretRect() const override;
 
 protected:
     Size intrinsicContentSize(Size availableSize) const override;
-    void draw(float offsetX, float offsetY) override;
+    void draw(Rect frame) override;
     void controlStateChanged(ControlState previousState, ControlState currentState) override;
 
 private:
@@ -126,13 +129,13 @@ private:
     void themeChanged() override;
     void textDidChange();
     void submit();
-    void insertText(std::string_view text);
     void replaceSelectionWith(std::string_view text);
     void copySelection() const;
     void cutSelection();
-    void pasteClipboard();
-    std::string sanitizePastedText(std::string_view text) const;
+    std::string acceptedText(std::string_view text) const; // what of a text the field takes
     void resetCaretBlink();
+    void caretDidMove(); // the caret shows itself: it blinks from the start and comes into sight
+    void beginTouchSelection();
     void deleteBackward();
     void deleteForward();
     void moveCaretLeft(bool extendsSelection);
@@ -147,7 +150,6 @@ private:
     void extendSelectionToRange(SelectionRange range);
     void placeCaret(Point windowPosition, bool extendsSelection);
     SelectionRange selectionRangeAt(Point windowPosition, int clickCount) const;
-    int nextClickCount(Point position);
     bool isSelectionPointer(const PointerEvent &event) const;
     void drawSelection(const FontAtlas &font, const TextLayoutResult &layout, Point textOrigin) const;
     size_t closestTextIndexAt(Point localContentPosition) const;
@@ -182,12 +184,15 @@ private:
     bool m_caretVisible;
     bool m_clearsOnEscape = false;
     bool m_isSelectingWithPointer;
+    // A finger is down and has said nothing yet: lifted, it was a tap (the caret goes there); held
+    // still, it is a long press (longPress): it selects the word under it and goes on selecting;
+    // moved, it is neither — a scroll view around the field may take it.
+    bool m_touchPending = false;
+    Point m_touchDownPosition;
+    Point m_touchPosition;
     PointerType m_selectionPointerType;
     int m_selectionPointerId;
-    int m_clickCount;
-    int m_selectionClickCount;
-    double m_lastClickTimestamp;
-    Point m_lastClickPosition;
+    int m_selectionClickCount; // of the press that selects: 1 — by characters, 2 — by words, 3 — by lines
     SelectionRange m_pointerSelectionAnchorRange;
 
     // Horizontal text offset for single-line: the caret is kept within the visible area, a long line

@@ -157,15 +157,14 @@ void Combobox::themeChanged() {
     setNeedsDisplay();
 }
 
-void Combobox::draw(float offsetX, float offsetY) {
+void Combobox::draw(Rect frame) {
     Context *context = getContext();
     if (!context) { return; }
     UIRenderer &renderer = context->getRenderer();
 
     const ComboboxAppearance &a = m_appearance;
-    const Rect frame = getFrame();
-    const float cx = offsetX + frame.origin.x + frame.size.width - a.paddingRight * 0.5f;
-    const float cy = offsetY + frame.origin.y + frame.size.height * 0.5f;
+    const float cx = frame.origin.x + frame.size.width - a.paddingRight * 0.5f;
+    const float cy = frame.origin.y + frame.size.height * 0.5f;
     const Color color = (hasControlState(ControlState::Disabled) ? a.chevronDisabled : a.chevron).resolve();
 
     // Chevron down ⌄

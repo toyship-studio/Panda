@@ -55,9 +55,9 @@ View::View(Rect frame)
     , m_internal(std::make_unique<ViewInternal>())
     , m_superview(nullptr)
     , m_context(nullptr)
-    , m_transform(1.f)
     , m_needsLayout(true)
     , m_isHidden(false)
+    , m_isCollapsed(false)
     , m_isEnabled(true)
     , m_isFocusable(false)
     , m_isFocused(false)
@@ -82,15 +82,8 @@ View::~View() {
     }
 }
 
-void View::notifyWillCalculateLayout() {
-    viewWillCalculateLayout();
-    for (const auto &view : m_subviews) {
-        view->notifyWillCalculateLayout();
-    }
-}
-
 void View::updateHierarchy(double deltaTime) {
-    if (m_isHidden) { return; }
+    if (isHidden()) { return; }
     update(deltaTime);
     // By index, holding the child: an update() may add or remove siblings, or remove itself.
     for (size_t i = 0; i < m_subviews.size(); ++i) {
@@ -103,34 +96,9 @@ void View::layoutSetSize(Size size) {
     m_layout.setSize(size);
 }
 
-void View::layoutSetSizePercent(Size size) {
-    m_layout.setWidth(Length::percent(size.width));
-    m_layout.setHeight(Length::percent(size.height));
-}
-
-void View::layoutSetMargins(EdgeInsets margins) {
-    m_layout.setMargin(Edge::Top, margins.top);
-    m_layout.setMargin(Edge::Right, margins.right);
-    m_layout.setMargin(Edge::Bottom, margins.bottom);
-    m_layout.setMargin(Edge::Left, margins.left);
-}
-
 void View::layoutSetOrigin(Point point) {
     m_layout.setPosition(Edge::Left, Length::points(point.x));
     m_layout.setPosition(Edge::Top, Length::points(point.y));
-}
-
-void View::layoutSetOriginPercent(Point point) {
-    m_layout.setPosition(Edge::Left, Length::percent(point.x));
-    m_layout.setPosition(Edge::Top, Length::percent(point.y));
-}
-
-void View::layoutReset() {
-    m_layout.reset();
-}
-
-void View::layoutSetRelative() {
-    m_layout.setPositionType(PositionType::Relative);
 }
 
 void View::layoutSetAbsolute() {
@@ -179,19 +147,6 @@ void View::setContext(Context *context) {
 void View::restyle() {
     m_themeGeneration = themeGeneration();
     themeChanged();
-}
-
-void View::resolveHierarchy() {
-    YGNodeRef thisYogaView = m_internal->ref;
-    YGNodeRemoveAllChildren(thisYogaView);
-    for (const auto &view : m_subviews) {
-        YGNodeRef thatYogaView = view->m_internal->ref;
-        int subviewsCount = YGNodeGetChildCount(thisYogaView);
-        YGNodeInsertChild(thisYogaView, thatYogaView, subviewsCount);
-        view->m_superview = this;
-        view->setContext(m_context);
-        view->resolveHierarchy();
-    }
 }
 
 void View::removeSubview(std::shared_ptr<View> node) {
@@ -245,7 +200,6 @@ void View::removeFromSuperview() {
 }
 
 void View::calculateLayout() {
-    notifyWillCalculateLayout();
     YGNodeCalculateLayout(m_internal->ref, YGUndefined, YGUndefined, YGDirectionLTR);
     applyCalculatedLayout();
 }
@@ -284,6 +238,14 @@ void View::propagateThemeChanged() {
     }
 }
 
+void View::propagateSafeAreaInsetsChanged() {
+    safeAreaInsetsChanged();
+    for (size_t i = 0; i < m_subviews.size(); ++i) { // a handler may rebuild a subtree
+        const std::shared_ptr<View> subview = m_subviews[i];
+        subview->propagateSafeAreaInsetsChanged();
+    }
+}
+
 void View::setHidden(bool hidden) {
     if (m_isHidden == hidden) { return; }
     m_isHidden = hidden;
@@ -292,8 +254,10 @@ void View::setHidden(bool hidden) {
 }
 
 void View::setCollapsed(bool collapsed) {
-    setHidden(collapsed);
-    m_layout.setDisplay(collapsed ? Display::None : Display::Flex);
+    if (m_isCollapsed == collapsed) { return; }
+    m_isCollapsed = collapsed;
+    m_layout.setDisplay(collapsed ? Display::None : Display::Flex); // marks the layout dirty
+    if (m_isCollapsed) { Context::forgetViewInAllContexts(this); }
 }
 
 void View::setFocusable(bool focusable) {
@@ -353,7 +317,7 @@ void View::setEnabled(bool enabled) {
 }
 
 bool View::canBecomeFocused() const {
-    return m_isFocusable && m_isEnabled && !m_isHidden && m_isUserInteractionEnabled && m_surface.opacity() > 0.f;
+    return m_isFocusable && m_isEnabled && !isHidden() && m_isUserInteractionEnabled && m_surface.opacity() > 0.f;
 }
 
 void View::setFocused(bool focused) {
@@ -384,18 +348,19 @@ bool View::pointInside(Point windowPosition) const {
 }
 
 View *View::hitTest(Point windowPosition) {
-    if (m_isHidden || !m_isEnabled || !m_isUserInteractionEnabled || m_surface.opacity() <= 0.f) { return nullptr; }
+    if (isHidden() || !m_isUserInteractionEnabled || m_surface.opacity() <= 0.f) { return nullptr; }
     if (!pointInside(windowPosition)) { return nullptr; }
 
     for (auto it = m_subviews.rbegin(); it != m_subviews.rend(); ++it) {
         View *hitView = (*it)->hitTest(windowPosition);
-        if (hitView) { return hitView; }
+        // A disabled view answers for all it holds: nothing in it is the target.
+        if (hitView) { return m_isEnabled ? hitView : this; }
     }
     return m_passesPointerThrough ? nullptr : this;
 }
 
 void View::render(float offsetX, float offsetY) {
-    if (m_isHidden || m_surface.opacity() <= 0.f) { return; }
+    if (isHidden() || m_surface.opacity() <= 0.f) { return; }
     Context *context = getContext();
     if (!context) { return; }
 
@@ -419,9 +384,10 @@ void View::render(float offsetX, float offsetY) {
         pushedClip = true;
     }
 
-    m_surface.draw(context->getRenderer(), Rect(worldOrigin, m_frame.size), m_transform);
+    const Rect worldFrame(worldOrigin, m_frame.size);
+    m_surface.draw(context->getRenderer(), worldFrame);
 
-    draw(offsetX + m_frameOffset.x, offsetY + m_frameOffset.y);
+    draw(worldFrame);
 
     for (const auto &subview : m_subviews) {
         subview->render(worldOrigin.x, worldOrigin.y);

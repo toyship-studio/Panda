@@ -20,7 +20,10 @@ pull requests go to the engine repository.
 - **Resources by handle**: programs of a vertex and a fragment shader; textures — 2D, cube and
   3D, sRGB, depth with a comparison sampler, BC7, with mips made or given; vertex and index
   buffers that are static, dynamic, or transient for one frame; vertex layouts; framebuffers of
-  up to five attachments.
+  up to five attachments. The transient buffers are one of each for the whole frame, and an
+  allocation is not checked: who may ask for much asks first what is left
+  (`availTransientVertexBuffer`, `availTransientIndexBuffer`). Memory given to a creation changes
+  hands with the call, also when no handle is left to give.
 - **A frame of views**: a view is a pass — its target, its viewport and what entering it erases.
   Views are made every frame and run in the order they were made. A draw is the state, the
   buffers and the inputs set before `submit(view, program)`; nothing is carried over from the
@@ -94,7 +97,13 @@ What a shader has to keep to, in every language:
   albedo` with `SamplerState albedoSampler`. How it is filtered and wrapped is said when the
   texture is created.
 - The front of a triangle is counter-clockwise, and the viewport of a view starts at the bottom
-  left, in every API. What differs is told by `Foundation::ACTIVE_GRAPHICS_TRAITS`: the depth
+  left, in every API. A view that names no viewport covers its target, as large as the target
+  is when the view is drawn — the texture of its framebuffer, or the back buffer of its window
+  in pixels — whatever the view before it had. The scissor of a draw is counted the same way —
+  in pixels of the target, not of the viewport: whoever draws into a view somebody else made
+  asks where its viewport is (`getViewport`). The zero rectangle is no scissor; a draw nothing
+  of which is in sight is not submitted. What differs is told by
+  `Foundation::ACTIVE_GRAPHICS_TRAITS`: the depth
   after the projection is -1..1 in OpenGL and 0..1 elsewhere, and a texture that was drawn into
   starts at its bottom row in OpenGL and at its top row elsewhere.
 

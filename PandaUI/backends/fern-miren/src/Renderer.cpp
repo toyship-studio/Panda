@@ -1,5 +1,6 @@
 #include "PandaUIFernMiren/Renderer.hpp"
 
+#include <Foundation/Logger.hpp>
 #include <Foundation/Profile.hpp>
 
 #include <algorithm>
@@ -12,26 +13,51 @@ namespace PandaUI::FernMiren {
 
 namespace {
 
-    // The clip of a command in the pixels of the target: PandaUI counts points from the top left,
-    // Miren pixels from the bottom left.
-    Miren::Rect toMirenScissor(const Rect &rect, Size viewportSize, Size dpiScale) {
-        if (rect.size.width <= 0.f || rect.size.height <= 0.f || viewportSize.width <= 0.f ||
-            viewportSize.height <= 0.f) {
-            return Miren::Rect::zero();
+    // Where a draw list lands: the viewport of the view in the pixels of its target, the origin
+    // at the bottom left as Miren counts, and the pixels a point of the list takes there. A view
+    // made with a viewport says where — the points of the list cover it; a view made without one
+    // covers its target, which then has the size the list was laid out for.
+    struct Landing {
+        Miren::Rect viewport;
+        Size scale;
+    };
+
+    Landing landingOf(const DrawListView &drawList, Miren::ViewId view) {
+        Landing landing;
+        landing.viewport = Miren::getViewport(view);
+        if (landing.viewport.isZero()) {
+            landing.scale = drawList.dpiScale;
+            landing.viewport.size = Miren::Size(
+                static_cast<int>(std::ceil(drawList.viewportSize.width * drawList.dpiScale.width)),
+                static_cast<int>(std::ceil(drawList.viewportSize.height * drawList.dpiScale.height))
+            );
+        } else {
+            landing.scale = Size(
+                static_cast<float>(landing.viewport.size.width) / drawList.viewportSize.width,
+                static_cast<float>(landing.viewport.size.height) / drawList.viewportSize.height
+            );
         }
-        const int viewportWidth = static_cast<int>(std::ceil(viewportSize.width * dpiScale.width));
-        const int viewportHeight = static_cast<int>(std::ceil(viewportSize.height * dpiScale.height));
-        int x0 = static_cast<int>(std::floor(rect.origin.x * dpiScale.width));
-        int x1 = static_cast<int>(std::ceil((rect.origin.x + rect.size.width) * dpiScale.width));
-        int y0 =
-            static_cast<int>(std::floor((viewportSize.height - rect.origin.y - rect.size.height) * dpiScale.height));
-        int y1 = static_cast<int>(std::ceil((viewportSize.height - rect.origin.y) * dpiScale.height));
-        x0 = std::clamp(x0, 0, viewportWidth);
-        x1 = std::clamp(x1, 0, viewportWidth);
-        y0 = std::clamp(y0, 0, viewportHeight);
-        y1 = std::clamp(y1, 0, viewportHeight);
-        if (x1 <= x0 || y1 <= y0) { return Miren::Rect::zero(); }
-        return Miren::Rect(x0, y0, x1 - x0, y1 - y0);
+        return landing;
+    }
+
+    // The clip of a command as the scissor of its draw: PandaUI counts points from the top left
+    // of its viewport, Miren pixels from the bottom left of the target. false — nothing of the
+    // clip is inside the viewport, and the command has nothing to draw. (An empty scissor cannot
+    // say that: to Miren the zero rectangle is no scissor at all.)
+    bool toMirenScissor(const Rect &clip, const DrawListView &drawList, const Landing &landing, Miren::Rect &scissor) {
+        const float width = static_cast<float>(landing.viewport.size.width);
+        const float height = static_cast<float>(landing.viewport.size.height);
+        const float top = drawList.viewportSize.height - clip.origin.y; // points above the bottom edge
+        const int x0 = static_cast<int>(std::clamp(std::floor(clip.origin.x * landing.scale.width), 0.f, width));
+        const int x1 = static_cast<int>(
+            std::clamp(std::ceil((clip.origin.x + clip.size.width) * landing.scale.width), 0.f, width)
+        );
+        const int y0 =
+            static_cast<int>(std::clamp(std::floor((top - clip.size.height) * landing.scale.height), 0.f, height));
+        const int y1 = static_cast<int>(std::clamp(std::ceil(top * landing.scale.height), 0.f, height));
+        if (x1 <= x0 || y1 <= y0) { return false; }
+        scissor = Miren::Rect(landing.viewport.origin.x + x0, landing.viewport.origin.y + y0, x1 - x0, y1 - y0);
+        return true;
     }
 
     // What the UI asks of a texture, whatever its pixels are.
@@ -52,6 +78,7 @@ struct Renderer::Data {
     std::unordered_set<uint64_t> wrapped; // someone else's textures: forgotten, never deleted
     uint64_t nextTextureId = 1;
     bool initialized = false;
+    bool saidNoRoom = false; // a list that did not fit in the frame was reported
 
     TextureHandle add(Miren::TextureHandle native, Size size) {
         TextureHandle texture;
@@ -92,7 +119,10 @@ void Renderer::init(Miren::ProgramCreate textured, Miren::ProgramCreate rounded)
     m_data->vertexLayout = Miren::createVertexLayout(layoutData);
 
     const uint8_t whitePixel[] = {255, 255, 255, 255};
-    m_data->whiteTexture = m_data->textures[createTextureRGBA8(whitePixel, 1, 1).id];
+    const TextureHandle white = createTextureRGBA8(whitePixel, 1, 1);
+    if (const auto it = m_data->textures.find(white.id); it != m_data->textures.end()) {
+        m_data->whiteTexture = it->second;
+    }
     m_data->initialized = true;
 }
 
@@ -119,10 +149,15 @@ TextureHandle Renderer::createTextureRGBA8(const uint8_t *pixels, uint16_t width
 }
 
 TextureHandle Renderer::createTexture(Miren::TextureCreate create) {
-    if (!create.m_data.data || create.m_width == 0 || create.m_height == 0) { return {}; }
+    if (!create.m_data.data || create.m_width == 0 || create.m_height == 0) {
+        create.m_data.release(); // the pixels changed hands with the call
+        return {};
+    }
     applySampling(create);
     const Size size(static_cast<float>(create.m_width), static_cast<float>(create.m_height));
-    return m_data->add(Miren::createTexture(create), size);
+    const Miren::TextureHandle native = Miren::createTexture(create);
+    if (!native.isValid()) { return {}; } // Miren has no texture left to give and released the pixels
+    return m_data->add(native, size);
 }
 
 TextureHandle Renderer::wrapNativeTexture(Miren::TextureHandle native, Size size) {
@@ -135,11 +170,12 @@ TextureHandle Renderer::wrapNativeTexture(Miren::TextureHandle native, Size size
 bool Renderer::replaceTexture(TextureHandle handle, Miren::TextureCreate create) {
     auto it = m_data->textures.find(handle.id);
     if (it == m_data->textures.end() || !create.m_data.data || create.m_width == 0 || create.m_height == 0) {
+        create.m_data.release(); // the pixels changed hands with the call
         return false;
     }
     applySampling(create);
     const Miren::TextureHandle native = Miren::createTexture(create);
-    if (!native.isValid()) { return false; }
+    if (!native.isValid()) { return false; } // released by Miren; the handle keeps what it draws
     m_data->release(handle.id, it->second);
     it->second = native;
     return true;
@@ -162,9 +198,34 @@ void Renderer::render(const DrawListView &drawList, Miren::ViewId view) {
         drawList.commandsCount == 0) {
         return;
     }
+    // A list that was laid out for no area, or a view of none: there is nothing to see.
+    if (drawList.viewportSize.width <= 0.f || drawList.viewportSize.height <= 0.f) { return; }
+    const Landing landing = landingOf(drawList, view);
+    if (landing.viewport.size.width <= 0 || landing.viewport.size.height <= 0) { return; }
+
+    // The transient buffers are the frame's, shared by everything it draws: a single list has its
+    // cap, several lists and the rest of the frame together have none. Miren writes what it is
+    // asked for, so a list that does not fit in what is left is not drawn.
+    const uint64_t vertexBytes = static_cast<uint64_t>(drawList.verticesCount) * sizeof(DrawVertex);
+    const uint32_t vertexRoom = Miren::availTransientVertexBuffer();
+    const uint32_t indexRoom = Miren::availTransientIndexBuffer();
+    if (vertexBytes > vertexRoom || drawList.indicesCount > indexRoom) {
+        if (!m_data->saidNoRoom) {
+            m_data->saidNoRoom = true;
+            LOG_ERROR(
+                "PandaUI: a draw list of %u vertices and %u indices does not fit in what the frame has left of "
+                "Miren's transient buffers (%u bytes, %u indices) and is not drawn",
+                drawList.verticesCount,
+                drawList.indicesCount,
+                vertexRoom,
+                indexRoom
+            );
+        }
+        return;
+    }
 
     Miren::TransientVertexBuffer tvb;
-    const uint32_t vbSize = drawList.verticesCount * static_cast<uint32_t>(sizeof(DrawVertex));
+    const uint32_t vbSize = static_cast<uint32_t>(vertexBytes);
     Miren::allocTransientVertexBuffer(&tvb, vbSize);
     std::memcpy(tvb.data, drawList.vertices, vbSize);
 
@@ -174,6 +235,9 @@ void Renderer::render(const DrawListView &drawList, Miren::ViewId view) {
 
     for (uint32_t i = 0; i < drawList.commandsCount; ++i) {
         const DrawCommand &command = drawList.commands[i];
+        // Before anything of the draw is said: what is said stays for the next submit.
+        Miren::Rect scissor;
+        if (command.hasClip && !toMirenScissor(command.clipRect, drawList, landing, scissor)) { continue; }
         const bool isSdf = command.primitive == DrawPrimitive::RoundedSDF;
         const Miren::ProgramHandle program = isSdf ? m_data->sdfShader : m_data->shader;
 
@@ -197,9 +261,7 @@ void Renderer::render(const DrawListView &drawList, Miren::ViewId view) {
             tib.startIndex + static_cast<intptr_t>(command.indexOffset * sizeof(uint32_t)),
             command.indexCount
         );
-        if (command.hasClip) {
-            Miren::setScissorRect(toMirenScissor(command.clipRect, drawList.viewportSize, drawList.dpiScale));
-        }
+        if (command.hasClip) { Miren::setScissorRect(scissor); }
         Miren::submit(view, program);
     }
 }

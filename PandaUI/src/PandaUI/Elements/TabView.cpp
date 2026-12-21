@@ -1,5 +1,6 @@
 #include "PandaUI/Elements/TabView.hpp"
 
+#include "PandaUI/Core/TextInput.hpp"
 #include "PandaUI/Core/Theme.hpp"
 #include "PandaUI/Elements/Control.hpp"
 #include "PandaUI/Elements/ImageView.hpp"
@@ -20,7 +21,7 @@ namespace {
     // The first view of the subtree that takes the focus; a text field only when it is asked for.
     View *firstFocusable(View *view, bool textInputs) {
         if (!view || view->isHidden()) { return nullptr; }
-        if (view->canBecomeFocused() && (textInputs || !view->isTextInput())) { return view; }
+        if (view->canBecomeFocused() && (textInputs || dynamic_cast<TextInput *>(view) == nullptr)) { return view; }
         for (const std::shared_ptr<View> &sub : view->getSubviews()) {
             if (View *found = firstFocusable(sub.get(), textInputs)) { return found; }
         }
@@ -162,24 +163,20 @@ public:
     }
 
 protected:
+    bool contextMenu(PointerEvent &event) override {
+        return m_owner->tabContextMenu(this, event.position);
+    }
     bool pointerDown(PointerEvent &event) override {
-        if (event.button == PointerButton::Right) {
-            m_owner->tabContextMenu(this, event.position); // right-click → tab context menu
-            return true;
-        }
-        // A double-click is detected ONLY on down (Context fills clickCount for down events; on release
-        // it is always 1). The first click of the pair has already selected the tab — the second one pins it.
+        // The second press of a double click pins the tab: the first one has already selected it.
         const float localX = event.position.x - getWorldFrame().origin.x;
         const bool inCloseZone = showClose() && localX >= getFrame().size.width - m_owner->appearance().closeSlot;
-        if (event.button == PointerButton::Left && event.clickCount >= 2 && !inCloseZone) {
-            m_owner->tabDoubleClicked(this);
-        }
+        if (event.isPrimaryButton() && event.clickCount >= 2 && !inCloseZone) { m_owner->tabDoubleClicked(this); }
         return true; // capture: a move >threshold becomes a drag, a plain release — select/close
     }
     bool pointerUp(PointerEvent &event) override {
         // Only a plain click gets here: during a drag Context sends interactionCancelled, and the release
-        // goes to finishDrag. A right click is handled on down (menu) — the release does not select.
-        if (event.button != PointerButton::Left) { return true; }
+        // goes to finishDrag. The other buttons of a mouse select nothing.
+        if (!event.isPrimaryButton()) { return true; }
         const float localX = event.position.x - getWorldFrame().origin.x;
         if (showClose() && localX >= getFrame().size.width - m_owner->appearance().closeSlot) {
             m_owner->closeTab(this);
@@ -204,26 +201,27 @@ protected:
     void themeChanged() override {
         applyStyle();
     }
-    void draw(float offsetX, float offsetY) override {
+    void draw(Rect frame) override {
         Context *context = getContext();
         if (!context) { return; }
         UIRenderer &renderer = context->getRenderer();
         const TabViewAppearance &a = m_owner->appearance();
-        const Rect f = getFrame();
 
         // A thin vertical separator on the left (between tabs), except for the very first tab — full height.
         if (m_owner->indexOfTab(this) > 0 && a.separatorWidth > 0.f) {
-            const float x = offsetX + f.origin.x + a.separatorWidth * 0.5f;
+            const float x = frame.origin.x + a.separatorWidth * 0.5f;
             renderer.drawLine(
-                Point(x, offsetY + f.origin.y), Point(x, offsetY + f.origin.y + f.size.height), a.separatorWidth,
+                Point(x, frame.origin.y),
+                Point(x, frame.origin.y + frame.size.height),
+                a.separatorWidth,
                 a.separator.resolve()
             );
         }
 
         // The cross is the only reaction to hover (on the active tab too), drawn on top.
         if (showClose()) {
-            const float cx = offsetX + f.origin.x + f.size.width - a.closeSlot * 0.5f;
-            const float cy = offsetY + f.origin.y + f.size.height * 0.5f;
+            const float cx = frame.origin.x + frame.size.width - a.closeSlot * 0.5f;
+            const float cy = frame.origin.y + frame.size.height * 0.5f;
             const float g = a.closeGlyph * 0.5f;
             const Color color = a.closeGlyphColor.resolve();
             renderer.drawLine(Point(cx - g, cy - g), Point(cx + g, cy + g), a.closeThickness, color);
@@ -251,8 +249,7 @@ private:
         if (m_icon) { m_icon->setTintColor(m_selected ? a.textSelected : a.textNormal); }
         if (m_dot) {
             const bool dotShown = m_dirty && !showClose(); // the dot hides while the cross is shown
-            m_dot->setHidden(!dotShown);
-            m_dot->layout().setDisplay(dotShown ? Display::Flex : Display::None);
+            m_dot->setCollapsed(!dotShown);
             m_dot->setBackgroundColor(m_selected ? a.textSelected : a.textNormal);
         }
         setNeedsLayout();
@@ -313,8 +310,7 @@ TabView::TabView()
     m_dropLine->layout().setPositionType(PositionType::Absolute);
     m_dropLine->layout().setPosition(Edge::Top, Length::points(0.f));
     m_dropLine->layout().setPosition(Edge::Left, Length::points(0.f));
-    m_dropLine->setHidden(true);
-    m_dropLine->layout().setDisplay(Display::None);
+    m_dropLine->setCollapsed(true);
     addSubview(m_dropLine);
 
     applyAppearance();
@@ -349,8 +345,7 @@ int TabView::addTab(
     auto tab = std::make_shared<Tab>(this, std::move(title), closable, id, drag, icon);
 
     content->layout().setFlexGrow(1.f);
-    content->setHidden(true);
-    content->layout().setDisplay(Display::None);
+    content->setCollapsed(true);
     m_contentArea->addSubview(content);
 
     m_tabs.push_back({tab, std::move(content), id});
@@ -401,8 +396,7 @@ void TabView::setHidesTabBarWhenSingle(bool hide) {
 
 void TabView::applyTabBarVisibility() {
     const bool hidden = m_hidesTabBarWhenSingle && m_tabs.size() <= 1;
-    m_tabBar->setHidden(hidden);
-    m_tabBar->layout().setDisplay(hidden ? Display::None : Display::Flex);
+    m_tabBar->setCollapsed(hidden);
 }
 
 void TabView::setSelectedIndex(int index) {
@@ -472,9 +466,11 @@ void TabView::setOnTabCloseRequest(TabCloseRequestCallback callback) {
     m_onTabCloseRequest = std::move(callback);
 }
 
-void TabView::tabContextMenu(Tab *tab, Point windowPosition) {
+bool TabView::tabContextMenu(Tab *tab, Point windowPosition) {
     const int index = indexOfTab(tab);
-    if (index >= 0 && m_onTabContextMenu) { m_onTabContextMenu(*this, index, windowPosition); }
+    if (index < 0 || !m_onTabContextMenu) { return false; }
+    m_onTabContextMenu(*this, index, windowPosition);
+    return true;
 }
 
 void TabView::tabDoubleClicked(Tab *tab) {
@@ -501,7 +497,7 @@ void TabView::focusSelectedContent() {
     if (!context) { return; }
     View *content = m_tabs[m_selectedIndex].content.get();
     // Back to where the focus was in this tab, if that view is still there to take it.
-    const std::shared_ptr<View> last = content->lastFocusedInside();
+    const std::shared_ptr<View> last = context->lastFocusedInside(content);
     View *target = last && last->canBecomeFocused() && isShownInside(last.get(), content) ? last.get() : nullptr;
     // A tab that did not have the focus yet gives it to the first view that takes it — to a text
     // field only when there is nothing else: choosing a tab is not the wish to type.
@@ -623,15 +619,13 @@ void TabView::showDropLine(int insertIndex) {
         x -= getWorldFrame().origin.x;
     }
     m_dropLine->layout().setPosition(Edge::Left, Length::points(std::max(0.f, x - m_appearance.dropLineWidth * 0.5f)));
-    m_dropLine->setHidden(false);
-    m_dropLine->layout().setDisplay(Display::Flex);
+    m_dropLine->setCollapsed(false);
     setNeedsLayout();
 }
 
 void TabView::hideDropLine() {
     m_dropIndex = -1;
-    m_dropLine->setHidden(true);
-    m_dropLine->layout().setDisplay(Display::None);
+    m_dropLine->setCollapsed(true);
     setNeedsLayout();
 }
 
@@ -692,13 +686,11 @@ void TabView::viewDidCalculateLayout() {
 void TabView::applyContent() {
     for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
         const bool shown = (i == m_selectedIndex);
-        m_tabs[i].content->setHidden(!shown);
-        m_tabs[i].content->layout().setDisplay(shown ? Display::Flex : Display::None);
+        m_tabs[i].content->setCollapsed(!shown);
     }
     if (m_emptyView) {
         const bool shown = m_tabs.empty();
-        m_emptyView->setHidden(!shown);
-        m_emptyView->layout().setDisplay(shown ? Display::Flex : Display::None);
+        m_emptyView->setCollapsed(!shown);
     }
     m_contentArea->setNeedsLayout();
 }

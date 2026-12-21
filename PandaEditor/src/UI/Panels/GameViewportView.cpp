@@ -53,8 +53,7 @@ void GameViewportView::setTexture(TextureHandle texture, bool flipVertical) {
 void GameViewportView::setMessage(const std::string &text, bool overFrame) {
     const auto show = [&text](Label &label, bool shown) {
         if (shown) { label.setText(text); }
-        label.setHidden(!shown);
-        label.layout().setDisplay(shown ? Display::Flex : Display::None);
+        label.setCollapsed(!shown);
     };
     show(*m_message, !text.empty() && !overFrame);
     show(*m_note, !text.empty() && overFrame);

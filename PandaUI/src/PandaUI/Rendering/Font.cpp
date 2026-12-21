@@ -1,5 +1,7 @@
 #include "PandaUI/Rendering/Font.hpp"
 
+#include "PandaUI/Core/Utf8.hpp"
+
 #define STB_TRUETYPE_IMPLEMENTATION
 #include <stb_truetype.h>
 
@@ -27,32 +29,6 @@ namespace {
         0x2605, 0x2606,                 // ★ ☆
         0x2713, 0x2717,                 // ✓ ✗
     };
-
-    uint32_t decodeUtf8(std::string_view text, size_t &index) {
-        const auto *bytes = reinterpret_cast<const unsigned char *>(text.data());
-        const unsigned char first = bytes[index++];
-        if (first < 0x80) { return first; }
-
-        if ((first >> 5) == 0x6 && index < text.size()) {
-            const uint32_t second = bytes[index++] & 0x3F;
-            return ((first & 0x1F) << 6) | second;
-        }
-
-        if ((first >> 4) == 0xE && index + 1 < text.size()) {
-            const uint32_t second = bytes[index++] & 0x3F;
-            const uint32_t third = bytes[index++] & 0x3F;
-            return ((first & 0x0F) << 12) | (second << 6) | third;
-        }
-
-        if ((first >> 3) == 0x1E && index + 2 < text.size()) {
-            const uint32_t second = bytes[index++] & 0x3F;
-            const uint32_t third = bytes[index++] & 0x3F;
-            const uint32_t fourth = bytes[index++] & 0x3F;
-            return ((first & 0x07) << 18) | (second << 12) | (third << 6) | fourth;
-        }
-
-        return '?';
-    }
 
     // The packed glyphs of a range into the map, by the codepoint of each index. A codepoint the face
     // does not have (stb packs its .notdef box for it) is left out, so that resolveGlyph goes down the
@@ -252,7 +228,7 @@ Size FontAtlas::measureText(std::string_view text, float fontSize) const {
     int lines = 1;
 
     for (size_t i = 0; i < text.size();) {
-        const uint32_t codepoint = decodeUtf8(text, i);
+        const uint32_t codepoint = Utf8::decode(text, i);
         if (codepoint == '\n') {
             maxWidth = std::max(maxWidth, lineWidth);
             lineWidth = 0.f;

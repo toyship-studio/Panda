@@ -38,7 +38,7 @@ protected:
     // The thumbnail is baked asynchronously (one per frame): its appearance is awaited and it is
     // picked up in place, without rebuilding the form. Cheaper than a subscription — one cache check
     // until the preview is in place.
-    void draw(float offsetX, float offsetY) override;
+    void draw(PandaUI::Rect frame) override;
 
 private:
     class MainZone;

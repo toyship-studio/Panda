@@ -122,3 +122,8 @@ void GLES_Context::update() {
 uint32_t GLES_Context::getDefaultFrameBufferId() {
     return m_frameBuffer;
 }
+
+Fern::Size GLES_Context::getDefaultFrameBufferSize() {
+    // The size the framebuffer was last made for: setCurrent() remakes it on the thread that draws.
+    return Fern::Size(static_cast<float>(m_width), static_cast<float>(m_height));
+}

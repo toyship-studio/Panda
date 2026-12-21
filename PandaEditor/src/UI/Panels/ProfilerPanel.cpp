@@ -87,8 +87,7 @@ void ProfilerPanelView::addSubviews() {
         line->addSubview(row.value);
         row.container->addSubview(line);
         row.container->addSubview(thinDivider());
-        row.container->setHidden(true);
-        row.container->layout().setDisplay(Display::None);
+        row.container->setCollapsed(true);
         body->addContentSubview(row.container);
     }
 }
@@ -149,17 +148,11 @@ void ProfilerPanelView::updateSnapshot() {
             );
             m_clipboardText += buffer;
         }
-        if (row.container->isHidden()) {
-            row.container->setHidden(false);
-            row.container->layout().setDisplay(Display::Flex);
-        }
+        if (row.container->isHidden()) { row.container->setCollapsed(false); }
     }
     for (; rowIndex < MAX_ROWS; rowIndex++) {
         Row &row = m_rows[rowIndex];
-        if (!row.container->isHidden()) {
-            row.container->setHidden(true);
-            row.container->layout().setDisplay(Display::None);
-        }
+        if (!row.container->isHidden()) { row.container->setCollapsed(true); }
     }
 }
 

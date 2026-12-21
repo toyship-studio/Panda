@@ -280,11 +280,20 @@ void RendererOpenGL::viewChanged(View &view) {
         GL_CALL(glDisable(GL_FRAMEBUFFER_SRGB));
     }
 #endif
-    if (!view.m_viewport.isZero()) {
-        GL_CALL(glViewport(
-            view.m_viewport.origin.x, view.m_viewport.origin.y, view.m_viewport.size.width, view.m_viewport.size.height
-        ));
+    // A view that names no viewport covers its target, in the pixels of the target: a
+    // framebuffer by the size of its texture, the window by the size of its back buffer, which
+    // its context keeps. GL itself keeps the viewport of whoever drew last — of another target,
+    // of the frame before — so it is set for every view.
+    Rect viewport = view.m_viewport;
+    if (viewport.isZero()) {
+        if (view.m_frameBuffer.isValid()) {
+            viewport.size = m_frameBuffers[view.m_frameBuffer.id].getSize(this);
+        } else {
+            const Fern::Size backBuffer = m_ctx->getDefaultFrameBufferSize();
+            viewport.size = Size(static_cast<int>(backBuffer.width), static_cast<int>(backBuffer.height));
+        }
     }
+    GL_CALL(glViewport(viewport.origin.x, viewport.origin.y, viewport.size.width, viewport.size.height));
     // Color and depth are cleared separately (ViewDescription::clearsDepth). As with Metal/D3D11, the clear
     // covers the whole attachment, not the viewport: the shadow atlas tiles share one clear.
     // Clears must not inherit clipping or disabled color writes from a previous draw.

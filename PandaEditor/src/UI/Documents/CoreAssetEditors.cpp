@@ -230,8 +230,7 @@ namespace {
                 };
                 // A same-named system value is set by the engine (the wind of the world): the
                 // field is visible with the ACTUAL value but inactive; below it — the explanation
-                // and a link to the component of the world that controls it. A tooltip does not
-                // work: a disabled view is excluded from hit-testing.
+                // and a link to the component of the world that controls it.
                 const bool systemField = Panda::MaterialSystemValues::isSystem(field);
                 const Panda::MaterialFieldValue &shownValue = material->resolve(field);
                 // An own value where the parent has the field is an override: marked, and Revert

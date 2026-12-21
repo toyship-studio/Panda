@@ -183,28 +183,12 @@ Length Length::percent(float value) {
     return {Unit::Percent, value};
 }
 
-Layout::Layout()
-    : m_view(nullptr) {}
-
 Layout::Layout(View *view)
     : m_view(view) {}
-
-void Layout::bind(View *view) {
-    m_view = view;
-}
 
 ViewInternal *Layout::internal() const {
     if (!m_view) { return nullptr; }
     return m_view->m_internal.get();
-}
-
-void Layout::reset() {
-    YGNodeRef node = nodeFor(internal());
-    if (!node) { return; }
-    YGNodeReset(node);
-    m_view->configureYogaNode();
-    m_view->resolveHierarchy();
-    markDirty();
 }
 
 void Layout::setDisplay(Display display) {
@@ -222,6 +206,15 @@ void Layout::setPositionType(PositionType positionType) {
     YGNodeStyleSetPositionType(
         node, positionType == PositionType::Absolute ? YGPositionTypeAbsolute : YGPositionTypeRelative
     );
+    markDirty();
+}
+
+void Layout::setOverflow(Overflow overflow) {
+    YGNodeRef node = nodeFor(internal());
+    if (!node) { return; }
+    const YGOverflow value = overflow == Overflow::Scroll ? YGOverflowScroll : YGOverflowVisible;
+    if (YGNodeStyleGetOverflow(node) == value) { return; }
+    YGNodeStyleSetOverflow(node, value);
     markDirty();
 }
 

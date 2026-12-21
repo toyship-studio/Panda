@@ -30,6 +30,8 @@ public:
     void addViewInput(ViewId id, std::string_view name, RenderPassInputType type, const void *value, size_t size);
     // The next view of the frame. The views are executed in the order they were added.
     ViewId addView(const ViewDescription &description);
+    // The viewport of a view of this frame as it was described (zero — the whole target).
+    Rect getViewport(ViewId id) const;
     void resetCurrentDrawCall();
     void submitCurrentDrawCall(ViewId id, ProgramHandle program);
     // The frame is complete: a view that got no draw but erases something gets an empty one, so

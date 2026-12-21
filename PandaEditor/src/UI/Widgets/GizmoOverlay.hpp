@@ -17,7 +17,7 @@ public:
 
 protected:
     void update(double deltaTime) override; // redraw by Gizmo::DrawData::generation (the engine marks changes)
-    void draw(float offsetX, float offsetY) override;
+    void draw(PandaUI::Rect frame) override;
 
 private:
     std::uint64_t m_lastGeneration = 0;

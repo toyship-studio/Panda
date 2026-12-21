@@ -128,11 +128,10 @@ void Surface::setShadowSpread(float spread) {
     invalidate();
 }
 
-void Surface::draw(UIRenderer &renderer, Rect frame, const glm::mat4 &transform) const {
+void Surface::draw(UIRenderer &renderer, Rect frame) const {
     UIRenderer::RectData rect;
     rect.center = glm::vec3(frame.origin.x + frame.size.width * 0.5f, frame.origin.y + frame.size.height * 0.5f, 0.f);
     rect.size = frame.size;
-    rect.transform = transform;
 
     if (m_shadow.isVisible()) {
         UIRenderer::ShadowData shadow;

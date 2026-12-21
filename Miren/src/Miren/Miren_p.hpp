@@ -380,6 +380,11 @@ struct Context {
 
     ProgramHandle createProgram(ProgramCreate create) {
         ProgramHandle handle = m_shadersHandleAlloc.alloc();
+        if (!handle.isValid()) {
+            create.m_vertexBinary.release();
+            create.m_fragmentBinary.release();
+            return handle;
+        }
         CreateProgramCommand cmd(handle, create);
         m_submit->getPreCommandQueue().write(cmd);
         return handle;
@@ -393,6 +398,10 @@ struct Context {
 
     TextureHandle createTexture(TextureCreate create) {
         TextureHandle handle = m_texturesHandleAlloc.alloc();
+        if (!handle.isValid()) {
+            create.m_data.release();
+            return handle;
+        }
         CreateTextureCommand cmd(handle, create);
         m_submit->getPreCommandQueue().write(cmd);
         return handle;
@@ -580,6 +589,13 @@ struct Context {
         buffer->handle = m_submit->m_transientIb.handle;
     }
 
+    uint32_t availTransientIndexBuffer() const {
+        // As with the vertices: the last byte is not given.
+        const uint32_t limit = static_cast<uint32_t>(TRANSIENT_INDEX_BUFFER_SIZE) - 1;
+        const uint32_t bytes = m_submit->m_transientIbSize < limit ? limit - m_submit->m_transientIbSize : 0;
+        return bytes / static_cast<uint32_t>(sizeof(uint32_t));
+    }
+
     uint32_t readTexture(TextureHandle handle, Foundation::Memory destination) {
         ReadTextureCommand cmd(handle, destination);
         m_submit->getPostCommandQueue().write(cmd);
@@ -661,6 +677,10 @@ struct Context {
 
     ViewId addView(const ViewDescription &description) {
         return m_submit->addView(description);
+    }
+
+    Rect getViewport(ViewId id) const {
+        return m_submit->getViewport(id);
     }
 
     std::thread m_thread;

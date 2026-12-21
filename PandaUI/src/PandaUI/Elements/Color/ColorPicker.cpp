@@ -59,13 +59,12 @@ namespace {
             surface().setBorderColor(hovered ? t.borderStrong : t.borderMed);
             setNeedsDisplay();
         }
-        void draw(float offsetX, float offsetY) override {
+        void draw(Rect frame) override {
             Context *context = getContext();
             if (!context) { return; }
             UIRenderer &renderer = context->getRenderer();
-            const Rect frame = getFrame();
-            const float cx = offsetX + frame.origin.x + frame.size.width * 0.5f;
-            const float cy = offsetY + frame.origin.y + frame.size.height * 0.5f;
+            const float cx = frame.origin.x + frame.size.width * 0.5f;
+            const float cy = frame.origin.y + frame.size.height * 0.5f;
             const Color color = Theme::current().textPrimary;
             UIRenderer::RectData ring;
             ring.center = {cx, cy, 0.f};
@@ -336,14 +335,13 @@ bool ColorPicker::pointerUp(PointerEvent &event) {
     return wasDragging;
 }
 
-void ColorPicker::draw(float offsetX, float offsetY) {
+void ColorPicker::draw(Rect frame) {
     Context *context = getContext();
     if (!context) { return; }
     UIRenderer &renderer = context->getRenderer();
 
-    const Rect frame = getFrame();
-    const float baseX = offsetX + frame.origin.x;
-    const float baseY = offsetY + frame.origin.y;
+    const float baseX = frame.origin.x;
+    const float baseY = frame.origin.y;
 
     const Color white(0xFFFFFFFF);
     const Color black(0x000000FF);

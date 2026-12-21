@@ -90,8 +90,7 @@ void EntityEditorView::addSubviews() {
     m_runtimeBanner->setBackgroundColor(ThemeColor::warning.withAlpha(0.12f));
     m_runtimeBanner->layout().setPadding(Edge::Horizontal, 8.f);
     m_runtimeBanner->layout().setPadding(Edge::Vertical, 4.f);
-    m_runtimeBanner->setHidden(true);
-    m_runtimeBanner->layout().setDisplay(Display::None);
+    m_runtimeBanner->setCollapsed(true);
     addSubview(m_runtimeBanner);
 
     /* --- Entity form --- */
@@ -219,8 +218,7 @@ void EntityEditorView::setEntities(const std::vector<Panda::Entity> &entities) {
 
 void EntityEditorView::setRuntimeMode(bool runtime) {
     if (!m_runtimeBanner) { return; }
-    m_runtimeBanner->setHidden(!runtime);
-    m_runtimeBanner->layout().setDisplay(runtime ? Display::Flex : Display::None);
+    m_runtimeBanner->setCollapsed(!runtime);
 }
 
 void EntityEditorView::refreshTransform() {
@@ -818,10 +816,7 @@ Panda::ScriptField *EntityEditorView::scriptField(int scriptIndex, const std::st
 }
 
 void EntityEditorView::showMode(Mode mode) {
-    auto set = [](const std::shared_ptr<View> &view, bool on) {
-        view->setHidden(!on);
-        view->layout().setDisplay(on ? Display::Flex : Display::None);
-    };
+    auto set = [](const std::shared_ptr<View> &view, bool on) { view->setCollapsed(!on); };
     set(m_body, mode == Mode::Entity);
     set(m_placeholder, mode == Mode::Empty);
     setNeedsLayout();

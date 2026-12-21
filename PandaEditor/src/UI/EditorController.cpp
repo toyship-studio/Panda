@@ -1629,7 +1629,7 @@ bool EditorController::maximizeFocusedDock() {
     Context *context = m_root ? m_root->getContext() : nullptr;
     View *focused = context ? context->getFocusedView() : nullptr;
     if (!focused) { return false; }
-    if (focused->isTextInput()) { return false; }
+    if (context->focusedTextInput() != nullptr) { return false; }
     Dock dock;
     if (!m_dockManager->dockContaining(focused, dock)) { return false; }
     m_dockManager->maximize(dock);

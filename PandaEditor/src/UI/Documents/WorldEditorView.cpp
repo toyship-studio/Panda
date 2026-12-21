@@ -49,10 +49,8 @@ WorldEditorView::WorldEditorView(
 void WorldEditorView::showGame(bool game) {
     if (m_showingGame == game) { return; }
     m_showingGame = game;
-    m_game->setHidden(!game);
-    m_game->layout().setDisplay(game ? Display::Flex : Display::None);
-    m_scene->setHidden(game);
-    m_scene->layout().setDisplay(game ? Display::None : Display::Flex);
+    m_game->setCollapsed(!game);
+    m_scene->setCollapsed(game);
     setNeedsLayout();
 }
 

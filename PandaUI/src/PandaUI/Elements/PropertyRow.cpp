@@ -208,11 +208,13 @@ bool PropertyRow::overLabel(Point windowPosition) const {
     return m_labelColumn->pointInside(windowPosition);
 }
 
+bool PropertyRow::contextMenu(PointerEvent &event) {
+    if (!m_onContextMenu) { return false; }
+    m_onContextMenu(*this, event.position);
+    return true;
+}
+
 bool PropertyRow::pointerDown(PointerEvent &event) {
-    if (event.button == PointerButton::Right && m_onContextMenu) {
-        m_onContextMenu(*this, event.position);
-        return true;
-    }
     if (m_scrubField == nullptr || event.button != PointerButton::Left || !m_scrubField->isEnabled() ||
         !overLabel(event.position)) {
         return false;

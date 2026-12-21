@@ -81,16 +81,6 @@ bool Popup::keyDown(KeyEvent &event) {
     return false;
 }
 
-void Popup::contextAttached() {
-    // A menu takes the keyboard when shown: the focus goes to the content → arrows/Enter go to it,
-    // Escape bubbles up here, Tab is trapped in the overlay (Context restricts traversal to the top overlay).
-    // Content without wantsFocusWhenPresented (Combobox/ColorWell) leaves the focus alone — its owners
-    // drive the navigation themselves and close on focus loss.
-    if (m_content && m_content->wantsFocusWhenPresented()) {
-        if (Context *context = getContext()) { context->setFocusedView(m_content.get()); }
-    }
-}
-
 void Popup::viewDidCalculateLayout() {
     if (!m_content) { return; }
     const Size windowSize = getFrame().size;

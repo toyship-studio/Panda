@@ -37,8 +37,7 @@ public:
 
 private:
     bool pointerDown(PointerEvent &event) override;
-    bool keyDown(KeyEvent &event) override;  // Escape (bubbles up from the focused content) — close
-    void contextAttached() override;         // menu content takes the focus right when shown
+    bool keyDown(KeyEvent &event) override; // Escape (bubbles up from the focused content) — close
     void viewDidCalculateLayout() override;
 
     struct SubmenuEntry {

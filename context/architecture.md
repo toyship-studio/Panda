@@ -144,7 +144,11 @@ and background jobs (`PandaAsync`).
 - `Fern` does not depend on `Miren` or on any GL loader: it creates the GL contexts and knows
   their loader (`GraphicsContext::getProcAddress`), and `Miren`, the one that calls GL, loads the
   OpenGL functions (glad) once through it, on its render thread with the context current. `Miren`
-  depends on `Fern` for the context interface, never the other way.
+  depends on `Fern` for the context interface, never the other way. GL has no question for the
+  size of the back buffer of a window, so its context answers it
+  (`GraphicsContext::getDefaultFrameBufferSize`, in pixels): the window tells its context on its
+  own thread when the buffer changes, and the renderer reads the answer on the thread that draws
+  — for a view that names no viewport.
 - Editor logic lives in `PandaEditor`. Runtime asset loading lives in `PandaRuntime` and reads
   the cooked data of the game — one pack — not authoring formats (`context/export.md`).
 - `PandaEditorKit` depends on `Panda` and `PandaUI`, not on `PandaEditor`: the editor implements
@@ -1219,10 +1223,11 @@ What follows from the rules:
 - **A Miren frame is a list of views (passes) in the order they were made.** `Miren::addView`
   describes a pass — its target, viewport and what entering it clears — and answers with an id
   for the draws and the view inputs of this frame; the views are executed in the order they
-  were added, so whoever draws what another pass reads makes its view first. There is no table
-  of view ids and no limit of one world, one chain or one preview a frame: a pass is made
-  where its draws are, by who owns its target. A view that got no draws is still entered when
-  it clears something (an empty world is an empty frame, not the frame before it).
+  were added, so whoever draws what another pass reads makes its view first. A view that names
+  no viewport covers its target in every API, whatever the view before it drew into. There is
+  no table of view ids and no limit of one world, one chain or one preview a frame: a pass is
+  made where its draws are, by who owns its target. A view that got no draws is still entered
+  when it clears something (an empty world is an empty frame, not the frame before it).
 - `WorldView::renderPass(world, mode, view)` is an additional pass over the same frame (the
   editor: IDS picking). The selection overlay and picking live in
   `PandaEditor/src/Viewport/EditorWorldPasses.hpp`, with the targets of `EditorPassTargets`;

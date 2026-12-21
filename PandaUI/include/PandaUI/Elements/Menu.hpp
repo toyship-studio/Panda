@@ -16,7 +16,7 @@ class Popup;
 
 // Menu content: a vertical list of clickable items and separators on a styled surface.
 // Usually shown inside a Popup. After an item is chosen, onItemSelected is called (the Popup
-// closes itself with it). Focusable: when shown inside a Popup it takes the keyboard
+// closes itself with it). Focusable: the menu a Popup shows takes the keyboard as it appears
 // (arrows/Enter/Space — navigation, →/← — enter/leave a submenu, Escape bubbles up to the Popup
 // and closes the whole popup).
 // The look of a menu: the popover card, the rows and their highlight, the separators.
@@ -86,9 +86,7 @@ private:
     };
 
     bool keyDown(KeyEvent &event) override;
-    bool wantsFocusWhenPresented() const override {
-        return true;
-    }
+    void contextAttached() override; // the menu of a popup takes the keyboard as it is shown
     void themeChanged() override;
     void applyAppearance();
     void applyStyle();

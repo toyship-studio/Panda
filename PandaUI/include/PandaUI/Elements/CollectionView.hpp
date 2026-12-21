@@ -94,7 +94,9 @@ public:
     bool isSelected(int index) const;
     void clearSelection(); // clear the selection (e.g. when the data set changes)
     void setOnSelectionChanged(SelectionChangedCallback callback);
-    void setOnContextMenu(ContextMenuCallback callback); // right-click on a cell (index) or the background (index<0)
+    // The menu was asked for (View::contextMenu: the secondary button, a held finger) on a cell
+    // (index) or on the background (index<0).
+    void setOnContextMenu(ContextMenuCallback callback);
     void setOnActivate(std::function<void(int index)> callback); // double-click on a cell
     // "Here it is": scrolls the item into view and blinks its cell for a moment. The selection is
     // not touched. May follow reloadData in the same frame — applied in the next update.
@@ -116,7 +118,8 @@ public:
     bool revealAccessibilityElement(const std::string &name) override;
 
 protected:
-    bool pointerDown(PointerEvent &event) override; // right-click on an empty grid area → context menu (index<0)
+    // On an empty area of the grid: the menu of the background (index<0).
+    bool contextMenu(PointerEvent &event) override;
     void focusChanged(bool focused) override; // active/inactive selection color
     void themeChanged() override;             // clears the reuse pool (old theme colors)
 
@@ -131,7 +134,8 @@ private:
     void handleCellClicked(int index, bool additive, bool range);
     void handleCellActivated(int index); // double-click → m_onActivate
     bool beginCellDrag(int index, DragPayload &payload); // drag source: build the payload (multi-selection-aware)
-    void handleContextMenu(int index, Point position); // selects the item (if index>=0) and calls the callback
+    // Selects the item (if index>=0) and calls the callback; false — the collection has no menu.
+    bool handleContextMenu(int index, Point position);
     void applySelectionToVisible();
     void selectRange(int anchor, int target);
     void moveSelection(NavDirection direction, bool extend); // arrow-key navigation (the layout decides where to)

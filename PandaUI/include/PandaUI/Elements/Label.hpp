@@ -122,7 +122,7 @@ public:
 
 protected:
     Size intrinsicContentSize(Size availableSize) const override;
-    void draw(float offsetX, float offsetY) override;
+    void draw(Rect frame) override;
 
 private:
     TextLayoutOptions makeLayoutOptions(float maxWidth) const;

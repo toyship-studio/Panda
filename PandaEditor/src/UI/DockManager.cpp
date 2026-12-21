@@ -106,7 +106,7 @@ DockManager::DockManager(std::shared_ptr<View> toolbar, std::shared_ptr<TabView>
     m_maximizeHost->setBackgroundColor(ThemeColor::windowBackground);
     m_maximizeHost->setClipsToBounds(true);
     stretchAbsolute(m_maximizeHost);
-    m_maximizeHost->layout().setDisplay(Display::None);
+    m_maximizeHost->setCollapsed(true);
     auto body = std::make_shared<Panel>();
     body->setBackgroundColor(Color(0x00000000));
     body->layout().setFlexDirection(FlexDirection::Column);
@@ -919,7 +919,7 @@ void DockManager::maximize(Dock dock) {
     m_zoomView = zone;
     m_zoomHome = zone->getSuperview();
     m_maximizeHost->addSubview(zone);
-    m_maximizeHost->layout().setDisplay(Display::Flex);
+    m_maximizeHost->setCollapsed(false);
     m_maximizedDock = dock;
     if (auto btn = maxButton(dock)) { btn->setIconName(Ic::Restore); } // maximized → the "restore" icon
     if (ctx && keepFocus) { ctx->setFocusedView(keepFocus); }          // the focus stays where it was
@@ -932,7 +932,7 @@ void DockManager::restoreMaximized() {
     View *keepFocus = ctx ? ctx->getFocusedView() : nullptr; // keep focus across the re-parent back
     if (auto btn = maxButton(m_maximizedDock)) { btn->setIconName(Ic::Maximize); } // restored → "maximize"
     if (m_zoomHome) { m_zoomHome->addSubview(m_zoomView); }
-    m_maximizeHost->layout().setDisplay(Display::None);
+    m_maximizeHost->setCollapsed(true);
     m_zoomView = nullptr;
     m_zoomHome = nullptr;
     if (ctx && keepFocus) { ctx->setFocusedView(keepFocus); }

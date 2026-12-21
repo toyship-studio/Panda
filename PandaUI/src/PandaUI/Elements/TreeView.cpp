@@ -98,11 +98,11 @@ public:
     }
 
 protected:
+    bool contextMenu(PointerEvent &event) override {
+        return m_tree->handleContextMenu(m_item, event.position); // the menu of the row: no click on it
+    }
     bool pointerDown(PointerEvent &event) override {
-        if (event.button == PointerButton::Right) {
-            m_tree->handleContextMenu(m_item, event.position);
-            return true; // right click — context menu, no selection
-        }
+        if (!event.isPrimaryButton()) { return false; } // the other buttons of a mouse do nothing to a row
         if (m_expandable) {
             const Rect worldFrame = getWorldFrame();
             const float localX = event.position.x - worldFrame.origin.x;
@@ -115,7 +115,7 @@ protected:
         }
         m_additiveClick = event.isSuperDown || event.isControlDown;
         m_rangeClick = event.isShiftDown;
-        m_doubleClick = event.button == PointerButton::Left && event.clickCount >= 2;
+        m_doubleClick = event.clickCount >= 2;
         return Control::pointerDown(event);
     }
     bool prepareDrag(DragPayload &payload, Point) override {
@@ -146,17 +146,16 @@ protected:
         applyStyle();
         setNeedsDisplay();
     }
-    void draw(float offsetX, float offsetY) override {
+    void draw(Rect frame) override {
         if (!m_expandable) { return; }
         Context *context = getContext();
         if (!context) { return; }
         UIRenderer &renderer = context->getRenderer();
 
         const TreeViewAppearance &a = m_tree->appearance();
-        const Rect frame = getFrame();
         const float cx =
-            offsetX + frame.origin.x + a.basePadLeft + static_cast<float>(m_depth) * a.indent + a.disclosureSize * 0.5f;
-        const float cy = offsetY + frame.origin.y + frame.size.height * 0.5f;
+            frame.origin.x + a.basePadLeft + static_cast<float>(m_depth) * a.indent + a.disclosureSize * 0.5f;
+        const float cy = frame.origin.y + frame.size.height * 0.5f;
         const Color color = a.chevron.resolve(); // soft selection — the chevron is not inverted
         const float lng = a.chevronLong;
         const float sht = a.chevronShort;
@@ -585,8 +584,9 @@ void TreeView::setBranchExpanded(TreeItem item, bool expanded) {
     }
 }
 
-void TreeView::handleContextMenu(TreeItem item, Point position) {
-    // A right click on an unselected item makes it the selection (as in file managers).
+bool TreeView::handleContextMenu(TreeItem item, Point position) {
+    if (!m_onContextMenu) { return false; } // a tree with no menu: the press is a press
+    // The menu of an unselected item makes it the selection (as in file managers).
     if (item && m_selectionMode != TreeSelectionMode::None && !isSelected(item)) {
         m_selection.assign(1, item);
         m_anchorItem = item;
@@ -594,7 +594,8 @@ void TreeView::handleContextMenu(TreeItem item, Point position) {
         applySelectionToVisible();
         if (m_onSelectionChanged) { m_onSelectionChanged(*this); }
     }
-    if (m_onContextMenu) { m_onContextMenu(*this, item, position); }
+    m_onContextMenu(*this, item, position);
+    return true;
 }
 
 void TreeView::applySelectionToVisible() {
@@ -628,15 +629,17 @@ void TreeView::setAppearance(const TreeViewAppearance &appearance) {
     setNeedsLayout();
 }
 
+bool TreeView::contextMenu(PointerEvent &event) {
+    // Asked here when no row answered, on an empty area: the menu with an empty item (e.g. "create
+    // in the root").
+    return handleContextMenu(nullptr, event.position);
+}
+
 bool TreeView::pointerDown(PointerEvent &event) {
-    // A click gets here only when it misses the rows (the Control rows consume it), i.e. on an empty area.
-    // A right click on an empty area → a context menu with an empty item (e.g. "create in the root").
-    if (event.button == PointerButton::Right) {
-        handleContextMenu(nullptr, event.position);
-        return true;
-    }
-    // A left click on an empty area — clear the selection (as in file managers/NSOutlineView). Then it
-    // is passed on to the base ScrollView to preserve drag-to-scroll.
+    // A click gets here only when it misses the rows (the Control rows consume it), i.e. on an empty
+    // area: it clears the selection (as in file managers/NSOutlineView). Then it is passed on to the
+    // base ScrollView to preserve drag-to-scroll.
+    if (!event.isPrimaryButton()) { return false; }
     if (m_selectionMode != TreeSelectionMode::None && !m_selection.empty()) {
         m_selection.clear();
         m_anchorItem = nullptr;

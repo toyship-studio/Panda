@@ -2,6 +2,7 @@
 
 #include "PandaUI/Rendering/Font.hpp"
 #include "PandaUI/Core/Profile.hpp"
+#include "PandaUI/Core/Utf8.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -26,32 +27,6 @@ namespace {
         size_t begin = 0;
         size_t end = 0;
     };
-
-    uint32_t decodeUtf8(std::string_view text, size_t &index) {
-        const auto *bytes = reinterpret_cast<const unsigned char *>(text.data());
-        const unsigned char first = bytes[index++];
-        if (first < 0x80) { return first; }
-
-        if ((first >> 5) == 0x6 && index < text.size()) {
-            const uint32_t second = bytes[index++] & 0x3F;
-            return ((first & 0x1F) << 6) | second;
-        }
-
-        if ((first >> 4) == 0xE && index + 1 < text.size()) {
-            const uint32_t second = bytes[index++] & 0x3F;
-            const uint32_t third = bytes[index++] & 0x3F;
-            return ((first & 0x0F) << 12) | (second << 6) | third;
-        }
-
-        if ((first >> 3) == 0x1E && index + 2 < text.size()) {
-            const uint32_t second = bytes[index++] & 0x3F;
-            const uint32_t third = bytes[index++] & 0x3F;
-            const uint32_t fourth = bytes[index++] & 0x3F;
-            return ((first & 0x07) << 18) | (second << 12) | (third << 6) | fourth;
-        }
-
-        return '?';
-    }
 
     bool isNewline(uint32_t codepoint) {
         return codepoint == '\n';
@@ -84,7 +59,7 @@ namespace {
 
         for (size_t index = 0; index < text.size();) {
             const size_t byteStart = index;
-            const uint32_t codepoint = decodeUtf8(text, index);
+            const uint32_t codepoint = Utf8::decode(text, index);
 
             TextRun run;
             run.byteStart = byteStart;
@@ -109,7 +84,7 @@ namespace {
     float widthOfText(const FontAtlas &font, std::string_view text, float fontSize, float letterSpacing) {
         float width = 0.f;
         for (size_t index = 0; index < text.size();) {
-            const uint32_t codepoint = decodeUtf8(text, index);
+            const uint32_t codepoint = Utf8::decode(text, index);
             width += advanceForCodepoint(font, codepoint, fontSize);
             if (!isNewline(codepoint)) { width += letterSpacing; }
         }

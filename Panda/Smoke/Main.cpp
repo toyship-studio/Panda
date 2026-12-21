@@ -56,8 +56,11 @@
 #include <PandaUI/Elements/NumberField.hpp>
 #include <PandaUI/Elements/Slider.hpp>
 #include <PandaUI/Elements/Control.hpp>
+#include <PandaUI/Elements/SafeAreaView.hpp>
 #include <PandaUI/Elements/ScrollView.hpp>
+#include <PandaUI/Elements/TextField.hpp>
 #include <PandaUI/Runtime/Context.hpp>
+#include <PandaUIFernMiren/Platform.hpp>
 
 #include <fstream>
 #include <memory>
@@ -713,6 +716,25 @@ int main(int argc, const char **argv) {
         report("a rest with no event lasts until its time, and not past it", rested || !measured);
     }
 
+    // A font that needs no file, for the checks of the UI below: every character 8 wide, a line 20
+    // high.
+    const auto fixedFont = [] {
+        PandaUI::FontAtlas::CpuAtlas cpu;
+        cpu.rgbaPixels.assign(4, 255);
+        cpu.dim = 1;
+        cpu.pixelSize = 16.f;
+        cpu.ascent = 15.f;
+        cpu.descent = -5.f;
+        cpu.lineHeight = 20.f;
+        cpu.valid = true;
+        for (uint32_t c = 32; c < 127; c++) { cpu.glyphs[c].advanceX = 8.f; }
+        return PandaUI::FontAtlas::createFromCpuAtlas(
+            std::move(cpu),
+            [](void *, const PandaUI::FontAtlas::AtlasData &) { return PandaUI::TextureHandle{1, PandaUI::Size(1.f, 1.f)}; },
+            nullptr
+        );
+    };
+
     // A finger in a scroll view (PandaUI::Context, View::takesTouch), as on iOS: a drag that begins
     // on a button scrolls the list and the button lets go without its action; a tap is the button's;
     // an up-and-down drag on a row that goes sideways moves the list around it, a sideways one the
@@ -817,6 +839,340 @@ int main(int argc, const char **argv) {
         for (int frame = 0; frame < 30; frame++) { list->update(1.0 / 60.0); }
         report("a finger on a moving list stops it and presses nothing",
                flung > 0.f && pressed == -1 && list->getContentOffset().y == caught);
+    }
+
+    // A finger on text in a scroll view (PandaUI::TextField, Context::revealCaret). The finger says
+    // what it is only after the down: a swipe is the list's and leaves the caret, the selection
+    // and the focus as they were; a tap puts the caret, and a second one in its place takes the
+    // word — the chain of clicks is one for a mouse and a finger (PointerEvent::clickCount); a
+    // finger held still selects the word and goes on selecting, and the list does not take it. A
+    // mouse selects from its press, as before. And the caret stays in sight: after typing,
+    // deleting and moving it, and when the list gets lower over a caret that was in sight — not
+    // over one the user scrolled away from.
+    std::printf("a finger on text in a scroll view\n");
+    {
+        using namespace PandaUI;
+        Context context;
+        context.setFontAtlas(fixedFont());
+
+        auto root = std::make_shared<View>();
+        root->layout().setSize(Size(300.f, 200.f));
+        auto list = std::make_shared<ScrollView>();
+        list->layout().setSize(Size(300.f, 200.f));
+        list->setBounces(false);
+        // Forty lines "wordNN tail", 12 characters each with its end; a line every 23 points.
+        const size_t lineLength = 12;
+        std::string text;
+        for (int i = 0; i < 40; i++) {
+            char line[16];
+            std::snprintf(line, sizeof(line), "word%02d tail", i);
+            if (i > 0) { text += '\n'; }
+            text += line;
+        }
+        auto field = std::make_shared<TextField>(text);
+        field->setNumberOfLines(0);
+        field->setFont(Font(16.f));
+        field->setLineSpacing(3.f);
+        field->setContentInsets(EdgeInsets(4.f, 8.f, 8.f, 4.f));
+        field->layout().setWidth(Length::points(300.f));
+        field->layout().setFlexShrink(0.f);
+        list->addContentSubview(field);
+        root->addSubview(list);
+        context.setRootView(root);
+        context.updateViewportSize(Size(300.f, 200.f));
+        context.update(0.0);
+
+        // The point of a character in the window, as the list stands now.
+        const auto at = [&](int line, int column) {
+            return Point(8.f + 8.f * static_cast<float>(column),
+                         4.f + 23.f * static_cast<float>(line) + 10.f - list->getContentOffset().y);
+        };
+        const auto index = [&](int line, int column) { return static_cast<size_t>(line) * lineLength + static_cast<size_t>(column); };
+        const auto caretInSight = [&] {
+            const Rect caret = field->caretRect();
+            const Rect frame = list->getWorldFrame();
+            return caret.origin.y >= frame.origin.y - 0.5f &&
+                   caret.origin.y + caret.size.height <= frame.origin.y + frame.size.height + 0.5f;
+        };
+        const auto frames = [&](int count) {
+            for (int frame = 0; frame < count; frame++) { context.update(1.0 / 60.0); }
+        };
+        int finger = 0;
+        PointerEvent touch;
+        touch.type = PointerType::Touch;
+        const auto down = [&](Point position) {
+            touch.pointerId = ++finger;
+            touch.position = position;
+            context.handlePointerDown(touch);
+        };
+        const auto move = [&](Point to, int steps) {
+            const Point from = touch.position;
+            for (int step = 1; step <= steps; step++) {
+                const float t = static_cast<float>(step) / static_cast<float>(steps);
+                touch.position = Point(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+                context.handlePointerMove(touch);
+            }
+        };
+        const auto up = [&] { context.handlePointerUp(touch); };
+        const auto key = [&](Key code, bool command) {
+            KeyEvent event;
+            event.key = code;
+            event.isSuperDown = command;
+            context.handleKeyDown(event);
+        };
+        const auto type = [&](uint32_t codepoint) {
+            TextInputEvent event;
+            event.codepoint = codepoint;
+            context.handleTextInput(event);
+        };
+
+        const size_t caretAtStart = field->getSelectionEnd();
+        down(Point(150.f, 150.f));
+        move(Point(150.f, 70.f), 8);
+        up();
+        report("a swipe over text scrolls the list", list->getContentOffset().y > 40.f);
+        report("the swipe leaves the caret, the selection and the focus as they were",
+               field->getSelectionEnd() == caretAtStart && !field->hasSelection() && context.getFocusedView() == nullptr);
+        frames(240); // what the swipe left of its fling is spent
+        list->setContentOffset(Point(0.f, 0.f));
+
+        down(at(2, 3));
+        up();
+        report("a tap puts the caret and gives the focus",
+               context.getFocusedView() == field.get() && !field->hasSelection() && field->getSelectionEnd() == index(2, 3));
+        down(at(2, 3));
+        up();
+        report("a second tap in its place takes the word",
+               field->getSelectionStart() == index(2, 0) && field->getSelectionEnd() == index(2, 6));
+        frames(30); // the chain of taps is over
+
+        down(at(1, 2));
+        frames(40); // held still for two thirds of a second
+        const bool wordTaken = field->getSelectionStart() == index(1, 0) && field->getSelectionEnd() == index(1, 6);
+        move(at(5, 9), 8); // down the text, further than a swipe
+        const bool listStood = list->getContentOffset().y == 0.f;
+        up();
+        report("a finger held still selects the word under it", wordTaken);
+        report("and goes on selecting: the list does not take it",
+               listStood && field->getSelectionStart() == index(1, 0) && field->getSelectionEnd() == index(5, 11));
+
+        PointerEvent mouse;
+        mouse.type = PointerType::Mouse;
+        mouse.button = PointerButton::Left;
+        frames(60); // not the second click of the tap before
+        mouse.position = at(0, 0);
+        context.handlePointerDown(mouse);
+        mouse.position = at(0, 4);
+        context.handlePointerMove(mouse);
+        context.handlePointerUp(mouse);
+        report("a mouse selects from its press, as before",
+               field->getSelectionStart() == index(0, 0) && field->getSelectionEnd() == index(0, 4) &&
+                   list->getContentOffset().y == 0.f);
+
+        key(Key::Down, true); // to the end of the text, 700 points below the list
+        frames(1);
+        report("a caret moved out of sight is scrolled to", list->getContentOffset().y > 600.f && caretInSight());
+        const float atEnd = list->getContentOffset().y;
+        for (int i = 0; i < 4; i++) { type('\n'); }
+        frames(1);
+        report("typing new lines keeps the caret in sight", list->getContentOffset().y > atEnd + 60.f && caretInSight());
+        const float afterTyping = list->getContentOffset().y;
+        for (int i = 0; i < 4; i++) { key(Key::Backspace, false); }
+        frames(1);
+        report("deleting them too", list->getContentOffset().y < afterTyping && caretInSight());
+        key(Key::Up, true);
+        frames(1);
+        report("and back at the start of the text", list->getContentOffset().y == 0.f && caretInSight());
+
+        down(at(7, 3)); // the last line but one in sight
+        up();
+        frames(1);
+        const bool stood = list->getContentOffset().y == 0.f;
+        root->layout().setSize(Size(300.f, 100.f)); // a keyboard came up: half the height is left
+        list->layout().setSize(Size(300.f, 100.f));
+        frames(1);
+        report("a list that got lower keeps the caret in sight",
+               stood && list->getContentOffset().y > 0.f && caretInSight() && field->getSelectionEnd() == index(7, 3));
+        list->setContentOffset(Point(0.f, 500.f)); // the user went to read further down
+        root->layout().setSize(Size(300.f, 200.f));
+        list->layout().setSize(Size(300.f, 200.f));
+        frames(1);
+        report("a caret the user scrolled away from is left there", list->getContentOffset().y == 500.f);
+    }
+
+    // What a press reaches (PandaUI::Context, View::setEnabled, View::contextMenu). A disabled view
+    // is still what the pointer is over — its tooltip shows, and nothing behind it is pressed —
+    // and the press it does not take goes on to the views above it. The menu of a view is asked
+    // for by the secondary button and by a finger held still: the finger then presses nothing,
+    // and where no view has a menu the button is a press like any other.
+    std::printf("what a press reaches\n");
+    {
+        using namespace PandaUI;
+        // Counts the presses that reach it, and the requests for its menu when it has one.
+        struct Probe final : View {
+            bool hasMenu = false;
+            int presses = 0, menus = 0;
+            bool pointerDown(PointerEvent &) override {
+                presses++;
+                return true;
+            }
+            bool contextMenu(PointerEvent &) override {
+                if (hasMenu) { menus++; }
+                return hasMenu;
+            }
+        };
+        Context context;
+        context.setFontAtlas(fixedFont()); // a tooltip is a text
+        auto root = std::make_shared<View>();
+        const auto place = [](View &view, float x) {
+            view.layout().setPositionType(PositionType::Absolute);
+            view.layout().setPosition(Edge::Left, Length::points(x));
+            view.layout().setPosition(Edge::Top, Length::points(0.f));
+            view.layout().setSize(Size(100.f, 100.f));
+        };
+        int behindPressed = 0, frontPressed = 0, innerPressed = 0, menuPressed = 0;
+        const auto button = [](int &pressed) {
+            auto control = std::make_shared<Control>();
+            control->setPrimaryAction([&pressed](Control &) { pressed++; });
+            return control;
+        };
+        // A disabled button over an enabled one (x 0..100); a disabled button in a row that takes
+        // presses (100..200); a button in a view with a menu (200..300).
+        auto behind = button(behindPressed);
+        auto front = button(frontPressed);
+        front->setEnabled(false);
+        front->setTooltip("Off");
+        place(*behind, 0.f);
+        place(*front, 0.f);
+        root->addSubview(behind);
+        root->addSubview(front);
+        auto row = std::make_shared<Probe>();
+        auto inner = button(innerPressed);
+        inner->setEnabled(false);
+        place(*row, 100.f);
+        place(*inner, 0.f);
+        row->addSubview(inner);
+        root->addSubview(row);
+        auto menu = std::make_shared<Probe>();
+        menu->hasMenu = true;
+        auto inMenu = button(menuPressed);
+        place(*menu, 200.f);
+        place(*inMenu, 0.f);
+        menu->addSubview(inMenu);
+        root->addSubview(menu);
+        context.setRootView(root);
+        context.updateViewportSize(Size(300.f, 200.f));
+        context.update(0.0);
+        const auto frames = [&](int count) {
+            for (int frame = 0; frame < count; frame++) { context.update(1.0 / 60.0); }
+        };
+        PointerEvent mouse;
+        mouse.type = PointerType::Mouse;
+        mouse.button = PointerButton::Left;
+        const auto click = [&](Point position) {
+            mouse.position = position;
+            context.handlePointerDown(mouse);
+            context.handlePointerUp(mouse);
+        };
+
+        mouse.position = Point(50.f, 50.f);
+        context.handlePointerMove(mouse);
+        const bool over = context.getHoveredView() == front.get() && context.viewAt(mouse.position) == front.get();
+        frames(40); // two thirds of a second over it
+        const bool tooltip = context.layers().size() == 2;
+        click(Point(50.f, 50.f));
+        report("a disabled view is what the pointer is over: its tooltip shows, a click on it is nobody's",
+               over && tooltip && frontPressed == 0 && behindPressed == 0);
+        click(Point(150.f, 50.f));
+        report("a press it does not take goes on to the views above it", row->presses == 1 && innerPressed == 0);
+
+        PointerEvent touch;
+        touch.type = PointerType::Touch;
+        touch.pointerId = 1;
+        touch.position = Point(250.f, 50.f);
+        context.handlePointerDown(touch);
+        frames(40); // held still for two thirds of a second
+        context.handlePointerUp(touch);
+        report("a finger held still asks for the menu of what is under it and presses nothing",
+               menu->menus == 1 && menu->presses == 0 && menuPressed == 0);
+        frames(60);
+        mouse.button = PointerButton::Right;
+        click(Point(250.f, 50.f));
+        const bool asked = menu->menus == 2 && menu->presses == 0 && menuPressed == 0;
+        click(Point(150.f, 50.f)); // the row has no menu
+        report("the secondary button asks for the menu, and is a press where there is none", asked && row->presses == 2);
+    }
+
+    // The safe area of a window (Context::setSafeAreaInsets, PandaUI::SafeAreaView): no desktop
+    // has one. What keeps to it follows it when it changes — a device that turns — and a view
+    // that joins the window later, an overlay too, takes what the window has by then.
+    std::printf("the safe area of a window\n");
+    {
+        using namespace PandaUI;
+        Context context;
+        auto root = std::make_shared<View>();
+        const auto filled = [](SafeAreaView &safe) {
+            auto content = std::make_shared<View>();
+            content->layout().setFlexGrow(1.f);
+            safe.addSubview(content);
+            return content;
+        };
+        auto safe = std::make_shared<SafeAreaView>();
+        auto content = filled(*safe);
+        root->addSubview(safe);
+        context.setRootView(root);
+        context.updateViewportSize(Size(300.f, 200.f));
+        context.update(0.0);
+        const bool whole = content->getWorldFrame().origin.y == 0.f && content->getWorldFrame().size.height == 200.f;
+        context.setSafeAreaInsets(EdgeInsets(40.f, 0.f, 0.f, 20.f)); // the top and the bottom
+        context.update(0.0);
+        const bool follows = content->getWorldFrame().origin.y == 40.f && content->getWorldFrame().size.height == 140.f;
+        auto sheet = std::make_shared<SafeAreaView>();
+        auto sheetContent = filled(*sheet);
+        context.addOverlay(sheet);
+        context.update(0.0);
+        const bool joined = sheetContent->getWorldFrame().origin.y == 40.f && sheetContent->getWorldFrame().size.height == 140.f;
+        context.setSafeAreaInsets(EdgeInsets(10.f, 0.f, 0.f, 0.f));
+        context.update(0.0);
+        const bool both = content->getWorldFrame().origin.y == 10.f && sheetContent->getWorldFrame().origin.y == 10.f;
+        report("a safe area view keeps to the insets of its window: as they change, and one that joins later",
+               whole && follows && joined && both);
+    }
+
+    // A UI at rest (PandaUI::FernMiren::Platform over PandaUI::Context): a host may say the size,
+    // the scale and the safe area of its window every frame, and what the context has already
+    // costs nothing — no layout pass and no new draw list. Nothing on the screen shows a UI that
+    // lays the same thing out again every frame.
+    std::printf("a UI at rest\n");
+    {
+        using namespace PandaUI;
+        Context context;
+        auto root = std::make_shared<View>();
+        auto box = std::make_shared<View>();
+        box->layout().setSize(Size(40.f, 40.f));
+        root->addSubview(box);
+        context.setRootView(root);
+        FernMiren::Platform platform;
+        platform.init(window, context);
+        const bool first = context.update(0.0); // the first frame is laid out and drawn
+        const uint64_t laidOut = context.layoutPassCount();
+        int drawn = 0;
+        for (int frame = 0; frame < 60; frame++) {
+            platform.syncViewport();
+            if (context.update(1.0 / 60.0)) { drawn++; }
+        }
+        const uint64_t passes = context.layoutPassCount() - laidOut;
+        if (passes != 0 || drawn != 0) {
+            std::printf(
+                "    60 frames of a window that did not change: %llu layout passes, %d draw lists\n",
+                static_cast<unsigned long long>(passes),
+                drawn
+            );
+        }
+        report(
+            "a window that has not changed costs its UI no layout and no draw list",
+            first && laidOut > 0 && passes == 0 && drawn == 0
+        );
     }
 
     // Static tag (an empty entt component): an entity duplicate, a world copy (Play) and .world

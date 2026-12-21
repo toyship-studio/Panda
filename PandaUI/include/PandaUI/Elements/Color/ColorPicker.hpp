@@ -48,7 +48,7 @@ private:
         return m_dragTarget != DragTarget::None; // the finger picks a color: no scroll view takes it
     }
     bool pointerUp(PointerEvent &event) override;
-    void draw(float offsetX, float offsetY) override;
+    void draw(Rect frame) override;
     void themeChanged() override;
 
     void updateFromPointer(Point windowPosition);

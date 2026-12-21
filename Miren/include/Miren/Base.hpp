@@ -338,7 +338,9 @@ struct ViewDescription {
     FrameBufferHandle frameBuffer = FrameBufferHandle();
     // The window the back buffer belongs to; nullptr — the one Miren was initialized with.
     Fern::GraphicsContext *graphicsContext = nullptr;
-    // In pixels of the target, the origin at the bottom left.
+    // In pixels of the target, the origin at the bottom left. Not named (the zero rectangle), it
+    // is the whole target, as large as the target is when the view is drawn: the texture of the
+    // framebuffer, the back buffer of the window.
     Rect viewport = Rect();
     // What entering the view erases: the color attachments — to clearColor (RGBA8), or to a value
     // of its own for an attachment named in clearAttachments (integer targets) — and the depth,

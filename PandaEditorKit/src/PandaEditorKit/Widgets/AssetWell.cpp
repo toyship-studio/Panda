@@ -199,8 +199,7 @@ void AssetWell::refresh() {
     }
 
     const bool clearable = m_assetId != 0 && !m_required;
-    m_clearButton->setHidden(!clearable);
-    m_clearButton->layout().setDisplay(clearable ? Display::Flex : Display::None);
+    m_clearButton->setCollapsed(!clearable);
 }
 
 bool AssetWell::wantsThumbnail() const {
@@ -209,7 +208,7 @@ bool AssetWell::wantsThumbnail() const {
     return m_assetId != 0 && (m_kind == "material" || m_kind == "texture" || m_kind == "mesh");
 }
 
-void AssetWell::draw(float offsetX, float offsetY) {
+void AssetWell::draw(Rect frame) {
     // The thumbnail may have finished baking after the form was built — pick it up and stop polling.
     if (!m_thumbnailShown && wantsThumbnail()) {
         const TextureHandle ready = editorHost().assetThumbnail(Panda::AssetId(m_assetId));
@@ -220,7 +219,7 @@ void AssetWell::draw(float offsetX, float offsetY) {
             m_preview->setTintColor(Color(0xFFFFFFFF));
         }
     }
-    Panel::draw(offsetX, offsetY);
+    Panel::draw(frame);
 }
 
 void AssetWell::applyStyle() {

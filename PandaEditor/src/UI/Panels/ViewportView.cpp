@@ -58,8 +58,7 @@ void ViewportView::setSceneTexture(TextureHandle texture, bool flipVertical) {
     m_sceneImage->setTexture(texture);
     m_sceneImage->setFlipVertical(flipVertical);
     const bool hasTexture = texture.isValid();
-    m_placeholder->setHidden(hasTexture);
-    m_placeholder->layout().setDisplay(hasTexture ? Display::None : Display::Flex);
+    m_placeholder->setCollapsed(hasTexture);
 }
 
 SceneNavigation ViewportView::takeNavigation() {
@@ -232,13 +231,11 @@ void ViewportView::positionMarquee(Point startScreen, Point currentScreen) {
     m_marquee->layout().setPosition(Edge::Left, Length::points(x));
     m_marquee->layout().setPosition(Edge::Top, Length::points(y));
     m_marquee->layout().setSize({w, h});
-    m_marquee->setHidden(false);
-    m_marquee->layout().setDisplay(Display::Flex);
+    m_marquee->setCollapsed(false);
 }
 
 void ViewportView::hideMarquee() {
-    m_marquee->setHidden(true);
-    m_marquee->layout().setDisplay(Display::None);
+    m_marquee->setCollapsed(true);
 }
 
 bool ViewportView::keyDown(KeyEvent &event) {

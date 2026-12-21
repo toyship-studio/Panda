@@ -5,6 +5,7 @@
 #include "PandaUI/Rendering/TextLayout.hpp" // FontWeight
 #include "PandaUI/Rendering/UICamera.hpp"
 #include "PandaUI/Core/Event.hpp"
+#include "PandaUI/Core/TextInput.hpp"
 #include "PandaUI/Core/View.hpp"
 
 #include <array>
@@ -18,7 +19,7 @@
 namespace PandaUI {
 
 class UIRenderer;
-class DragGhost;
+class DragSession;
 class ModalManager;
 
 class Context final {
@@ -31,6 +32,9 @@ public:
     /// (re)submit the draw-list; false means that nothing has changed and the host
     /// may skip rendering this window — the previous frame stays on screen.
     bool update(double deltaTime);
+    // The viewport of the context: its size in points with the pixels a point takes, and the edges
+    // of it the device covers (the safe area). A host may say them every frame: a value the
+    // context has already changes nothing, and each is taken on its own when it changes.
     void updateViewportSize(Size size, Size dpiScale = Size(1.f, 1.f));
     void setSafeAreaInsets(EdgeInsets insets);
     void layoutIfNeeded();
@@ -67,6 +71,20 @@ public:
     void setUnhandledKeyDownHandler(std::function<bool(const KeyEvent &)> handler);
 
     void setFocusedView(View *view);
+    // The caret of the focused text input (TextInput::caretRect) is scrolled into sight by every
+    // scroll view above it, after the layout of this frame — the text may have grown a line. A
+    // text field asks when its caret moves. The context asks by itself when a layout takes a caret
+    // that was in sight out of it: the window got lower, a keyboard came up, what is above the
+    // text grew. A caret the user scrolled away from stays where they left it.
+    void revealCaret() {
+        m_revealsCaret = true;
+        m_needsRedraw = true;
+    }
+    // How far a finger moves, in points, before it is a drag and not a tap (the hysteresis of
+    // UIKit's pan): a scroll view may take it then. Less, and a tap that wobbles would scroll.
+    static constexpr float TOUCH_SLOP = 10.f;
+    // How long a finger stands still, in seconds, before it is a long press (View::longPress).
+    static constexpr double LONG_PRESS = 0.5;
     // The view the pointer is over (nullptr — none) and where the pointer was last seen.
     View *getHoveredView() const {
         return m_hoveredView;
@@ -74,8 +92,9 @@ public:
     Point getMousePosition() const {
         return m_mousePosition;
     }
-    // The next press starts a click of its own: it is not the second click of a double click,
-    // however soon after the last one it comes (input made by a program, not by a hand).
+    // The next press starts a chain of its own (PointerEvent::clickCount): it is not the second
+    // click of a double click, however soon after the last one it comes (input made by a program,
+    // not by a hand).
     void forgetLastClick() {
         m_lastClickTime = -100.0;
         m_clickCount = 0;
@@ -83,6 +102,13 @@ public:
     View *getFocusedView() const {
         return m_focusedView;
     }
+    // The view inside `root` — root itself or one in it — that had the keyboard focus last and is
+    // still there; null when none had it. What a container gives the focus back to when its
+    // content is shown again (TabView), so that coming back is coming back to the place.
+    std::shared_ptr<View> lastFocusedInside(const View *root) const;
+    // The view that has the focus as a text input (Core/TextInput.hpp); null when it takes no
+    // text, or when nothing has the focus. Typing goes there.
+    TextInput *focusedTextInput() const;
     bool focusNextView();
     bool focusPreviousView();
     // Pixels of the display per point (2 on a Retina display): what draws into a texture of its
@@ -113,7 +139,8 @@ public:
     // Overlays lying above the given one (bottom to top): a modal removes its popups when it closes.
     std::vector<View *> overlaysAbove(View *overlay) const;
     // Everything the window shows, the lowest first: the root view, the overlays (popups, menus,
-    // modals), the tooltip. What lies higher takes the pointer first; the tooltip takes none.
+    // modals), the passive layers (the tooltip, the caption of a drag). What lies higher takes the
+    // pointer first; a passive layer takes none.
     std::vector<View *> layers() const;
     // The view a press at the point reaches: the innermost one of the topmost layer there.
     View *viewAt(Point position) {
@@ -134,25 +161,7 @@ public:
     void addFocusScope(View *overlay, View *anchor, std::function<void()> onFocusOut);
     void removeFocusScope(View *overlay);
 
-    void setRootView(std::shared_ptr<View> view) {
-        setFocusedView(nullptr);
-        removeAllOverlays();
-        hideTooltip();
-        m_tooltipTargetView = nullptr;
-        cancelDrag();
-        if (m_rootView) {
-            forgetView(m_rootView.get());
-            m_rootView->m_superview = nullptr;
-            m_rootView->setContext(nullptr);
-        }
-        m_rootView = view;
-        if (m_rootView) {
-            m_rootView->m_superview = nullptr;
-            m_rootView->setContext(this);
-            m_rootView->layoutSetSize(m_viewportSize);
-            m_rootView->setNeedsLayout();
-        }
-    }
+    void setRootView(std::shared_ptr<View> view);
 
     UIRenderer &getRenderer();
     const DrawList &getDrawList() const;
@@ -185,14 +194,21 @@ public:
     static void forgetViewInAllContexts(View *view);
 
 private:
+    // A finger on the window.
     struct PointerState {
-        View *target = nullptr; // gets the moves and the release: what took the press, or a scroll view that took the finger
+        View *target = nullptr; // gets the moves and the release: what took the press, or a view that took the finger
         Point position;
-        // A finger: what it came down on and where, and whether the scroll views have had their
-        // offer (View::takesTouch) — once it moved past the slop, or at the down when one took it.
+        // What it came down on and where, and whether the scroll views have had their offer
+        // (View::takesTouch) — once it moved past the slop, or at the down when one took it.
         View *hit = nullptr;
         Point downPosition;
+        bool pressed = false; // the context saw it come down
         bool offered = false;
+        bool taken = false;    // a view took the finger (a scroll, a long press, a menu): no press of what is under it
+        bool consumed = false; // it asked for a menu: its moves and its release go nowhere
+        bool held = false;     // the long press has been decided
+        double heldFor = 0.0;  // seconds since the down, while it stands still
+        int clickCount = 1;    // of this press (PointerEvent::clickCount)
     };
 
     // Registered popup focus scope (see addFocusScope).
@@ -217,28 +233,34 @@ private:
     void updateTooltip(double deltaTime);
     void hideTooltip();
     View *resolveTooltipTarget(View *view) const;
-    // Drag and drop: start past a threshold, tracking of drop targets, completion/cancellation.
-    void beginDrag(Point position);
-    void updateDrag(Point position);
-    void finishDrag(Point position, bool drop);
-    void cancelDrag();
-    View *findDropTarget(View *hit) const;
-    DragInfo makeDragInfo(View *target, Point windowPosition) const;
+    // A passive layer: a view of the size of the window drawn above the overlays, which takes no
+    // pointer — the tooltip, the caption of a drag. The latest lies on top.
+    void addPassiveLayer(std::shared_ptr<View> layer);
+    void removePassiveLayer(View *layer);
     View *hitTest(Point position);
     View *focusTargetFor(View *target) const;
+    // The caret of the focused text is not cut by a view above it that clips.
+    bool caretInSight() const;
+    bool scrollCaretIntoSight();
     void collectFocusableViews(View *view, std::vector<View *> &views) const;
     void cancelInteractionInSubtree(View *view);
     // Offers a finger to the views from what it came down on up to the root (View::takesTouch,
     // View::keepsTouch); the one that takes it becomes its target. Returns it, or null.
     View *offerTouch(int pointerId, const PointerEvent &event, Point moved);
-    void updateHoveredView(Point position, PointerEvent &event);
+    // The fingers that stand still: one that did for LONG_PRESS is offered as a long press
+    // (View::longPress), and asks for a menu when no view takes it (View::contextMenu).
+    void updateHeldTouches(double deltaTime);
+    void holdTouch(int pointerId);
+    // Which press of a chain this one is: counts it and returns the count.
+    int countClick(const PointerEvent &event);
+    bool dispatchContextMenu(View *target, PointerEvent &event); // true — a view answered
+    void updateHoveredView(Point position);
     void dispatchPointerDown(View *target, PointerEvent &event);
     void dispatchPointerUp(View *target, PointerEvent &event);
     void dispatchPointerMove(View *target, PointerEvent &event);
     View *dispatchScroll(View *target, ScrollEvent &event); // → the view that took the event, nullptr — none
     void dispatchKeyDown(View *target, KeyEvent &event);
     void dispatchKeyUp(View *target, KeyEvent &event);
-    void dispatchTextInput(View *target, TextInputEvent &event);
 
     static Context *s_current;
     static std::vector<Context *> s_contexts;
@@ -246,6 +268,7 @@ private:
     std::shared_ptr<View> m_rootView;
     std::unique_ptr<UIRenderer> m_renderer;
     std::unique_ptr<ModalManager> m_modals;
+    std::unique_ptr<DragSession> m_drag; // drag and drop (Runtime/DragSession.hpp)
     UICamera m_camera;
     // Fonts by family id, each with its three weights (the FontWeight values index the array).
     static constexpr int kFontWeightCount = 3; // Regular, Medium, Bold
@@ -259,9 +282,11 @@ private:
     View *m_hoveredView;
     View *m_mouseCaptureView;
     View *m_focusedView;
+    std::vector<std::weak_ptr<View>> m_focusHistory; // the views that had the focus, the latest last
     Point m_mousePosition;
     std::unordered_map<int, PointerState> m_touchPointers;
     bool m_needsRedraw = true;
+    bool m_revealsCaret = false;
     uint64_t m_layoutPassCount = 0;
     std::vector<std::shared_ptr<View>> m_overlays;
     std::vector<View *> m_overlaysToRemove;
@@ -269,31 +294,29 @@ private:
     std::vector<std::function<void()>> m_deferredTasks; // one-shot tick-start tasks (postDeferred)
     std::vector<FocusScope> m_focusScopes;                          // focus scopes of the open popups
     std::function<bool(const KeyEvent &)> m_unhandledKeyDownHandler; // accelerators / hotkeys
+    std::vector<std::shared_ptr<View>> m_passiveLayers;              // addPassiveLayer
     // Tooltip: the hover target (with a non-empty tooltip), the accumulated hover time and
-    // the shown bubble (separate from m_overlays, drawn on top and not hit-tested).
+    // the shown bubble (a passive layer).
     View *m_tooltipTargetView = nullptr;
     double m_tooltipElapsed = 0.0;
     std::shared_ptr<View> m_tooltipView;
-    // Drag and drop: the press position (for the start threshold), the active session, the payload,
-    // the source and the current target, the "ghost" at the cursor.
-    Point m_pointerDownPosition;
     // A trackpad swipe belongs to the view that took its first event: what moves under the
     // pointer while it lasts (a form that scrolls a preview under the fingers) does not take
     // the rest of it. The swipe is over when no event came for a moment.
     View *m_scrollGestureView = nullptr;
     double m_scrollGestureTime = -100.0;
     bool m_scrollGestureCoasting = false; // the fingers are off: what arrives is the momentum of the swipe
-    double m_clock = 0.0;            // monotonic time (accumulated in update) — for double-click
-    double m_lastClickTime = -100.0; // time of the previous mouse-down
-    Point m_lastClickPosition;       // position of the previous mouse-down
-    int m_clickCount = 0;            // number of consecutive clicks within the threshold (1, 2, …)
-    bool m_dragActive = false;
-    DragPayload m_dragPayload;
-    View *m_dragSource = nullptr;
-    View *m_dropTarget = nullptr;
-    std::shared_ptr<DragGhost> m_dragGhost;
+    double m_clock = 0.0;                 // monotonic time (accumulated in update)
+    // The chain of clicks: when and where the last press came down, what it was, and which press
+    // of the chain it was (1, 2, …).
+    double m_lastClickTime = -100.0;
+    Point m_lastClickPosition;
+    PointerType m_lastClickType = PointerType::Mouse;
+    PointerButton m_lastClickButton = PointerButton::None;
+    int m_clickCount = 0;
 
     friend class View;
+    friend class DragSession;
 };
 
 } // namespace PandaUI

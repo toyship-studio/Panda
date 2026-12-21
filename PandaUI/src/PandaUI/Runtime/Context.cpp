@@ -2,13 +2,16 @@
 
 #include "PandaUI/Core/Profile.hpp"
 #include "PandaUI/Core/Theme.hpp"
-#include "PandaUI/Elements/DragGhost.hpp"
+#include "PandaUI/Core/Utf8.hpp"
+#include "PandaUI/Elements/ScrollView.hpp"
 #include "PandaUI/Elements/Tooltip.hpp"
 #include "PandaUI/Rendering/UIRenderer.hpp"
+#include "PandaUI/Runtime/DragSession.hpp"
 #include "PandaUI/Runtime/ModalManager.hpp"
 
 #include <algorithm>
 #include <cassert>
+#include <string>
 #include <utility>
 
 namespace PandaUI {
@@ -16,14 +19,16 @@ namespace PandaUI {
 namespace {
 
     constexpr double TOOLTIP_DELAY = 0.5; // seconds of hovering before the tooltip is shown
-    constexpr float DRAG_THRESHOLD = 5.f; // movement (px) from the press to the start of a drag
-    // How far a finger moves before it is a drag (the hysteresis of UIKit's pan): a scroll view may
-    // take it then. Less, and a tap that wobbles would scroll.
-    constexpr float TOUCH_SLOP = 10.f;
+    constexpr float CARET_MARGIN = 8.f;   // the room a caret scrolled into sight is given around it
+    // A press in the place of the one before and soon after it is the next click of a chain — a
+    // double click, a triple one (PointerEvent::clickCount).
+    constexpr double CLICK_CHAIN_INTERVAL = 0.35;                   // seconds from one press to the next
+    constexpr float CLICK_CHAIN_DISTANCE = 5.f;                     // how far apart the two may be, for a mouse
+    constexpr float TAP_CHAIN_DISTANCE = 2.f * Context::TOUCH_SLOP; // and for a finger, which lands less exactly
 
-    bool isViewOrDescendantOf(View *target, View *root) {
+    bool isViewOrDescendantOf(const View *target, const View *root) {
         if (!target || !root) { return false; }
-        for (View *view = target; view; view = view->getSuperview()) {
+        for (const View *view = target; view; view = view->getSuperview()) {
             if (view == root) { return true; }
         }
         return false;
@@ -31,10 +36,38 @@ namespace {
 
     Cursor resolveCursor(View *target) {
         for (View *view = target; view; view = view->getSuperview()) {
-            if (view->getCursor() != Cursor::Inherit) { return view->getCursor(); }
+            // A disabled view offers nothing to do: it does not give the pointer its cursor.
+            if (view->isEnabled() && view->getCursor() != Cursor::Inherit) { return view->getCursor(); }
         }
         return Cursor::Arrow;
     }
+
+    // The responder chain from the target to the root, taken before the first handler runs and
+    // held alive for the whole dispatch: a handler may remove its own view (a button whose click
+    // rebuilds the list it sits in) without the chain being pulled from under us — as UIKit keeps
+    // the sender alive during an action.
+    struct ResponderChain {
+        std::vector<std::shared_ptr<View>> owners;
+        std::vector<View *> views;
+
+        explicit ResponderChain(View *target) {
+            for (View *view = target; view; view = view->getSuperview()) {
+                views.push_back(view);
+                if (std::shared_ptr<View> owner = view->weak_from_this().lock()) { owners.push_back(std::move(owner)); }
+            }
+        }
+
+        // The first view that handles the event ends the dispatch. A disabled view takes no input:
+        // it is passed over, and the event goes on to the views above it.
+        template<typename Event, typename Handler>
+        void dispatch(Event &event, Handler handler) const {
+            for (View *view : views) {
+                if (event.isHandled) { break; }
+                if (!view->isEnabled()) { continue; }
+                if (handler(view, event)) { event.isHandled = true; }
+            }
+        }
+    };
 
 } // namespace
 
@@ -50,6 +83,7 @@ Context::Context()
     : m_rootView(nullptr)
     , m_renderer(std::make_unique<UIRenderer>())
     , m_modals(std::make_unique<ModalManager>(*this))
+    , m_drag(std::make_unique<DragSession>(*this))
     , m_viewportSize()
     , m_dpiScale(1.f, 1.f)
     , m_safeAreaInsets()
@@ -80,8 +114,7 @@ Context::Context()
 Context::~Context() {
     if (m_rootView) { m_rootView->setContext(nullptr); }
     for (const auto &overlay : m_overlays) { overlay->setContext(nullptr); }
-    if (m_tooltipView) { m_tooltipView->setContext(nullptr); }
-    if (m_dragGhost) { m_dragGhost->setContext(nullptr); }
+    for (const auto &layer : m_passiveLayers) { layer->setContext(nullptr); }
     m_overlays.clear();
     s_contexts.erase(std::remove(s_contexts.begin(), s_contexts.end(), this), s_contexts.end());
     if (s_current == this) { s_current = nullptr; }
@@ -149,6 +182,9 @@ bool Context::update(double deltaTime) {
         for (auto &task : tasks) { task(); }
     }
 
+    // A finger that has stood still long enough is a long press (View::longPress).
+    updateHeldTouches(deltaTime);
+
     // Animations, caret blinking and scroll physics step every tick and mark the
     // context dirty only when they actually change something.
     m_rootView->updateHierarchy(deltaTime);
@@ -162,24 +198,30 @@ bool Context::update(double deltaTime) {
     // cancels a required relayout.
     bool needsLayout = m_rootView->needsLayout();
     for (const auto &overlay : m_overlays) { needsLayout = needsLayout || overlay->needsLayout(); }
-    if (m_tooltipView) { needsLayout = needsLayout || m_tooltipView->needsLayout(); }
-    if (m_dragGhost) { needsLayout = needsLayout || m_dragGhost->needsLayout(); }
-    const bool shouldRedraw = m_needsRedraw || needsLayout;
+    for (const auto &layer : m_passiveLayers) { needsLayout = needsLayout || layer->needsLayout(); }
+    bool shouldRedraw = m_needsRedraw || needsLayout;
     // Reset before layout/render: if they dirty something again (for example,
     // ScrollView finishes computing the content size in viewDidCalculateLayout), it survives until
     // the next frame instead of being lost.
     m_needsRedraw = false;
     layoutIfNeeded();
 
+    // The caret of the focused text comes into sight now that the frames are the ones to be drawn.
+    bool caretRevealed = false;
+    if (m_revealsCaret) {
+        m_revealsCaret = false;
+        const bool dirtied = m_needsRedraw;
+        caretRevealed = scrollCaretIntoSight();
+        m_needsRedraw = dirtied; // the scroll is drawn in this frame: it asks for no frame of its own
+        shouldRedraw = shouldRedraw || caretRevealed;
+    }
+
     // The content may have moved under a still cursor (scroll/virtualization/list expansion) —
     // recompute the hover from the last mouse position after the layout, otherwise the hover "sticks"
     // to the row that has left, and the one that has arrived is not highlighted. Only when the layout
     // has actually changed.
-    if (needsLayout && !m_mouseCaptureView && !m_dragActive) {
-        PointerEvent hoverEvent;
-        hoverEvent.type = PointerType::Mouse;
-        hoverEvent.position = m_mousePosition;
-        updateHoveredView(m_mousePosition, hoverEvent);
+    if ((needsLayout || caretRevealed) && !m_mouseCaptureView && !m_drag->isActive()) {
+        updateHoveredView(m_mousePosition);
     }
 
     if (shouldRedraw) {
@@ -188,8 +230,7 @@ bool Context::update(double deltaTime) {
             PANDA_UI_PROFILE_SCOPE_N("PandaUI::View::render root");
             m_rootView->render(0, 0);
             for (const auto &overlay : m_overlays) { overlay->render(0, 0); }
-            if (m_tooltipView) { m_tooltipView->render(0, 0); } // the tooltip — on top of everything
-            if (m_dragGhost) { m_dragGhost->render(0, 0); }     // the drag ghost — the very top
+            for (const auto &layer : m_passiveLayers) { layer->render(0, 0); }
         }
         m_renderer->end();
     }
@@ -199,17 +240,14 @@ bool Context::update(double deltaTime) {
 }
 
 void Context::layoutIfNeeded() {
+    const auto needs = [](const std::shared_ptr<View> &view) { return view->needsLayout(); };
     const bool rootNeeds = m_rootView && m_rootView->needsLayout();
-    bool overlayNeeds = false;
-    for (const auto &overlay : m_overlays) {
-        if (overlay->needsLayout()) {
-            overlayNeeds = true;
-            break;
-        }
+    if (!rootNeeds && std::none_of(m_overlays.begin(), m_overlays.end(), needs) &&
+        std::none_of(m_passiveLayers.begin(), m_passiveLayers.end(), needs)) {
+        return;
     }
-    const bool tooltipNeeds = m_tooltipView && m_tooltipView->needsLayout();
-    const bool ghostNeeds = m_dragGhost && m_dragGhost->needsLayout();
-    if (!rootNeeds && !overlayNeeds && !tooltipNeeds && !ghostNeeds) { return; }
+    // A layout does not take the caret of the text being typed out of sight (Context::revealCaret).
+    const bool caretWasInSight = !m_revealsCaret && caretInSight();
     ++m_layoutPassCount;
     PANDA_UI_PROFILE_SCOPE_N("PandaUI::Context::layoutIfNeeded");
     Context *previous = s_current;
@@ -218,12 +256,63 @@ void Context::layoutIfNeeded() {
     for (const auto &overlay : m_overlays) {
         if (overlay->needsLayout()) { overlay->calculateLayout(); }
     }
-    if (tooltipNeeds) { m_tooltipView->calculateLayout(); }
-    if (ghostNeeds) { m_dragGhost->calculateLayout(); }
+    for (const auto &layer : m_passiveLayers) {
+        if (layer->needsLayout()) { layer->calculateLayout(); }
+    }
     s_current = previous;
+    if (caretWasInSight && m_focusedView && !caretInSight()) { revealCaret(); }
+}
+
+bool Context::caretInSight() const {
+    const TextInput *input = focusedTextInput();
+    if (!input) { return false; }
+    const Rect caret = input->caretRect();
+    const float slack = 0.5f; // frames are whole points, a caret is not
+    for (const View *above = m_focusedView->getSuperview(); above != nullptr; above = above->getSuperview()) {
+        if (!above->clipsToBounds()) { continue; }
+        const Rect bounds = above->getWorldFrame();
+        if (caret.origin.x < bounds.origin.x - slack || caret.origin.y < bounds.origin.y - slack ||
+            caret.origin.x + caret.size.width > bounds.origin.x + bounds.size.width + slack ||
+            caret.origin.y + caret.size.height > bounds.origin.y + bounds.size.height + slack) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Context::scrollCaretIntoSight() {
+    const TextInput *input = focusedTextInput();
+    if (!input) { return false; }
+    bool scrolled = false;
+    // Nearest first: what a scroll view moved is where the next one above finds the caret.
+    for (View *above = m_focusedView->getSuperview(); above != nullptr; above = above->getSuperview()) {
+        // With some room around it, as far as the view goes: the caret does not sit on the very
+        // edge, and on the first or the last line the inset of the field comes into sight with it.
+        const Rect caret = input->caretRect();
+        const Rect frame = m_focusedView->getWorldFrame();
+        const float left = std::max(frame.origin.x, caret.origin.x - CARET_MARGIN);
+        const float top = std::max(frame.origin.y, caret.origin.y - CARET_MARGIN);
+        const float right =
+            std::min(frame.origin.x + frame.size.width, caret.origin.x + caret.size.width + CARET_MARGIN);
+        const float bottom =
+            std::min(frame.origin.y + frame.size.height, caret.origin.y + caret.size.height + CARET_MARGIN);
+        auto *scrollView = dynamic_cast<ScrollView *>(above);
+        if (scrollView == nullptr) { continue; }
+        if (scrollView->scrollToVisible(Rect(left, top, std::max(0.f, right - left), std::max(0.f, bottom - top)))) {
+            scrolled = true;
+        }
+    }
+    return scrolled;
 }
 
 void Context::updateViewportSize(Size size, Size dpiScale) {
+    // What it has already is no change: nothing is laid out and nothing is redrawn for it. Every
+    // view that takes the size of the viewport got it when it joined (the root, an overlay, a
+    // passive layer).
+    if (size.width == m_viewportSize.width && size.height == m_viewportSize.height &&
+        dpiScale.width == m_dpiScale.width && dpiScale.height == m_dpiScale.height) {
+        return;
+    }
     m_viewportSize = size;
     m_dpiScale = dpiScale;
     m_camera.setViewportSize(size);
@@ -232,15 +321,41 @@ void Context::updateViewportSize(Size size, Size dpiScale) {
 
     if (m_rootView) { m_rootView->layoutSetSize(size); }
     for (const auto &overlay : m_overlays) { overlay->layoutSetSize(size); }
-    if (m_tooltipView) { m_tooltipView->layoutSetSize(size); }
-    if (m_dragGhost) { m_dragGhost->layoutSetSize(size); }
+    for (const auto &layer : m_passiveLayers) { layer->layoutSetSize(size); }
     layoutIfNeeded();
 }
 
 void Context::setSafeAreaInsets(EdgeInsets insets) {
     if (m_safeAreaInsets == insets) { return; }
     m_safeAreaInsets = insets;
-    if (m_rootView) { m_rootView->setNeedsLayout(); }
+    // Every view of the window hears of it (View::safeAreaInsetsChanged), a modal over the root
+    // as well; what follows the insets lays itself out anew.
+    if (m_rootView) { m_rootView->propagateSafeAreaInsetsChanged(); }
+    for (size_t i = 0; i < m_overlays.size(); ++i) {
+        const std::shared_ptr<View> overlay = m_overlays[i];
+        overlay->propagateSafeAreaInsetsChanged();
+    }
+    setNeedsRedraw();
+}
+
+void Context::setRootView(std::shared_ptr<View> view) {
+    setFocusedView(nullptr);
+    removeAllOverlays();
+    hideTooltip();
+    m_tooltipTargetView = nullptr;
+    m_drag->cancel();
+    if (m_rootView) {
+        forgetView(m_rootView.get());
+        m_rootView->m_superview = nullptr;
+        m_rootView->setContext(nullptr);
+    }
+    m_rootView = std::move(view);
+    if (m_rootView) {
+        m_rootView->m_superview = nullptr;
+        m_rootView->setContext(this);
+        m_rootView->layoutSetSize(m_viewportSize);
+        m_rootView->setNeedsLayout();
+    }
 }
 
 UIRenderer &Context::getRenderer() {
@@ -260,19 +375,16 @@ bool Context::handlePointerDown(PointerEvent event) {
     hideTooltip(); // a click hides the tooltip
     layoutIfNeeded();
 
+    event.clickCount = countClick(event);
+
     if (event.type == PointerType::Mouse) {
         m_mousePosition = event.position;
-        m_pointerDownPosition = event.position;
-        // Double-click: the same spot (±5px) within the time threshold (0.35s).
-        const float dx = event.position.x - m_lastClickPosition.x;
-        const float dy = event.position.y - m_lastClickPosition.y;
-        const bool nearLast = dx >= -5.f && dx <= 5.f && dy >= -5.f && dy <= 5.f;
-        m_clickCount = (m_clock - m_lastClickTime <= 0.35 && nearLast) ? m_clickCount + 1 : 1;
-        m_lastClickTime = m_clock;
-        m_lastClickPosition = event.position;
-        event.clickCount = m_clickCount;
+        m_drag->pressed(event.position);
         View *target = hitTest(m_mousePosition);
         setFocusedView(focusTargetFor(target));
+        // The secondary button asks for the menu of what is under it (View::contextMenu). Only
+        // when no view answers is it a press like any other: a viewport turns its camera with it.
+        if (event.button == PointerButton::Right && dispatchContextMenu(target, event)) { return true; }
         // The capture is taken BEFORE the dispatch: a handler may destroy the view it sits in (a
         // press that rebuilds the form), and forgetView then clears the capture. Set after the
         // dispatch, it would point at a dead view and the release would be sent into it.
@@ -285,14 +397,39 @@ bool Context::handlePointerDown(PointerEvent event) {
     event.isPrimary = m_touchPointers.empty();
     View *target = hitTest(event.position);
     // Before the dispatch, as the mouse capture: a handler may destroy the view (forgetView clears it).
-    m_touchPointers[event.pointerId] = {target, event.position, target, event.position, false};
+    PointerState &state = m_touchPointers[event.pointerId];
+    state = PointerState();
+    state.target = target;
+    state.hit = target;
+    state.position = event.position;
+    state.downPosition = event.position;
+    state.clickCount = event.clickCount;
+    state.pressed = true;
     // A scroll view still moving under the finger takes it at once: the touch stops it and presses
-    // nothing (UIKit). Otherwise the press goes to what is under the finger, as a click does.
+    // nothing (UIKit). Otherwise the press goes to what is under the finger, as a click does — but
+    // the focus waits for the release: a finger that turns out to scroll a list focuses nothing.
     if (offerTouch(event.pointerId, event, Point()) != nullptr) { return true; }
-    setFocusedView(focusTargetFor(target));
     dispatchPointerDown(target, event);
-    if (!event.isHandled) { m_touchPointers[event.pointerId].target = nullptr; }
+    if (!event.isHandled) {
+        const auto it = m_touchPointers.find(event.pointerId);
+        if (it != m_touchPointers.end()) { it->second.target = nullptr; }
+    }
     return event.isHandled;
+}
+
+int Context::countClick(const PointerEvent &event) {
+    const float reach = event.type == PointerType::Touch ? TAP_CHAIN_DISTANCE : CLICK_CHAIN_DISTANCE;
+    const float dx = event.position.x - m_lastClickPosition.x;
+    const float dy = event.position.y - m_lastClickPosition.y;
+    const bool nearLast = dx >= -reach && dx <= reach && dy >= -reach && dy <= reach;
+    // The same kind of press as the one before: a left click after a right one starts anew.
+    const bool sameKind = event.type == m_lastClickType && event.button == m_lastClickButton;
+    m_clickCount = (m_clock - m_lastClickTime <= CLICK_CHAIN_INTERVAL && nearLast && sameKind) ? m_clickCount + 1 : 1;
+    m_lastClickTime = m_clock;
+    m_lastClickPosition = event.position;
+    m_lastClickType = event.type;
+    m_lastClickButton = event.button;
+    return m_clickCount;
 }
 
 bool Context::handlePointerUp(PointerEvent event) {
@@ -301,16 +438,17 @@ bool Context::handlePointerUp(PointerEvent event) {
 
     if (event.type == PointerType::Mouse) {
         m_mousePosition = event.position;
-        if (m_dragActive) {
-            finishDrag(event.position, true);
+        event.clickCount = std::max(1, m_clickCount); // of the press this release ends
+        // A release that ends a drag is its drop, and nobody's click.
+        if (m_drag->released(event.position)) {
             m_mouseCaptureView = nullptr;
-            updateHoveredView(m_mousePosition, event);
+            updateHoveredView(m_mousePosition);
             return true;
         }
         View *target = m_mouseCaptureView ? m_mouseCaptureView : hitTest(m_mousePosition);
         dispatchPointerUp(target, event);
         m_mouseCaptureView = nullptr;
-        updateHoveredView(m_mousePosition, event);
+        updateHoveredView(m_mousePosition);
         return event.isHandled;
     }
 
@@ -318,8 +456,19 @@ bool Context::handlePointerUp(PointerEvent event) {
     if (it == m_touchPointers.end()) { return false; }
     event.position = it->second.position;
     event.isPrimary = m_touchPointers.begin()->first == event.pointerId;
+    event.clickCount = it->second.clickCount;
+    if (it->second.consumed) { // it asked for a menu: the release is nobody's
+        m_touchPointers.erase(it);
+        return true;
+    }
+    // The finger was a press, of a view or of nothing: the focus goes where a click would take it.
+    if (!it->second.taken) {
+        setFocusedView(focusTargetFor(it->second.hit));
+        it = m_touchPointers.find(event.pointerId); // what lost the focus may have changed the views
+        if (it == m_touchPointers.end()) { return false; }
+    }
     dispatchPointerUp(it->second.target, event);
-    m_touchPointers.erase(it);
+    m_touchPointers.erase(event.pointerId);
     return event.isHandled;
 }
 
@@ -330,24 +479,10 @@ bool Context::handlePointerMove(PointerEvent event) {
     if (event.type == PointerType::Mouse) {
         m_mousePosition = event.position;
 
-        if (m_dragActive) {
-            updateDrag(event.position);
-            return true;
-        }
-        // A captured view + movement beyond the threshold → try to start a drag.
-        if (m_mouseCaptureView) {
-            const float dx = event.position.x - m_pointerDownPosition.x;
-            const float dy = event.position.y - m_pointerDownPosition.y;
-            if (dx * dx + dy * dy >= DRAG_THRESHOLD * DRAG_THRESHOLD) {
-                beginDrag(event.position);
-                if (m_dragActive) {
-                    updateDrag(event.position);
-                    return true;
-                }
-            }
-        }
+        // A press that moves far enough may become a drag, and a drag takes the moves.
+        if (m_drag->moved(event.position, m_mouseCaptureView)) { return true; }
 
-        if (!m_mouseCaptureView) { updateHoveredView(m_mousePosition, event); }
+        if (!m_mouseCaptureView) { updateHoveredView(m_mousePosition); }
         View *target = m_mouseCaptureView ? m_mouseCaptureView : hitTest(m_mousePosition);
         dispatchPointerMove(target, event);
         return event.isHandled;
@@ -357,18 +492,28 @@ bool Context::handlePointerMove(PointerEvent event) {
     View *target = nullptr;
     if (it != m_touchPointers.end()) {
         event.delta = Point(event.position.x - it->second.position.x, event.position.y - it->second.position.y);
+        event.clickCount = it->second.clickCount;
         it->second.position = event.position;
+        if (it->second.consumed) { return true; } // it asked for a menu: its moves are nobody's
         // Past the slop the finger is a drag: a scroll view it came down in may take it now, from
-        // a button as well as from its background — what had the press lets go.
+        // a button as well as from its background — what had the press lets go. It is no tap and
+        // no long press any more, and the press after it starts a chain of its own.
         const Point moved(event.position.x - it->second.downPosition.x, event.position.y - it->second.downPosition.y);
         if (!it->second.offered && moved.x * moved.x + moved.y * moved.y >= TOUCH_SLOP * TOUCH_SLOP) {
+            forgetLastClick();
             offerTouch(event.pointerId, event, moved);
             it = m_touchPointers.find(event.pointerId); // what was cancelled may have changed the views
         }
         target = it != m_touchPointers.end() && it->second.target ? it->second.target : hitTest(event.position);
     } else {
+        // A finger the context saw no press of: its moves go to what is under it.
         target = hitTest(event.position);
-        m_touchPointers[event.pointerId] = {target, event.position, target, event.position, true};
+        PointerState &state = m_touchPointers[event.pointerId];
+        state.target = target;
+        state.hit = target;
+        state.position = event.position;
+        state.downPosition = event.position;
+        state.offered = true;
     }
 
     event.isPrimary = m_touchPointers.begin()->first == event.pointerId;
@@ -401,8 +546,8 @@ bool Context::handleScroll(ScrollEvent event) {
 bool Context::handleKeyDown(KeyEvent event) {
     if (!m_rootView) { return false; }
 
-    if (m_dragActive && event.key == Key::Escape) {
-        cancelDrag();
+    if (m_drag->isActive() && event.key == Key::Escape) {
+        m_drag->cancel();
         m_mouseCaptureView = nullptr;
         return true;
     }
@@ -415,12 +560,11 @@ bool Context::handleKeyDown(KeyEvent event) {
     if (m_focusedView && !m_focusedView->canBecomeFocused()) { setFocusedView(nullptr); }
     dispatchKeyDown(m_focusedView, event);
     // Not consumed by the focus chain (or there is no focus) → hand over to the accelerators / hotkey manager.
-    // BUT not during text input: TextField takes characters through char events and does NOT mark KeyDown as
-    // handled, so single-key hotkeys (e.g. Z) would otherwise fire right while typing in the field.
+    // BUT not while a text input has the focus: it takes characters as typed text (TextInput::insertText) and
+    // does NOT mark KeyDown as handled, so single-key hotkeys (e.g. Z) would otherwise fire right while typing.
     // And not while a popup is open: a menu/popover is modal for the keyboard — hotkeys
     // must not fire "through" an open menu.
-    const bool textInputFocused = m_focusedView && m_focusedView->isTextInput();
-    if (!event.isHandled && m_unhandledKeyDownHandler && !textInputFocused && m_overlays.empty()) {
+    if (!event.isHandled && m_unhandledKeyDownHandler && !focusedTextInput() && m_overlays.empty()) {
         event.isHandled = m_unhandledKeyDownHandler(event);
     }
     return event.isHandled;
@@ -440,8 +584,19 @@ bool Context::handleKeyUp(KeyEvent event) {
 bool Context::handleTextInput(TextInputEvent event) {
     if (!m_rootView) { return false; }
     if (m_focusedView && !m_focusedView->canBecomeFocused()) { setFocusedView(nullptr); }
-    dispatchTextInput(m_focusedView, event);
-    return event.isHandled;
+    // What is typed goes to the text input that has the focus, and to no other view.
+    TextInput *input = focusedTextInput();
+    if (!input || event.codepoint == 0) { return false; }
+    // A handler of the change may take the field out of the tree: it lives until the call is over.
+    const std::shared_ptr<View> owner = m_focusedView->weak_from_this().lock();
+    std::string text;
+    Utf8::append(text, event.codepoint);
+    return input->insertText(text);
+}
+
+TextInput *Context::focusedTextInput() const {
+    // A view is a text input by deriving from TextInput: the cast is the question.
+    return dynamic_cast<TextInput *>(m_focusedView);
 }
 
 bool Context::handleEvent(const Event &event) {
@@ -478,14 +633,24 @@ void Context::setFocusedView(View *view) {
     if (m_focusedView) { m_focusedView->setFocused(false); }
     m_focusedView = view;
     if (m_focusedView) {
-        // The view and every view above it remember where the focus was (View::lastFocusedInside).
-        const std::weak_ptr<View> focused = m_focusedView->weak_from_this();
-        for (View *above = m_focusedView; above != nullptr; above = above->getSuperview()) {
-            above->m_lastFocusedInside = focused;
-        }
+        // Where the focus has been (lastFocusedInside): each view once, the latest last; the
+        // views that are gone leave the list.
+        std::erase_if(m_focusHistory, [view](const std::weak_ptr<View> &entry) {
+            const std::shared_ptr<View> alive = entry.lock();
+            return !alive || alive.get() == view;
+        });
+        m_focusHistory.push_back(m_focusedView->weak_from_this());
         m_focusedView->setFocused(true);
     }
     notifyFocusScopes(view); // popups close if the focus has moved outside them
+}
+
+std::shared_ptr<View> Context::lastFocusedInside(const View *root) const {
+    for (auto it = m_focusHistory.rbegin(); it != m_focusHistory.rend(); ++it) {
+        std::shared_ptr<View> view = it->lock();
+        if (view && isViewOrDescendantOf(view.get(), root)) { return view; }
+    }
+    return nullptr;
 }
 
 void Context::addFocusScope(View *overlay, View *anchor, std::function<void()> onFocusOut) {
@@ -581,11 +746,7 @@ void Context::forgetView(View *view) {
         View *previousHoveredView = m_hoveredView;
         m_hoveredView = nullptr;
         if (previousHoveredView->m_isHovered) {
-            PointerEvent event;
-            event.type = PointerType::Mouse;
-            event.position = m_mousePosition;
             previousHoveredView->m_isHovered = false;
-            previousHoveredView->pointerLeave(event);
             previousHoveredView->hoverChanged(false);
         }
     }
@@ -596,13 +757,7 @@ void Context::forgetView(View *view) {
         m_tooltipTargetView = nullptr;
         hideTooltip();
     }
-    if (m_dragActive) {
-        // The source/target may be recreated (the retained tree rebuilds rows on
-        // spring expansion). The drag is held by the payload, so it is NOT cancelled — only the
-        // dangling pointers are nulled so that updateDrag/finishDrag do not touch a dead view.
-        if (isViewOrDescendantOf(m_dragSource, view)) { m_dragSource = nullptr; }
-        if (isViewOrDescendantOf(m_dropTarget, view)) { m_dropTarget = nullptr; }
-    }
+    m_drag->forgetView(view);
     for (auto &entry : m_touchPointers) {
         if (isViewOrDescendantOf(entry.second.target, view)) { entry.second.target = nullptr; }
         if (isViewOrDescendantOf(entry.second.hit, view)) { entry.second.hit = nullptr; }
@@ -637,7 +792,7 @@ View *Context::hitTest(Point position) {
 
 void Context::addOverlay(std::shared_ptr<View> overlay) {
     if (!overlay) { return; }
-    // Before setContext: a popup menu focuses its content right from contextAttached.
+    // Before setContext: what the overlay shows may take the focus as it is attached (a menu does).
     m_overlayFocusRestore.push_back({overlay.get(), m_focusedView});
     overlay->m_superview = nullptr;
     overlay->setContext(this);
@@ -674,7 +829,7 @@ std::vector<View *> Context::layers() const {
             result.push_back(overlay.get());
         }
     }
-    if (m_tooltipView) { result.push_back(m_tooltipView.get()); }
+    for (const auto &layer : m_passiveLayers) { result.push_back(layer.get()); }
     return result;
 }
 
@@ -747,118 +902,37 @@ void Context::updateTooltip(double deltaTime) {
     if (m_tooltipElapsed < TOOLTIP_DELAY) { return; }
 
     m_tooltipView = std::make_shared<Tooltip>(target->getTooltip(), target->getWorldFrame());
-    m_tooltipView->setContext(this);
-    m_tooltipView->layoutSetSize(m_viewportSize);
-    m_tooltipView->setNeedsLayout();
-    setNeedsRedraw();
+    addPassiveLayer(m_tooltipView);
 }
 
 void Context::hideTooltip() {
     m_tooltipElapsed = 0.0;
     if (!m_tooltipView) { return; }
-    m_tooltipView->setContext(nullptr);
+    removePassiveLayer(m_tooltipView.get());
     m_tooltipView.reset();
+}
+
+void Context::addPassiveLayer(std::shared_ptr<View> layer) {
+    layer->setContext(this);
+    layer->layoutSetSize(m_viewportSize);
+    layer->setNeedsLayout();
+    m_passiveLayers.push_back(std::move(layer));
     setNeedsRedraw();
 }
 
-DragInfo Context::makeDragInfo(View *target, Point windowPosition) const {
-    DragInfo info;
-    info.payload = m_dragPayload;
-    info.windowPosition = windowPosition;
-    if (target) {
-        const Rect frame = target->getWorldFrame();
-        info.localPosition = Point(windowPosition.x - frame.origin.x, windowPosition.y - frame.origin.y);
-    }
-    return info;
-}
-
-View *Context::findDropTarget(View *hit) const {
-    for (View *view = hit; view; view = view->getSuperview()) {
-        if (view->canAcceptDrop(makeDragInfo(view, m_mousePosition))) { return view; }
-    }
-    return nullptr;
-}
-
-void Context::beginDrag(Point position) {
-    // The source is the first ancestor of the captured view (including the view itself) whose prepareDrag
-    // yields a payload.
-    for (View *view = m_mouseCaptureView; view; view = view->getSuperview()) {
-        DragPayload payload;
-        const Rect frame = view->getWorldFrame();
-        const Point local(m_pointerDownPosition.x - frame.origin.x, m_pointerDownPosition.y - frame.origin.y);
-        if (!view->prepareDrag(payload, local)) { continue; }
-
-        m_dragActive = true;
-        m_dragSource = view;
-        m_dragPayload = std::move(payload);
-        m_dropTarget = nullptr;
-        // The "pressed" state of the captured control is cleared — there will be no click/action.
-        if (m_mouseCaptureView) { m_mouseCaptureView->interactionCancelled(); }
-
-        if (!m_dragPayload.ghostText.empty()) {
-            m_dragGhost = std::make_shared<DragGhost>(m_dragPayload.ghostText);
-            m_dragGhost->setContext(this);
-            m_dragGhost->layoutSetSize(m_viewportSize);
-            m_dragGhost->setCursorPosition(position);
-            m_dragGhost->setNeedsLayout();
-        }
-        setNeedsRedraw();
-        return;
-    }
-}
-
-void Context::updateDrag(Point position) {
-    m_mousePosition = position;
-    if (m_dragGhost) { m_dragGhost->setCursorPosition(position); }
-
-    View *target = findDropTarget(hitTest(position));
-    if (target != m_dropTarget) {
-        if (m_dropTarget) { m_dropTarget->dragExited(); }
-        m_dropTarget = target;
-        if (m_dropTarget) { m_dropTarget->dragEntered(makeDragInfo(m_dropTarget, position)); }
-    }
-    if (m_dropTarget) { m_dropTarget->dragUpdated(makeDragInfo(m_dropTarget, position)); }
-    setNeedsRedraw();
-}
-
-void Context::finishDrag(Point position, bool drop) {
-    // The state is reset BEFORE the callbacks: performDrop may delete views, and ~View/removeSubview
-    // call forgetView → cancelDrag. Without the early reset this would re-enter finishDrag.
-    View *target = m_dropTarget;
-    const DragInfo info = makeDragInfo(target, position);
-    m_dropTarget = nullptr;
-    m_dragSource = nullptr;
-    m_dragActive = false;
-    m_dragPayload = {};
-    if (m_dragGhost) {
-        m_dragGhost->setContext(nullptr);
-        m_dragGhost.reset();
-    }
-
-    if (target && drop) { target->performDrop(info); }
-    if (target) { target->dragExited(); }
+void Context::removePassiveLayer(View *layer) {
+    const auto it =
+        std::find_if(m_passiveLayers.begin(), m_passiveLayers.end(), [layer](const std::shared_ptr<View> &candidate) {
+            return candidate.get() == layer;
+        });
+    if (it == m_passiveLayers.end()) { return; }
+    (*it)->setContext(nullptr);
+    m_passiveLayers.erase(it);
     setNeedsRedraw();
 }
 
 bool Context::dropFiles(std::vector<std::string> paths, Point position) {
-    DragInfo info;
-    info.payload.type = "files";
-    info.payload.files = std::move(paths);
-    info.windowPosition = position;
-    for (View *view = hitTest(position); view; view = view->getSuperview()) {
-        const Rect frame = view->getWorldFrame();
-        info.localPosition = Point(position.x - frame.origin.x, position.y - frame.origin.y);
-        if (!view->canAcceptDrop(info)) { continue; }
-        view->performDrop(info);
-        setNeedsRedraw();
-        return true;
-    }
-    return false;
-}
-
-void Context::cancelDrag() {
-    if (!m_dragActive) { return; }
-    finishDrag(m_mousePosition, false);
+    return m_drag->dropFiles(std::move(paths), position);
 }
 
 View *Context::focusTargetFor(View *target) const {
@@ -897,6 +971,7 @@ View *Context::offerTouch(int pointerId, const PointerEvent &event, Point moved)
     // Nearest first: an inner scroll view that can go the way the finger went takes it before an
     // outer one; a row that only goes sideways leaves an up-and-down drag to the list around it.
     for (View *view = hit; view != nullptr; view = view->getSuperview()) {
+        if (!view->isEnabled()) { continue; } // a disabled view takes no input
         if (view->keepsTouch()) { return nullptr; }
         if (!view->takesTouch(event, moved)) { continue; }
         // The views under the finger that had the press let go of it: no action on the release.
@@ -909,56 +984,100 @@ View *Context::offerTouch(int pointerId, const PointerEvent &event, Point moved)
         if (it != m_touchPointers.end()) {
             it->second.target = view;
             it->second.offered = true;
+            it->second.taken = true;
         }
         return view;
     }
     return nullptr;
 }
 
-void Context::updateHoveredView(Point position, PointerEvent &event) {
+void Context::updateHeldTouches(double deltaTime) {
+    if (m_touchPointers.empty()) { return; }
+    std::vector<int> held;
+    for (auto &entry : m_touchPointers) {
+        PointerState &state = entry.second;
+        // A finger that moved past the slop, or that a view took, is no long press.
+        if (!state.pressed || state.held || state.offered || state.taken) { continue; }
+        state.heldFor += deltaTime;
+        if (state.heldFor < LONG_PRESS) { continue; }
+        state.held = true;
+        held.push_back(entry.first);
+    }
+    // After the loop: a handler may change the fingers.
+    for (int pointerId : held) { holdTouch(pointerId); }
+}
+
+void Context::holdTouch(int pointerId) {
+    auto it = m_touchPointers.find(pointerId);
+    if (it == m_touchPointers.end()) { return; }
+    View *hit = it->second.hit;
+    // A view that works with the finger it was pressed with keeps it: no long press of a slider.
+    for (View *view = hit; view != nullptr; view = view->getSuperview()) {
+        if (view->isEnabled() && view->keepsTouch()) { return; }
+    }
+    PointerEvent event;
+    event.type = PointerType::Touch;
+    event.pointerId = pointerId;
+    event.position = it->second.position;
+    event.isPrimary = m_touchPointers.begin()->first == pointerId;
+    event.clickCount = it->second.clickCount;
+
+    const ResponderChain chain(hit); // holds the views until the taker is looked at below
+    View *taker = nullptr;
+    chain.dispatch(event, [&taker](View *view, PointerEvent &e) {
+        if (!view->longPress(e)) { return false; }
+        taker = view;
+        return true;
+    });
+    const bool goesOn = taker != nullptr; // a view works with the held finger from here on
+    if (!goesOn) {
+        // No view does: the finger asks for the menu of what is under it, as the secondary
+        // button of a mouse does.
+        chain.dispatch(event, [&taker](View *view, PointerEvent &e) {
+            if (!view->contextMenu(e)) { return false; }
+            taker = view;
+            return true;
+        });
+    }
+    if (taker == nullptr) { return; } // a press that lasts: its release is still a click
+
+    it = m_touchPointers.find(pointerId);
+    if (it == m_touchPointers.end()) { return; }
+    // What had the press lets go of it: no action on the release.
+    if (View *pressed = it->second.target; pressed != nullptr && !(goesOn && pressed == taker)) {
+        pressed->interactionCancelled();
+        it = m_touchPointers.find(pointerId);
+        if (it == m_touchPointers.end()) { return; }
+    }
+    it->second.offered = true; // no scroll view is offered it any more
+    it->second.taken = true;   // it was no press: its release moves no focus
+    if (goesOn) {
+        it->second.target = taker->getContext() == this ? taker : nullptr;
+    } else {
+        it->second.target = nullptr;
+        it->second.consumed = true; // the menu is open: the rest of the finger is nobody's
+    }
+}
+
+bool Context::dispatchContextMenu(View *target, PointerEvent &event) {
+    ResponderChain(target).dispatch(event, [](View *view, PointerEvent &e) { return view->contextMenu(e); });
+    return event.isHandled;
+}
+
+void Context::updateHoveredView(Point position) {
     View *newHoveredView = hitTest(position);
     if (newHoveredView == m_hoveredView) { return; }
 
     if (m_hoveredView) {
         m_hoveredView->m_isHovered = false;
-        m_hoveredView->pointerLeave(event);
         m_hoveredView->hoverChanged(false);
     }
     m_hoveredView = newHoveredView;
     if (m_hoveredView) {
         m_hoveredView->m_isHovered = true;
-        m_hoveredView->pointerEnter(event);
         m_hoveredView->hoverChanged(true);
     }
 }
-
-namespace {
-
-    // The responder chain from the target to the root, taken before the first handler runs and
-    // held alive for the whole dispatch: a handler may remove its own view (a button whose click
-    // rebuilds the list it sits in) without the chain being pulled from under us — as UIKit keeps
-    // the sender alive during an action.
-    struct ResponderChain {
-        std::vector<std::shared_ptr<View>> owners;
-        std::vector<View *> views;
-
-        explicit ResponderChain(View *target) {
-            for (View *view = target; view; view = view->getSuperview()) {
-                views.push_back(view);
-                if (std::shared_ptr<View> owner = view->weak_from_this().lock()) { owners.push_back(std::move(owner)); }
-            }
-        }
-
-        template<typename Event, typename Handler>
-        void dispatch(Event &event, Handler handler) const {
-            for (View *view : views) {
-                if (event.isHandled) { break; }
-                if (handler(view, event)) { event.isHandled = true; }
-            }
-        }
-    };
-
-} // namespace
 
 void Context::dispatchPointerDown(View *target, PointerEvent &event) {
     ResponderChain(target).dispatch(event, [](View *view, PointerEvent &e) { return view->pointerDown(e); });
@@ -990,10 +1109,6 @@ void Context::dispatchKeyDown(View *target, KeyEvent &event) {
 
 void Context::dispatchKeyUp(View *target, KeyEvent &event) {
     ResponderChain(target).dispatch(event, [](View *view, KeyEvent &e) { return view->keyUp(e); });
-}
-
-void Context::dispatchTextInput(View *target, TextInputEvent &event) {
-    ResponderChain(target).dispatch(event, [](View *view, TextInputEvent &e) { return view->textInput(e); });
 }
 
 } // namespace PandaUI

@@ -88,7 +88,7 @@ private:
     void controlStateChanged(ControlState previous, ControlState current) override;
     void themeChanged() override;
     void focusChanged(bool focused) override; // losing focus closes the dropdown; focus border
-    void draw(float offsetX, float offsetY) override;
+    void draw(Rect frame) override;
 
     void openDropdown();
     void filterDropdown(const std::string &query); // the rows of the open list: the items that match

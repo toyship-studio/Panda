@@ -162,6 +162,7 @@ public:
     void update(double deltaTime) override;
     bool keyDown(KeyEvent &event) override;     // ↑/↓ — navigation, ←/→ — collapse/expand (Alt: the branch), Shift+↑/↓ — range
     bool pointerDown(PointerEvent &event) override; // click on an empty area (not on a row) — clear the selection
+    bool contextMenu(PointerEvent &event) override; // the menu of the empty area (the rows answer for themselves)
 
     bool canAcceptDrop(const DragInfo &drag) override;
     void dragUpdated(const DragInfo &drag) override;
@@ -205,7 +206,7 @@ private:
 
     void handleRowClicked(TreeItem item, bool additive, bool range);
     void handleDisclosureClicked(TreeItem item, bool wholeBranch);
-    void handleContextMenu(TreeItem item, Point position);
+    bool handleContextMenu(TreeItem item, Point position); // false — the tree has no menu
     void applySelectionToVisible();
     void selectSingle(TreeItem item);                   // select exactly one + make it the cursor/anchor + reveal it
     void selectRange(TreeItem anchor, TreeItem target); // select a range in the flat list [anchor..target]

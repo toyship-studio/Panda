@@ -4,21 +4,24 @@
 
 namespace PandaUI {
 
-SafeAreaView::SafeAreaView()
-    : m_appliedInsets() {
+SafeAreaView::SafeAreaView() {
     layout().setWidth(Length::percent(100.f));
     layout().setHeight(Length::percent(100.f));
     layout().setFlexGrow(1.f);
 }
 
-void SafeAreaView::viewWillCalculateLayout() {
+void SafeAreaView::contextAttached() {
+    applyInsets();
+}
+
+void SafeAreaView::safeAreaInsetsChanged() {
+    applyInsets();
+}
+
+void SafeAreaView::applyInsets() {
     Context *context = getContext();
     if (!context) { return; }
-
     const EdgeInsets insets = context->getSafeAreaInsets();
-    if (m_appliedInsets == insets) { return; }
-
-    m_appliedInsets = insets;
     layout().setPadding(Edge::Top, insets.top);
     layout().setPadding(Edge::Right, insets.right);
     layout().setPadding(Edge::Bottom, insets.bottom);

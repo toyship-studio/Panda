@@ -109,8 +109,9 @@ public:
     bool isOverridden() const {
         return m_overridden;
     }
-    // A right click on the row (its label, the space around the editor): what the form offers
-    // for this field. The point is in window coordinates.
+    // The menu of the row was asked for (View::contextMenu: the secondary button or a held finger
+    // on its label, on the space around the editor): what the form offers for this field. The
+    // point is in window coordinates.
     void setOnContextMenu(std::function<void(PropertyRow &, Point)> onContextMenu) {
         m_onContextMenu = std::move(onContextMenu);
     }
@@ -130,6 +131,7 @@ public:
     }
 
     bool pointerDown(PointerEvent &event) override;
+    bool contextMenu(PointerEvent &event) override;
     bool pointerMove(PointerEvent &event) override;
     bool pointerUp(PointerEvent &event) override;
     void interactionCancelled() override;

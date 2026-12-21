@@ -128,7 +128,7 @@ public:
     IconButton(const std::string &iconName, float iconSize, float buttonSize);
 
     void setOnClick(ClickCallback callback);
-    void setOnContextMenu(std::function<void()> callback); // RMB (context menu, e.g. Dock Left/Right)
+    void setOnContextMenu(std::function<void()> callback); // the menu of the button (e.g. Dock Left/Right)
     void setButtonSize(float width, float height);         // rectangular (e.g. transport 30×28)
     void setIconName(const std::string &name);     // change the icon (e.g. maximize ↔ restore)
     void setIconColor(PandaUI::ThemeColor rest);   // icon color at rest (default ThemeColor::textMuted)
@@ -143,7 +143,7 @@ public:
 private:
     void controlStateChanged(PandaUI::ControlState, PandaUI::ControlState) override;
     void performPrimaryAction() override;
-    bool pointerDown(PandaUI::PointerEvent &event) override; // RMB → m_onContextMenu, otherwise the base
+    bool contextMenu(PandaUI::PointerEvent &event) override; // → m_onContextMenu
     void themeChanged() override;
     void applyStyle();
 

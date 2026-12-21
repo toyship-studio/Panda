@@ -35,10 +35,13 @@ are applications on a backend, and `PandaUI/Readme.md` is the front page of its 
   is not there is asked of the host once (`setFontLoader`) before it falls back — the UI of a
   game rasterizes the weights of its default font as its texts first use them, at 40 px on a
   dense screen and 20 px on a plain one (`Bamboo::UI::WindowRegistry`); the editor registers all
-  of its faces at its start. `Control` is the interactive layer (state flags,
-  pointer tracking, actions). `Context` is the state of one UI context: it owns the root, the
-  overlays, the tooltip and the drag ghost, the layout and the draw list. `Window` is the window
-  abstraction over a context. A parent owns its children; lifetime is expressed by the tree.
+  of its faces at its start. A view that draws something of its own overrides
+  `draw(Rect frame)` and draws into the renderer of its context; the frame is its rectangle in
+  the window. `Control` is the interactive layer (state flags, pointer tracking, actions).
+  `Context` is the state of one UI context: it owns the root, the overlays, the passive layers
+  above them — views of the size of the window that take no pointer: the tooltip, the caption
+  of a drag —, the layout and the draw list. `Window` is the window abstraction over a context.
+  A parent owns its children; lifetime is expressed by the tree.
 - Layout: flex, padding, margin, gap, grow, intrinsic sizes. A Label measures text, an ImageView
   its texture, a ScrollView takes contentSize from its content view. Hard-coded sizes are a design
   decision only.
@@ -46,18 +49,41 @@ are applications on a backend, and `PandaUI/Readme.md` is the front page of its 
   one of the most important and complex parts of the library. A line ends at a space, or after a
   joint of a name or a path (`_`, `/`, `\`, a hyphen not before a digit, a point before a letter:
   `blocks_ | albedo.png`, `nightstand. | gltf`), the mark staying on the line; a word with no
-  such place is cut where the line is full.
+  such place is cut where the line is full. Every text is UTF-8 and an index into a text is an
+  index of a byte; one internal header reads and writes it (`src/PandaUI/Core/Utf8.hpp`), and a
+  byte that starts no character is drawn, and counted, as "?".
 - Input: pointer events that know their type (mouse, touch, pen), hover, scroll, key, text input,
   focus, pointer capture. Hit testing is in the core (`View::hitTest`): the topmost view under
   the pointer takes it. `setUserInteractionEnabled(false)` takes a view out with everything in
   it — a label or an icon inside a control; `setPassesPointerThrough(true)` takes out the view
   alone and leaves its subviews theirs — a layer that only places controls over something else,
-  where the pointer between the controls belongs to what is behind the layer. The focus owner is
-  in `Context`, with a Tab chain; modifiers travel in `PointerEvent` and in `ScrollEvent`. A `ScrollEvent` is a wheel, a two-finger swipe of a
-  trackpad (`isTrackpad`) or a pinch (`magnification`: the share the fingers moved apart by; the
-  delta is zero then). A swipe belongs to the view that took its first event
-  (`Context::handleScroll`): what moves under the pointer while it lasts — a form scrolling a
-  viewport under the fingers — does not take the rest of it.
+  where the pointer between the controls belongs to what is behind the layer. A disabled view
+  (`setEnabled(false)`) is not taken out: it takes no input and no focus, and nothing in it
+  does, but it is still what the pointer is over — its tooltip shows, and a press on it reaches
+  nothing behind it; what it does not take goes on to the views above it (a click on a disabled
+  button of a row is a click on the row). The focus owner is in `Context`, with a Tab chain;
+  modifiers travel in `PointerEvent` and in `ScrollEvent`. A `ScrollEvent` is a wheel, a
+  two-finger swipe of a trackpad (`isTrackpad`) or a pinch (`magnification`: the share the
+  fingers moved apart by; the delta is zero then). A swipe belongs to the view that took its
+  first event (`Context::handleScroll`): what moves under the pointer while it lasts — a form
+  scrolling a viewport under the fingers — does not take the rest of it.
+  A press knows which one in a row it is (`PointerEvent::clickCount`: 2 — a double click or a
+  double tap). The context counts it, for a mouse and a finger alike: a press of the same kind
+  within 0.35 s of the last and near it — 5 points for a mouse, 20 for a finger — is the next of
+  the chain; a finger that became a drag ends it. A control compares no times itself: a row is
+  activated, a tab pinned, a word taken by the count. `PointerEvent::isPrimaryButton` is the
+  press that acts — a finger, or the main button of a mouse.
+  The menu of a view is one request, however it is made (`View::contextMenu`): the secondary
+  button of a mouse, or a finger held still for half a second (`Context::LONG_PRESS`). The views
+  from the one under the pointer up are asked, nearest first; one that has a menu shows it and
+  answers, and the press is over with that. A view answers only when it has a menu, so a
+  secondary button no view answers is a press like any other (a viewport turns its camera with
+  it), and a held finger nobody answers stays the press it was. Before the menu a held finger is
+  offered as a long press (`View::longPress`): a view that does something with it takes the
+  finger from there on, as a text field does. A view that works with the finger it was pressed
+  with (`keepsTouch`) gets neither. The rows of a tree, the cells of a collection, the tabs, a
+  property row answer by their menu callbacks; there are no gesture recognizers to set up.
+  `PandaSmoke` ("what a press reaches") holds the rules of the disabled view and of the menu.
   A finger scrolls a list from anywhere in it: the press goes to what is under the finger at
   once (a button highlights), and once the finger moved 10 points (`TOUCH_SLOP`) the views from
   it up to the root are offered the finger, nearest first (`View::takesTouch`) — a `ScrollView`
@@ -68,23 +94,47 @@ are applications on a backend, and `PandaUI/Readme.md` is the front page of its 
   (`delaysContentTouches`, `touchesShouldCancel(in:)`), and a list of buttons scrolls there only
   from a quick swipe. A view that works with the moving finger keeps it (`View::keepsTouch`: a
   slider, a text field selecting, the color picker, a split divider) whichever way the finger
-  goes, so a slider or a text field in a list on a touch screen holds an up-and-down drag too
+  goes, so a slider in a list on a touch screen holds an up-and-down drag too
   (UIKit hands the view the gesture, `gestureRecognizerShouldBegin(_:)`, and its slider refuses
   only a swipe along it from the thumb); when such a list comes, `keepsTouch` gets the movement
   as `takesTouch` does. A finger that comes down on a list
   still moving (a point a frame or faster) stops it and presses nothing. A mouse drags a list
   only from its background, at once, as before. `PandaSmoke` ("a finger in a scroll view")
   holds these rules.
+  A finger gives the focus when it is lifted, and only if it stayed a press: one a scroll view
+  took focuses nothing, so a swipe over a form brings no keyboard up and takes none away. (A
+  mouse focuses at its press.)
+  A finger on a `TextField` says what it is after the down. Lifted within the slop it was a tap:
+  the caret goes there (a second and a third tap take the word and the line, as clicks do). Held
+  still for half a second (`View::longPress`) it selects the word under it and goes on selecting
+  by words — from then on the field keeps it. Moved first, it is neither: the list around the
+  field takes it, the caret and the selection stay as they were. A note of a screen and more in
+  a list scrolls from anywhere in its text. A mouse selects from its press.
+  The caret of the focused text stays in sight (`Context::revealCaret`, `TextInput::caretRect`):
+  after the layout of the frame every scroll view above the field moves as little as it takes
+  (`ScrollView::scrollToVisible`). A text field asks for it when its caret moves — typing,
+  deleting, the arrows, a tap, taking the focus; the context does it by itself when a layout
+  takes a caret that was in sight out of it (the window got lower, a keyboard came up, what is
+  above the text grew). A caret the user scrolled away from is left where it is. `PandaSmoke`
+  ("a finger on text in a scroll view") holds these rules.
+- Text input: a view that takes typed text is a `TextInput` (`Core/TextInput.hpp`, the
+  `UITextInput` of UIKit). It derives from it next to `View`, as `TextField` does; `View` itself
+  has nothing of text. The context asks the view that has the focus (`Context::focusedTextInput`):
+  what the user types goes to it and to no other view (`insertText` — a key is an event of the
+  focus chain, typed text is not), a key it leaves starts no hotkey, and its caret (`caretRect`)
+  is kept in sight. A text input of one's own gets all of this by deriving, and what an input
+  method will ask — the selection, the marked text — is added there, not to `View`.
 - TabView: `setEmptyView` is what the content area shows while there is no tab (a hint, a way
   to open something). A tab is dragged within its bar, to any bar of its drag group, or not at
   all (`TabDrag`). Choosing a tab gives the keyboard focus to its content
   (`focusSelectedContent`; a click on a tab does it), and coming back to a tab is coming back to
   the place: the focus goes to the view of that content that had it last
-  (`View::lastFocusedInside` — the context keeps it for every view above the one that takes the
-  focus, so it stays with the content wherever that is moved), and nothing is scrolled. A tab
+  (`Context::lastFocusedInside` — the context remembers the views that had the focus, so the
+  place stays with the content wherever that is moved), and nothing is scrolled. A tab
   that did not have the focus yet gives it to the first view that takes it, to a text field only
   when there is nothing else: choosing a tab is not the wish to type. A content that is to take
-  the focus as a whole — a form, a panel that only shows — is focusable itself.
+  the focus as a whole — a form, a panel that only shows — is focusable itself. A tab answers a
+  finger as it answers the main button: a tap chooses it, a second tap is its double click.
 - ScrollView: a real `contentOffset` within bounds plus a separate `overscrollOffset` layer
   (drawOffset is the sum), nonlinear overscroll, a spring return, inertia → bounce. macOS momentum
   events must be told apart and muted where they break the bounce. A scroll view that is not laid
@@ -102,7 +152,10 @@ are applications on a backend, and `PandaUI/Readme.md` is the front page of its 
   frame is acceptable; do not complicate things with dirty regions ahead of need.
 - The draw list of a frame has a fixed size (`MAX_VERTICES_COUNT` / `MAX_INDICES_COUNT` in
   `Rendering/DrawList.hpp`, asserted when geometry is written): the backend copies it whole into
-  the transient buffers of the frame. A view whose geometry grows with the data limits itself.
+  the transient buffers of the frame. Those are shared by every list of the frame and by the rest
+  of what the frame draws, so the cap of one list does not promise room for all: the backend on
+  Miren asks what is left first, and a list that does not fit is not drawn (the log says so
+  once). A view whose geometry grows with the data limits itself.
   The editor's viewport helper lines (collider outlines, tool halos) are such a view: only what is
   in view, detail by the size on screen, and the overlay fills the list at most to a half,
   dropping the tail of the lines, which come ordered by importance.
@@ -122,7 +175,23 @@ are applications on a backend, and `PandaUI/Readme.md` is the front page of its 
   A number field reads arithmetic as Unity, Godot and Blender do — "2*3", "(1 + 0.5) / 4", a
   comma as a decimal point ("1,5") — and takes the value when the expression is whole
   (`NumberField::evaluate`; `PandaSmoke`, "arithmetic in a number field").
-- `View::setHidden` keeps the place of a view in the layout; `setCollapsed` takes it out.
+- `View::setHidden` keeps the place of a view in the layout; `setCollapsed` takes it out. The
+  two are states of their own and neither undoes the other: `isHidden()` says the view is not
+  shown now, for either reason, and `isCollapsed()` which. A view shown or not with its place
+  given up is collapsed — not hidden with its display set by hand, and not taken out by the
+  display of its layout alone (`layout().setDisplay`): the context would go on updating such a
+  view, give it the focus by Tab and list it among the elements of the window.
+- The safe area of a window is said by its host (`Context::setSafeAreaInsets`). Every view of the
+  window, an overlay too, hears of a change (`View::safeAreaInsetsChanged`, as `themeChanged`),
+  and a `SafeAreaView` pads itself by the insets: when they change and when it joins a window.
+  No desktop shows it; `PandaSmoke` ("the safe area of a window") holds it.
+- Drag and drop with the mouse is one part of a context (`src/PandaUI/Runtime/DragSession`): a
+  press that moved 5 points becomes a drag when a view, from the pressed one up, gives a payload
+  (`View::prepareDrag`); the nearest view under the pointer that accepts it (`canAcceptDrop`)
+  hears `dragEntered` / `dragUpdated` / `dragExited` and gets the drop (`performDrop`); Escape
+  ends the drag with no drop. The payload holds the drag, the views do not — its source and its
+  target may leave the tree while it lasts. The caption at the cursor (`DragPayload::ghostText`)
+  is a passive layer of the context.
 - A tree opens and closes a whole branch with Alt (Option) — a click on the arrow or ←/→, as in the
   Finder (`TreeView::setBranchExpanded`).
 - `ListView` tells a row that was chosen (`setOnItemActivated`: a click, `activateSelected`)
@@ -203,7 +272,8 @@ label, a value and the traits — and nothing of it costs a view that is not ask
   label is a number. A view that was only given an id is an element of the role "view".
 - **The tree** (`Runtime/AccessibilityTree.hpp`). `accessibilityTree(context)` is a snapshot of
   everything the context shows, the lowest layer first (`Context::layers`: the root, the
-  overlays — popups, menus, modals — the tooltip). Plain containers are not in it: the elements
+  overlays — popups, menus, modals — and the passive layers: the tooltip, the caption of a drag,
+  of the roles "tooltip" and "dragGhost"). Plain containers are not in it: the elements
   inside one stand in its place. An element carries its frame and the part of it a press can
   reach (`visible`: what the frames of the views above leave — the rule of `View::hitTest`).
   Hidden views are not elements.
@@ -269,8 +339,13 @@ engine otherwise gives it.
   rounded mask of a command, straight alpha, no depth, a scissor per command; own the textures
   behind the `TextureHandle`s (RGBA8, the top row first; a handle that was destroyed draws
   white); lend the cursor, the clipboard (`setClipboardHooks`) and, for more than one window, a
-  `WindowHost`. A change of the draw list or of the event types is a change of every backend, and
-  a change of what the two programs draw is made twice: in the HLSL of
+  `WindowHost`. The size, the scale and the safe area may be said every frame: the context takes
+  only a value that is new to it, and a UI at rest lays nothing out (`PandaSmoke`, "a UI at
+  rest"). The clip of a command is in the points of the list, counted from its top left: the
+  scissor is that rectangle on the viewport the list is drawn into, and a command whose clip has
+  nothing inside the viewport is skipped — an empty scissor is not a way to say it (to Miren the
+  zero rectangle is no scissor). A change of the draw list or of the event types is a change of
+  every backend, and a change of what the two programs draw is made twice: in the HLSL of
   `backends/fern-miren/shaders` and in the GLSL inside the renderer of `backends/glfw-opengl`.
 - **`backends/fern-miren`** (target `PandaUIFernMiren`, namespace `PandaUI::FernMiren`) is
   PandaUI on the window and render libraries of the engine: the backend of the engine, of its
@@ -281,8 +356,13 @@ engine otherwise gives it.
   window or of a frame inside it), the cursor, the clipboard, and `Platform`: one context on one
   window. `Renderer` is the drawing: the two programs, the textures (from RGBA8 pixels, from a
   `Miren::TextureCreate` of any format, or a texture of the caller wrapped without a copy) and
-  the submit of a draw list into a view of Miren — a window or a texture; it is usable alone by a
-  program that feeds its contexts itself. The shaders (`shaders/`: `ui` and `ui_sdf`, a vertex
+  the submit of a draw list into a view of Miren — a window, a texture or a part of either: the
+  points of the list cover the viewport of the view, which the renderer asks Miren for
+  (`Miren::getViewport`), so a view that does not start at the corner of its target is drawn and
+  clipped where it is. Memory given to the renderer — the shaders, the pixels of a texture —
+  changes hands with the call, also when the call refuses (no pixels, no size, an unknown handle):
+  what is not passed on to Miren is released there. It is usable alone by a program that feeds
+  its contexts itself. The shaders (`shaders/`: `ui` and `ui_sdf`, a vertex
   and a fragment stage each, HLSL) write one color: a UI is drawn into a target with one color
   attachment. Miren takes shader text in the language of the graphics API of the build, so
   `Renderer::init` takes the two programs cooked, as `Miren::ProgramCreate`. Cooking is the work

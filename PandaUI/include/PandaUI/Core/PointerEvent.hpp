@@ -23,7 +23,10 @@ struct PointerEvent {
     Point position;
     Point delta;
     bool isPrimary = true;
-    int clickCount = 1; // 2 = double click (Context detects it by time+position of the previous mouse-down)
+    // Which press in a row this one is, the presses in one place and soon after each other
+    // (Context counts them, of a mouse and of a finger alike): 2 — a double click or a double tap,
+    // 3 — a triple one. A release and the moves before it carry the count of their press.
+    int clickCount = 1;
     // Keyboard modifiers at the moment of the event (as in KeyEvent). On macOS "command" is
     // isSuperDown, on Windows/Linux "multiple selection" is isControlDown.
     bool isShiftDown = false;
@@ -31,6 +34,12 @@ struct PointerEvent {
     bool isAltDown = false;
     bool isSuperDown = false;
     bool isHandled = false;
+
+    // The press that acts — clicks, selects, drags: of a finger, or of the main button of a
+    // mouse. The other buttons ask for a menu (View::contextMenu) or are a view's own to use.
+    bool isPrimaryButton() const {
+        return type == PointerType::Touch || button == PointerButton::Left;
+    }
 };
 
 struct ScrollEvent {

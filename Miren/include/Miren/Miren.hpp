@@ -19,6 +19,9 @@ FrameBufferHandle createFrameBuffer(FrameBufferSpecification specification);
 // reaches the returned value; the first frame() only publishes the queued read.
 uint32_t readFrameBuffer(FrameBufferHandle handle, int attachIndex, int x, int y, int width, int height, void *data);
 void deleteFrameBuffer(FrameBufferHandle handle);
+// The memory a creation is given (shaders, pixels, vertices, indices) changes hands with the
+// call: Miren releases it when it has used it, and at once when it refuses — no handle of the
+// kind is left to give, and the invalid one comes back.
 ProgramHandle createProgram(ProgramCreate create);
 void deleteProgram(ProgramHandle handle);
 TextureHandle createTexture(TextureCreate create);
@@ -65,6 +68,8 @@ void allocTransientVertexBuffer(TransientVertexBuffer *buffer, uint32_t size);
 uint32_t availTransientVertexBuffer();
 // Only next frame index buffer. Transient indices are always uint32_t.
 void allocTransientIndexBuffer(TransientIndexBuffer *buffer, uint32_t count);
+// Indices the transient index buffer of the frame can still give, by the same rule.
+uint32_t availTransientIndexBuffer();
 VertexLayoutHandle createVertexLayout(VertexBufferLayoutData data);
 VertexBufferHandle createVertexBuffer(Foundation::Memory vertices, uint32_t size, VertexLayoutHandle layoutHandle);
 VertexBufferHandle
@@ -83,7 +88,14 @@ uint32_t readTexture(TextureHandle handle, Foundation::Memory destination);
 // view inputs of this frame only (until frame()). A view is executed when it has draws or erases
 // something: a pass that was declared clears its target also when nothing was drawn into it.
 ViewId addView(const ViewDescription &description);
+// The viewport a view of this frame was made with; the zero rectangle — it named none and covers
+// its target. For the one who draws into a view somebody else made and has to count in the pixels
+// of its target (the scissor of a draw).
+Rect getViewport(ViewId id);
 void setState(uint32_t state);
+// The part of the target the draw may touch: in pixels of the target with the origin at the
+// bottom left, as the viewport of a view is given — and not counted from that viewport. The zero
+// rectangle is no scissor at all: a draw nothing of which is in sight is not submitted.
 void setScissorRect(Rect rect);
 // Depth bias of the draw call (shadow pass against acne): constant — in units of the
 // minimum step of the depth buffer, slope — the multiplier of the triangle slope.

@@ -100,7 +100,7 @@ public:
     }
 
 protected:
-    void draw(float, float) override {
+    void draw(Rect) override {
         if (m_lines.empty()) { return; }
         Context *context = getContext();
         if (!context) { return; }

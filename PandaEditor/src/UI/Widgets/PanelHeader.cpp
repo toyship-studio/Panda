@@ -59,7 +59,7 @@ void PanelHeader::addSubviews() {
     // Maximize button (fullscreen toggle of the zone) — rightmost; visible only when a handler is set.
     m_maximizeBtn = std::make_shared<IconButton>(Ic::Maximize, Ic::HeaderSize, 23.f);
     m_maximizeBtn->setTooltip("Toggle Fullscreen");
-    m_maximizeBtn->layout().setDisplay(Display::None);
+    m_maximizeBtn->setCollapsed(true);
     row->addSubview(m_maximizeBtn);
 
     addSubview(row);
@@ -78,7 +78,7 @@ void PanelHeader::setAccessory(std::shared_ptr<View> accessory) {
 
 void PanelHeader::setOnMaximize(std::function<void()> callback) {
     m_maximizeBtn->setOnClick(std::move(callback));
-    m_maximizeBtn->layout().setDisplay(Display::Flex);
+    m_maximizeBtn->setCollapsed(false);
 }
 
 void PanelHeader::setupLayout() {

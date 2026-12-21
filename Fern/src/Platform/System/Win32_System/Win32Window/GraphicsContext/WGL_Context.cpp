@@ -123,6 +123,13 @@ uint32_t WGL_Context::getDefaultFrameBufferId() {
     return 0;
 }
 
+Size WGL_Context::getDefaultFrameBufferSize() {
+    // The back buffer of a window is its client area, and this is a question any thread may ask.
+    RECT client = {};
+    if (!GetClientRect(m_window, &client)) { return {}; }
+    return Size(static_cast<float>(client.right - client.left), static_cast<float>(client.bottom - client.top));
+}
+
 void *WGL_Context::getProcAddress(const char *name) {
     return wglLoaderFunction(name); // the context is current on the calling thread (the renderer's)
 }

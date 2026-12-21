@@ -92,8 +92,7 @@ public:
         m_text->layout().setFlexGrow(placed ? 0.f : 1.f);
         m_text->layout().setFlexShrink(placed ? 0.f : 1.f);
         for (View *piece : {static_cast<View *>(m_place.get()), static_cast<View *>(m_rest.get())}) {
-            piece->setHidden(!placed);
-            piece->layout().setDisplay(placed ? Display::Flex : Display::None);
+            piece->setCollapsed(!placed);
         }
     }
 

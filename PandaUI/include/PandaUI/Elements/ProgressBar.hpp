@@ -41,7 +41,7 @@ public:
 
 protected:
     void update(double deltaTime) override;
-    void draw(float offsetX, float offsetY) override;
+    void draw(Rect frame) override;
     void themeChanged() override;
 
 private:

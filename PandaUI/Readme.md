@@ -31,7 +31,10 @@ and pull requests go to the engine repository.
   gradients, outlines, a font — so the same Button is an editor button and a button of a fantasy
   game.
 - **Input is events**: mouse, touch and trackpad pointers, the keyboard with a focus chain, text
-  input, drag and drop, files dropped from outside. A finger scrolls a list from anywhere in it.
+  input, drag and drop, files dropped from outside. A finger scrolls a list from anywhere in it,
+  its text included: a tap puts the caret, a long press selects. The caret of the text being
+  typed stays in sight. A double click is a double tap, and the menu of a row, a cell or a tab
+  opens by the secondary button and by a finger held still.
 - **Several windows**, each with a context of its own.
 - **Described for automation**: every element names its role, label and state, so a test presses
   a control by what it is, not by a point of a picture.
@@ -139,7 +142,8 @@ PandaUI knows nothing of a window system or a graphics API. A backend does four 
 
 1. **Feeds a context with events.** A `PandaUI::Context` is the UI of one window. The backend
    tells it the size of the window in points and the scale of the display
-   (`updateViewportSize`), and passes on what the window reports: `handlePointerDown`, `Up`,
+   (`updateViewportSize` — every frame, if that is simpler: a size the context has already
+   changes nothing), and passes on what the window reports: `handlePointerDown`, `Up`,
    `Move`, `handleScroll`, `handleKeyDown`, `Up`, `handleTextInput`, `dropFiles`. Key codes are
    those of GLFW.
 2. **Steps it and draws.** `Context::update(deltaTime)` returns true when the UI changed and a new
@@ -147,7 +151,9 @@ PandaUI knows nothing of a window system or a graphics API. A backend does four 
    (`Rendering/DrawList.hpp`) is vertices, 32-bit indices and commands; a command is a range of
    indices with a texture, a clip rectangle, a rounded mask and one of two primitives — textured
    triangles, or a rounded rectangle from its distance field. Two small shaders draw everything,
-   with straight alpha blending and no depth.
+   with straight alpha blending and no depth. The clip is in the points of the list, as the
+   vertices are: the backend makes it the scissor of the draw, in the pixels it draws into, and
+   skips a command whose clip has nothing in sight.
 3. **Owns the textures.** PandaUI holds abstract `TextureHandle`s. The backend makes a texture
    from RGBA8 pixels — for the font atlases (`FontAtlas::createFromMemory` takes the function) and
    for the images of the application — and finds it by the handle when a command names it.
@@ -190,8 +196,11 @@ renderer.render(context.getDrawList(), Miren::addView({.viewport = pixelsOfTheWi
 Miren::frame();
 ```
 
-`Renderer` alone draws a list into any view — a window, a texture — for a program that feeds its
+`Renderer` alone draws a list into any view — a window, a texture, a part of either: the list
+covers the viewport of the view, wherever in its target that is — for a program that feeds its
 contexts itself (`translate` of `Platform.hpp` turns one event of Fern into one of PandaUI).
+Shaders and pixels given to it change hands with the call: the renderer releases them, also when
+it refuses the call.
 
 Miren takes shader text in the language of the graphics API of the build, and the backend takes
 its two programs cooked: `Renderer::init(Miren::ProgramCreate textured, Miren::ProgramCreate

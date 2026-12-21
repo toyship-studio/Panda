@@ -1,7 +1,6 @@
 #include "PandaUI/Elements/ScrollView.hpp"
 
 #include "PandaUI/Core/Profile.hpp"
-#include "PandaUI/Core/ViewInternal.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -424,7 +423,7 @@ void ScrollView::updateContentLayout() {
     const bool inFlow =
         m_sizesToContent && m_automaticallyAdjustsContentSize && m_scrollDirection != ScrollDirection::Both;
     m_contentView->layout().setPositionType(inFlow ? PositionType::Relative : PositionType::Absolute);
-    YGNodeStyleSetOverflow(m_internal->ref, inFlow ? YGOverflowScroll : YGOverflowVisible);
+    layout().setOverflow(inFlow ? Overflow::Scroll : Overflow::Visible);
     if (inFlow) {
         layout().setFlexDirection(m_scrollDirection == ScrollDirection::Horizontal ? FlexDirection::Row : FlexDirection::Column);
     }

@@ -49,11 +49,10 @@ Size ImageView::intrinsicContentSize(Size) const {
     return m_texture ? m_texture.size : Size();
 }
 
-void ImageView::draw(float offsetX, float offsetY) {
+void ImageView::draw(Rect frame) {
     Context *context = getContext();
     if (!m_texture || !context) { return; }
 
-    const Rect frame = getFrame();
     const Size textureSize = m_texture.size;
     if (frame.size.width <= 0.f || frame.size.height <= 0.f || textureSize.width <= 0.f || textureSize.height <= 0.f) {
         return;
@@ -102,8 +101,8 @@ void ImageView::draw(float offsetX, float offsetY) {
         }
     }
 
-    const float x = offsetX + frame.origin.x + (frame.size.width - drawWidth) * 0.5f;
-    const float y = offsetY + frame.origin.y + (frame.size.height - drawHeight) * 0.5f;
+    const float x = frame.origin.x + (frame.size.width - drawWidth) * 0.5f;
+    const float y = frame.origin.y + (frame.size.height - drawHeight) * 0.5f;
 
     if (m_flipVertical) { std::swap(v0, v1); } // FBO render-to-texture arrives flipped in Y
 

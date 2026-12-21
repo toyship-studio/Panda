@@ -24,7 +24,8 @@ own: whoever takes Fern has it too.
 - **A command buffer** (`CommandBuffer.hpp`): typed commands written by one thread and read by
   another.
 - **A semaphore and thread names** (`Semaphore.hpp`, `Thread.hpp`): the two things `std::thread`
-  does not give on every platform.
+  does not give on every platform. A semaphore belongs to its process: the system is never told
+  its name, so programs running side by side do not meet in it.
 - **SHA-256** (`Hash/Sha256.hpp`): incremental, so a download is hashed while it is written.
 - **A file reader** (`IO/FileStreamReader.hpp`), `DEFER` (`Defer.hpp`) and `RevisionWatcher`
   (`RevisionWatcher.hpp`: "did the model change since I last looked").

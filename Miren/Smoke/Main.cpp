@@ -12,6 +12,10 @@
 //    order, trilinear filtering along depth (Texture3D + SamplerState), updateTextureRegion3D
 //    and a full re-upload via updateTexture. A sample at the point from the UBO fills the whole
 //    target.
+// 3) a view that names no viewport: it covers its target, whatever the size of the target is and
+//    whatever viewport the view before it had — in the same frame or at the end of the last one.
+//    Two targets of different sizes and the window in between; the targets are read back and
+//    compared to the pixel.
 //
 // Shaders are compiled at startup the same way as user shaders in the editor:
 // dxc → SPIR-V → spirv-cross (MSL/GLSL); D3D11 compiles HLSL itself.
@@ -413,6 +417,119 @@ int main(int argc, const char **argv) {
         sampleVolume("full update: texel (0,0,0)", glm::vec3(0.5f, 0.5f, 0.5f) * texel, 215, 215, 215);
         Miren::deleteTexture(volume);
         deleteMesh(screenQuad);
+    }
+
+    // ---- A view that names no viewport covers its target, whatever was drawn into before it.
+    std::printf("view without a viewport\n");
+    {
+        // A second target, of another size than the first one: 128×32 next to 64×64.
+        constexpr int WIDE_WIDTH = 128;
+        constexpr int WIDE_HEIGHT = 32;
+        Miren::TextureCreate wideCreate;
+        wideCreate.m_format = Miren::TextureFormat::RGBA8;
+        wideCreate.m_width = WIDE_WIDTH;
+        wideCreate.m_height = WIDE_HEIGHT;
+        wideCreate.m_wrap = Miren::CLAMP;
+        Miren::TextureHandle wideTarget = Miren::createTexture(wideCreate);
+        Miren::FrameBufferAttachment wideAttachments[1] = {wideTarget};
+        Miren::FrameBufferHandle wideFrameBuffer =
+            Miren::createFrameBuffer(Miren::FrameBufferSpecification(wideAttachments, 1));
+        // The middle half of clip space. Under a viewport over the whole target it is the middle
+        // half of the target to the pixel, whatever the size of the target is; under any other
+        // viewport it is not.
+        Mesh middleQuad =
+            createQuad(layout, {-0.5f, -0.5f, 0.5f}, {0.5f, -0.5f, 0.5f}, {0.5f, 0.5f, 0.5f}, {-0.5f, 0.5f, 0.5f});
+        const glm::mat4 identity(1.f);
+        auto drawMiddle = [&](Miren::ViewId viewId) {
+            Miren::addInputUniformBuffer("UBO_VERT", &identity, sizeof(identity));
+            Miren::setState(0);
+            Miren::setVertexBuffer(middleQuad.vertexBuffer);
+            Miren::setIndexBuffer(middleQuad.indexBuffer, 0, 6);
+            Miren::submit(viewId, flatProgram);
+        };
+        // A frame: the window, the two targets one after the other, and at the end a view with a
+        // small viewport of its own — what a renderer that keeps the viewport of the last view
+        // hands to the first view of the next frame.
+        auto encodeViews = [&](bool wideFirst) {
+            drawMiddle(Miren::addView({.clearColor = 0x202020ff}));
+            drawMiddle(
+                Miren::addView({
+                    .frameBuffer = wideFirst ? wideFrameBuffer : mainFrameBuffer,
+                    .clearColor = 0xff00ffff,
+                })
+            );
+            drawMiddle(
+                Miren::addView({
+                    .frameBuffer = wideFirst ? mainFrameBuffer : wideFrameBuffer,
+                    .clearColor = 0xff00ffff,
+                })
+            );
+            drawMiddle(
+                Miren::addView({
+                    .viewport = Miren::Rect(0, 0, 16, 16),
+                    .clearsColor = false,
+                    .clearsDepth = false,
+                })
+            );
+        };
+        // The pixels that are not what a viewport over the whole target makes them: the middle
+        // half filled, the rest as the view cleared it. The picture is the same upside down.
+        auto wrongPixels = [](const std::vector<uint8_t> &target, int width, int height) {
+            int wrong = 0;
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    const uint8_t *pixel = &target[(y * width + x) * 4];
+                    const bool inside = x >= width / 4 && x < width * 3 / 4 && y >= height / 4 && y < height * 3 / 4;
+                    const bool filled = pixel[0] == 0 && pixel[1] == 255 && pixel[2] == 0;
+                    const bool cleared = pixel[0] == 255 && pixel[1] == 0 && pixel[2] == 255;
+                    if (inside ? !filled : !cleared) { wrong++; }
+                }
+            }
+            return wrong;
+        };
+        std::vector<uint8_t> widePixels(WIDE_WIDTH * WIDE_HEIGHT * 4);
+        for (bool wideFirst : {true, false}) {
+            // Frames before the one that is read: its first views come after the last view of the
+            // frame before it.
+            for (int i = 0; i < 3; i++) {
+                encodeViews(wideFirst);
+                pumpFrame();
+            }
+            encodeViews(wideFirst);
+            std::fill(widePixels.begin(), widePixels.end(), 0);
+            std::fill(pixels.begin(), pixels.end(), 0);
+            Miren::readFrameBuffer(wideFrameBuffer, 0, 0, 0, WIDE_WIDTH, WIDE_HEIGHT, widePixels.data());
+            const uint32_t readyFrame =
+                Miren::readFrameBuffer(mainFrameBuffer, 0, 0, 0, TARGET_SIZE, TARGET_SIZE, pixels.data());
+            pumpFrame();
+            while (Miren::getFrameNumber() <= readyFrame) {
+                encodeViews(wideFirst);
+                pumpFrame();
+            }
+            const int wrongWide = wrongPixels(widePixels, WIDE_WIDTH, WIDE_HEIGHT);
+            const int wrongMain = wrongPixels(pixels, TARGET_SIZE, TARGET_SIZE);
+            const char *order = wideFirst ? "128x32 then 64x64" : "64x64 then 128x32";
+            std::printf(
+                "  [%s] %-18s 128x32: %d of %d pixels wrong\n",
+                wrongWide == 0 ? " OK " : "FAIL",
+                order,
+                wrongWide,
+                WIDE_WIDTH * WIDE_HEIGHT
+            );
+            std::printf(
+                "  [%s] %-18s 64x64: %d of %d pixels wrong\n",
+                wrongMain == 0 ? " OK " : "FAIL",
+                order,
+                wrongMain,
+                TARGET_SIZE * TARGET_SIZE
+            );
+            failures += (wrongWide != 0) + (wrongMain != 0);
+        }
+        pumpFrame();
+        pumpFrame();
+        Miren::deleteFrameBuffer(wideFrameBuffer);
+        Miren::deleteTexture(wideTarget);
+        deleteMesh(middleQuad);
     }
 
     // A couple of frames so that the render thread finishes its work before resources are deleted.

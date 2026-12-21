@@ -64,19 +64,18 @@ void ProgressBar::update(double deltaTime) {
     setNeedsDisplay();
 }
 
-void ProgressBar::draw(float offsetX, float offsetY) {
+void ProgressBar::draw(Rect frame) {
     Context *context = getContext();
     if (!context) { return; }
     UIRenderer &renderer = context->getRenderer();
 
-    const Rect frame = getFrame();
     const float w = frame.size.width;
     const float h = frame.size.height;
     if (w <= 0.f || h <= 0.f) { return; }
 
     const float radius = radiusFor(h);
-    const float baseX = offsetX + frame.origin.x;
-    const float baseY = offsetY + frame.origin.y;
+    const float baseX = frame.origin.x;
+    const float baseY = frame.origin.y;
 
     // The track is drawn by the surface (background + rounding). Here — only the fill on top.
     float fillX = 0.f;

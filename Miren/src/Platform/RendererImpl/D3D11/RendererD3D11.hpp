@@ -76,7 +76,9 @@ private:
     void viewChanged(View &view);
     void submit(RenderPass *draw, RenderPassInputs &viewInputs);
     void applyRenderStates(const RenderPass *draw, bool scissorEnabled);
-    uint32_t currentRenderTargetHeight();
+    // The size in pixels of the target of the current view: of the first attachment of its
+    // framebuffer, or of the back buffer of its window.
+    Size currentRenderTargetSize();
 
     Fern::GraphicsContext *m_defaultCtx;
     Fern::GraphicsContext *m_ctx;

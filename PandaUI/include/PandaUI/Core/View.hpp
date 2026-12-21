@@ -26,7 +26,6 @@ public:
     virtual ~View();
     /* ------------------------------ Life cycle ------------------------------ */
     virtual void update(double deltaTime) {}
-    virtual void viewWillCalculateLayout() {}
     virtual void viewDidCalculateLayout() {}
 
     /* ------------------------------ Hierarchy ------------------------------ */
@@ -52,25 +51,12 @@ public:
     const Layout &layout() const {
         return m_layout;
     }
-    void layoutReset();
+    // Shortcuts for a view placed by hand: its size, its origin in the superview, out of the flow,
+    // the insets from the edges of the superview. Everything else is layout().
     void layoutSetSize(Size size);
-    void layoutSetSizePercent(Size size);
     void layoutSetOrigin(Point point);
-    void layoutSetOriginPercent(Point point);
-    void layoutSetMargins(EdgeInsets margins);
-    void layoutSetRelative();
     void layoutSetAbsolute();
     void layoutSetInsetsFromParent(EdgeInsets insets);
-
-    /* ------------------------------ Transform ------------------------------ */
-    void setTransform(const glm::mat4 &transform) {
-        m_transform = transform;
-        setNeedsDisplay();
-    }
-    void resetTransform() {
-        m_transform = glm::mat4(1.f);
-        setNeedsDisplay();
-    }
     void setNeedsLayout();
     void setNeedsDisplay();
     // Draw offset relative to the layout position, without relayout (for animations/scroll).
@@ -101,12 +87,21 @@ public:
     }
     // Not drawn and not hit, the place in the layout is kept.
     void setHidden(bool hidden);
-    bool isHidden() const {
-        return m_isHidden;
-    }
-    // Hidden and out of the layout: the view takes no place until it is brought back (a row of a
-    // form that does not apply now, a banner with nothing to say).
+    // Not drawn, not hit and out of the layout: the view takes no place until it is brought back
+    // (a row of a form that does not apply now, a banner with nothing to say). The two are set
+    // apart and neither undoes the other: a view shows when it is neither hidden nor collapsed.
     void setCollapsed(bool collapsed);
+    bool isCollapsed() const {
+        return m_isCollapsed;
+    }
+    // Not shown now, for either reason.
+    bool isHidden() const {
+        return m_isHidden || m_isCollapsed;
+    }
+    // A disabled view takes no input — no press, no key, no scroll, no drop — and nothing in it
+    // does, nor takes the focus. It is still what the pointer is over: its tooltip shows, and a
+    // press on it reaches no view behind it; the events it does not take go on to the views
+    // above it (a click on a disabled button of a row is a click on the row).
     void setEnabled(bool enabled);
     bool isEnabled() const {
         return m_isEnabled;
@@ -119,23 +114,6 @@ public:
         return m_isFocused;
     }
     virtual bool canBecomeFocused() const;
-    // The view of this subtree — this one, or one inside it — that had the keyboard focus last;
-    // null when none had it, or when that view is gone. What a container gives the focus back to
-    // when its content is shown again (TabView), so that coming back is coming back to the place.
-    std::shared_ptr<View> lastFocusedInside() const {
-        return m_lastFocusedInside.lock();
-    }
-    // Text input field (TextField etc.). Key/accelerator routing uses this to avoid intercepting
-    // printable key combinations (e.g. Space) while the focus is in a text input.
-    virtual bool isTextInput() const {
-        return false;
-    }
-    // Popup content that grabs the keyboard as soon as it is shown (Menu). When a Popup is attached
-    // to the context, it focuses such content — arrows/Enter/Escape go to it instead of staying
-    // with the owner underneath the popup.
-    virtual bool wantsFocusWhenPresented() const {
-        return false;
-    }
     // false: the view and everything in it are no targets of the pointer, which goes to what is
     // behind them — a label or an icon inside a control, a decoration.
     void setUserInteractionEnabled(bool enabled);
@@ -224,17 +202,33 @@ public:
         return false;
     }
     // A view that works with the moving finger it was pressed with — a slider, text being selected
-    // — keeps it: no scroll view around it is offered the finger.
+    // — keeps it: no scroll view around it is offered the finger, and it is no long press.
     virtual bool keepsTouch() const {
+        return false;
+    }
+    // A finger that stood still on this view or on what it holds (Context::LONG_PRESS, within the
+    // slop) is offered to it, nearest view first. A view that does something with a held finger
+    // takes it (true): it gets the moves and the release of the finger from then on — text
+    // selects the word under it and goes on selecting — and what had the press lets go
+    // (interactionCancelled). A finger no view takes asks for a menu (contextMenu); one that gets
+    // none stays the press it was, and its release is still a click.
+    virtual bool longPress(PointerEvent &event) {
+        return false;
+    }
+    // The menu of what is here was asked for: the secondary button of a mouse went down, or a
+    // finger stood still and no view took it (longPress). The views are asked from the one under
+    // the pointer up; the first that answers (true) shows its menu at event.position, and the
+    // press is over with that — no view gets it as a pointerDown, and what had the press of the
+    // finger lets go. A view answers only when it has a menu to show (a list with no menu
+    // callback does not). Asked of no view that answers, the secondary button is a press like
+    // any other (a viewport turns its camera with it).
+    virtual bool contextMenu(PointerEvent &event) {
         return false;
     }
     virtual bool keyDown(KeyEvent &event) {
         return false;
     }
     virtual bool keyUp(KeyEvent &event) {
-        return false;
-    }
-    virtual bool textInput(TextInputEvent &event) {
         return false;
     }
 
@@ -261,8 +255,6 @@ public:
     // Called when attached to a Context (added to a shown hierarchy or as an overlay).
     virtual void contextAttached() {}
 
-    virtual void pointerEnter(PointerEvent &event) {}
-    virtual void pointerLeave(PointerEvent &event) {}
     virtual void hoverChanged(bool hovered) {}
     virtual void enabledChanged(bool enabled) {}
     virtual void focusChanged(bool focused) {}
@@ -273,9 +265,18 @@ public:
     virtual void themeChanged() {}
     // Calls themeChanged() for this view and its whole subtree.
     void propagateThemeChanged();
+    // The edges of the window the device covers have changed (Context::getSafeAreaInsets; the
+    // safeAreaInsetsDidChange of UIKit): a view that keeps its content off them places it anew
+    // (SafeAreaView). Every view of the window hears of it. A view that joins a window reads the
+    // insets of the moment in contextAttached.
+    virtual void safeAreaInsetsChanged() {}
 
 protected:
-    virtual void draw(float offsetX, float offsetY) {}
+    // What the view draws by itself, over its surface and under its subviews. `frame` is the view
+    // in the window as it is drawn now — its origin with every offset of the views above it (a
+    // scroll view moves its content so), and its size: what is drawn goes straight to the renderer
+    // in these coordinates.
+    virtual void draw(Rect frame) {}
     // Makes the view a measure-leaf (the Yoga measure function measures the content by
     // intrinsicContentSize). WARNING: such a view can NO LONGER have children — addSubview trips an
     // assert (see addSubview).
@@ -287,9 +288,8 @@ protected:
 private:
     void setContext(Context *context);
     void restyle(); // themeChanged(), stamped with the current theme generation
-    void resolveHierarchy();
     void updateHierarchy(double deltaTime);
-    void notifyWillCalculateLayout();
+    void propagateSafeAreaInsetsChanged();
     void calculateLayout();
     void applyCalculatedLayout();
     void configureYogaNode();
@@ -301,16 +301,15 @@ private:
     std::unique_ptr<ViewInternal> m_internal;
     View *m_superview;
     Context *m_context;
-    glm::mat4 m_transform;
     bool m_needsLayout;
     bool m_isHidden;
+    bool m_isCollapsed;
     bool m_isEnabled;
     bool m_isFocusable;
     bool m_isFocused;
     bool m_isUserInteractionEnabled;
     bool m_passesPointerThrough;
     bool m_isHovered;
-    std::weak_ptr<View> m_lastFocusedInside; // kept by the context: Context::setFocusedView
     Cursor m_cursor;
     std::string m_tooltip;
     std::string m_accessibilityId;
@@ -318,7 +317,6 @@ private:
     void render(float offsetX, float offsetY);
     friend class Layout;
     friend class Context;
-    friend class ScrollView;
 };
 
 } // namespace PandaUI

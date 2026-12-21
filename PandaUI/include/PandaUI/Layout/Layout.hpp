@@ -17,6 +17,15 @@ enum class PositionType {
     Absolute,
 };
 
+// What a container is to the layout when its content is longer than itself: Visible — the content
+// is squeezed into it (or sticks out); Scroll — the content is measured at its whole length along
+// the main axis, and the container takes as much of it as it is given room for (a scroll view that
+// sizes to its content).
+enum class Overflow {
+    Visible,
+    Scroll,
+};
+
 enum class FlexDirection {
     Column,
     Row,
@@ -73,14 +82,11 @@ struct Length {
 
 class Layout {
 public:
-    Layout();
     explicit Layout(View *view);
-
-    void bind(View *view);
-    void reset();
 
     void setDisplay(Display display);
     void setPositionType(PositionType positionType);
+    void setOverflow(Overflow overflow);
     void setFlexDirection(FlexDirection direction);
     void setFlexWrap(Wrap wrap);
     void setJustifyContent(Justify justify);
