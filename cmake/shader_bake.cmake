@@ -117,9 +117,23 @@ else ()
     set(PANDA_SHADER_TOOL_COMMAND "$<TARGET_FILE:MirenShaderTool>")
 endif ()
 
+# The two programs every UI of the engine is drawn with are the shaders of the PandaUI backend on
+# Fern and Miren (context/pandaui.md, "Backends"): they live with the backend and are baked here
+# with the engine's own, into panda-ui/ of the resources (Panda/UI/UIPrograms.hpp reads them).
+set(PANDA_UI_SHADER_SOURCE_ROOT "${PANDA_UI_DIRECTORY}/backends/fern-miren/shaders")
+
 function(_panda_get_shader_source_root SOURCE_FILE OUT_ROOT OUT_RELATIVE OUT_GROUP)
     set(PANDA_SHADER_SOURCE_ROOT "${PANDA_DIRECTORY}/resources")
     set(PANDA_EDITOR_SHADER_SOURCE_ROOT "${PANDA_ROOT_DIRECTORY}/PandaEditor/resources")
+
+    string(FIND "${SOURCE_FILE}" "${PANDA_UI_SHADER_SOURCE_ROOT}/" PANDA_UI_ROOT_POS)
+    if (NOT PANDA_UI_ROOT_POS EQUAL -1)
+        file(RELATIVE_PATH RELATIVE_PATH_VALUE "${PANDA_UI_SHADER_SOURCE_ROOT}" "${SOURCE_FILE}")
+        set(${OUT_ROOT} "${PANDA_UI_SHADER_SOURCE_ROOT}" PARENT_SCOPE)
+        set(${OUT_RELATIVE} "panda-ui/${RELATIVE_PATH_VALUE}" PARENT_SCOPE)
+        set(${OUT_GROUP} ENGINE PARENT_SCOPE)
+        return()
+    endif ()
 
     string(FIND "${SOURCE_FILE}" "${PANDA_SHADER_SOURCE_ROOT}/" PANDA_ROOT_POS)
     if (NOT PANDA_ROOT_POS EQUAL -1)
@@ -193,6 +207,7 @@ function(_panda_collect_engine_shader_sources OUT_VAR)
     endforeach ()
     file(GLOB_RECURSE PANDA_ENGINE_SHADER_SOURCES CONFIGURE_DEPENDS
         "${PANDA_DIRECTORY}/resources/*.hlsl"
+        "${PANDA_UI_SHADER_SOURCE_ROOT}/*.hlsl"
         "${PANDA_MODULES_DIRECTORY}/*/engine/resources/*.hlsl"
         ${APP_SHADER_GLOBS}
     )

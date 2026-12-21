@@ -2,8 +2,7 @@
 
 #include "Panda/GameLogic/Input.hpp"
 #include "Panda/ScriptEngine/InnerScriptHook.hpp"
-#include "Panda/UI/PandaUIFernHost.hpp"
-#include "Panda/UI/PandaUIMirenRenderer.hpp"
+#include "Panda/UI/UIPrograms.hpp"
 
 #include <Fern/Events/Event.hpp>
 #include <Fern/Fern.hpp>
@@ -11,6 +10,8 @@
 #include <Foundation/Profile.hpp>
 #include <Miren/Miren.hpp>
 #include <PandaUI/Core/Event.hpp>
+#include <PandaUIFernMiren/Platform.hpp>
+#include <PandaUIFernMiren/Renderer.hpp>
 
 #include <cstring>
 #include <filesystem>
@@ -70,8 +71,8 @@ namespace {
 
     // Lives as long as the process and is never destroyed: at exit the renderer it would release
     // its textures to is gone already. GameUI::shutdown releases them in time.
-    PandaUIMirenRenderer &renderer() {
-        static PandaUIMirenRenderer *instance = new PandaUIMirenRenderer();
+    PandaUI::FernMiren::Renderer &renderer() {
+        static PandaUI::FernMiren::Renderer *instance = new PandaUI::FernMiren::Renderer();
         return *instance;
     }
 
@@ -226,7 +227,7 @@ namespace {
     }
 
     void apiSetCursor(uint32_t cursor) {
-        Fern::setCursor(PandaUIFern::toFernCursor(static_cast<PandaUI::Cursor>(cursor)));
+        Fern::setCursor(PandaUI::FernMiren::toFernCursor(static_cast<PandaUI::Cursor>(cursor)));
     }
 
     uint32_t apiGetClipboardText(void *destination, uint32_t destinationSize) {
@@ -274,7 +275,7 @@ void GameUI::initialize() {
     if (m_initialized) { return; }
     m_initialized = true;
     if (s_initialized) { return; }
-    renderer().init();
+    renderer().init(UIPrograms::textured(), UIPrograms::rounded());
     // The main window draws after the tonemap, in display space, over the finished frame: in a
     // game that is the back buffer, in the editor the output of the Game viewport (viewOf).
     s_windows[MAIN_WINDOW_HANDLE] = {MAIN_WINDOW_HANDLE, m_window, false};
@@ -321,7 +322,7 @@ bool GameUI::handleEvent(Fern::Event *event) {
                                                     )
                                                   : PandaUI::Point(0.f, 0.f);
     PandaUI::Event uiEvent;
-    if (!PandaUIFern::translate(event, *entry->window, origin, uiEvent)) { return false; }
+    if (!PandaUI::FernMiren::translate(event, *entry->window, origin, uiEvent)) { return false; }
     fillWindowFields(*entry, uiEvent);
     return ExternalCalls::ui_HandleEvent(&uiEvent);
 }

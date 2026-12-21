@@ -8,6 +8,7 @@
 #include <Foundation/Logger.hpp>
 #include <Panda/Application/Application.hpp>
 #include <Panda/Assets/Base/AssetImporterBase.hpp>
+#include <Panda/UI/UIPrograms.hpp>
 #include <PandaUI/Core/View.hpp>
 
 #include <algorithm>
@@ -18,12 +19,6 @@
 #include <vector>
 
 namespace Panda {
-
-namespace {
-    PandaUI::TextureHandle makeFontAtlasTexture(void *userData, const PandaUI::FontAtlas::AtlasData &atlas) {
-        return static_cast<PandaUIMirenRenderer *>(userData)->createTextureRGBA8(atlas.rgbaPixels, atlas.width, atlas.height);
-    }
-} // namespace
 
 namespace {
     // The content of a window of the editor in a frame one point wide, of the color of the lines
@@ -57,7 +52,7 @@ namespace {
 void EditorUI::initialize(Fern::Window *window) {
     if (m_initialized) { return; }
     m_window = window;
-    m_renderer.init();
+    m_renderer.init(UIPrograms::textured(), UIPrograms::rounded());
     m_platform.init(window, m_context); // synchronizes the Context viewport size from the window
     m_initialized = true;
 }
@@ -241,8 +236,9 @@ void EditorUI::rasterizeFonts(std::vector<FontJob> &jobs) {
                 return PandaUI::FontAtlas::rasterizeFromMemory(memory, size, kFontPixelSize, faceIndex);
             },
             [this, &job](PandaUI::FontAtlas::CpuAtlas &&cpu) {
-                std::shared_ptr<PandaUI::FontAtlas> atlas =
-                    PandaUI::FontAtlas::createFromCpuAtlas(std::move(cpu), makeFontAtlasTexture, &m_renderer);
+                std::shared_ptr<PandaUI::FontAtlas> atlas = PandaUI::FontAtlas::createFromCpuAtlas(
+                    std::move(cpu), PandaUI::FernMiren::Renderer::createFontAtlasTexture, &m_renderer
+                );
                 for (std::shared_ptr<PandaUI::FontAtlas> *target : job.targets) { *target = atlas; }
             }
         );
@@ -334,6 +330,10 @@ PandaUI::FontFamily EditorUI::fontFamilyForAsset(uint32_t assetId, const std::ve
     m_context.setFontAtlas(atlas, PandaUI::FontWeight::Regular, family);
     if (replacing) { m_context.fontsChanged(); } // the texts drawn with the old face re-measure
     return family;
+}
+
+PandaUI::TextureHandle EditorUI::loadImage(const std::filesystem::path &path) {
+    return m_renderer.createTexture(AssetImporterBase::load2DTexture(path));
 }
 
 PandaUI::Gallery::Host EditorUI::galleryHost() {

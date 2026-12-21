@@ -70,6 +70,7 @@ set(PANDA_RUNTIME_PACKAGE_TARGETS
     Foundation
     PandaAsync
     PandaUI
+    PandaUIFernMiren
     PandaSDK
     box2d
     box3d
@@ -97,6 +98,7 @@ set(PANDA_RUNTIME_PACKAGE_LIB_NAMES
     Foundation
     PandaAsync
     PandaUI
+    PandaUIFernMiren
     PandaSDK
     box2d
     box3d

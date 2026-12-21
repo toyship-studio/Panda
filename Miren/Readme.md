@@ -34,6 +34,9 @@ pull requests go to the engine repository.
 - **Two threads**: the calls record commands on the thread of the application; `frame()` hands
   them to the render thread and waits for the frame before.
 
+Miren draws no text and no controls: [PandaUI](https://github.com/toyship-studio/PandaUI), the UI
+library of the engine, has a backend on Fern and Miren for that (`backends/fern-miren`).
+
 ## A frame
 
 ```cpp

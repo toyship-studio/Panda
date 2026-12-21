@@ -1,6 +1,4 @@
-#include "Panda/UI/PandaUIMirenRenderer.hpp"
-
-#include "Panda/Assets/Base/AssetImporterBase.hpp"
+#include "PandaUIFernMiren/Renderer.hpp"
 
 #include <Foundation/Profile.hpp>
 
@@ -10,13 +8,13 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace Panda {
+namespace PandaUI::FernMiren {
 
 namespace {
 
     // The clip of a command in the pixels of the target: PandaUI counts points from the top left,
     // Miren pixels from the bottom left.
-    Miren::Rect toMirenScissor(const PandaUI::Rect &rect, PandaUI::Size viewportSize, PandaUI::Size dpiScale) {
+    Miren::Rect toMirenScissor(const Rect &rect, Size viewportSize, Size dpiScale) {
         if (rect.size.width <= 0.f || rect.size.height <= 0.f || viewportSize.width <= 0.f ||
             viewportSize.height <= 0.f) {
             return Miren::Rect::zero();
@@ -45,7 +43,7 @@ namespace {
 
 } // namespace
 
-struct PandaUIMirenRenderer::Data {
+struct Renderer::Data {
     Miren::ProgramHandle shader;
     Miren::ProgramHandle sdfShader; // analytic rounded rectangles (RoundedSDF)
     Miren::VertexLayoutHandle vertexLayout;
@@ -55,8 +53,8 @@ struct PandaUIMirenRenderer::Data {
     uint64_t nextTextureId = 1;
     bool initialized = false;
 
-    PandaUI::TextureHandle add(Miren::TextureHandle native, PandaUI::Size size) {
-        PandaUI::TextureHandle texture;
+    TextureHandle add(Miren::TextureHandle native, Size size) {
+        TextureHandle texture;
         texture.id = nextTextureId++;
         texture.size = size;
         textures[texture.id] = native;
@@ -67,18 +65,24 @@ struct PandaUIMirenRenderer::Data {
     }
 };
 
-PandaUIMirenRenderer::PandaUIMirenRenderer()
+Renderer::Renderer()
     : m_data(std::make_unique<Data>()) {}
 
-PandaUIMirenRenderer::~PandaUIMirenRenderer() {
+Renderer::~Renderer() {
     shutdown();
 }
 
-void PandaUIMirenRenderer::init() {
-    if (m_data->initialized) { return; }
-    m_data->shader = Miren::createProgram(AssetImporterBase::loadShaderProgram("panda-ui/ui.vert", "panda-ui/ui.frag"));
-    m_data->sdfShader =
-        Miren::createProgram(AssetImporterBase::loadShaderProgram("panda-ui/ui_sdf.vert", "panda-ui/ui_sdf.frag"));
+void Renderer::init(Miren::ProgramCreate textured, Miren::ProgramCreate rounded) {
+    if (m_data->initialized) {
+        // The shaders changed hands with the call: a renderer that has its programs lets them go.
+        for (Miren::ProgramCreate *unused : {&textured, &rounded}) {
+            unused->m_vertexBinary.release();
+            unused->m_fragmentBinary.release();
+        }
+        return;
+    }
+    m_data->shader = Miren::createProgram(textured);
+    m_data->sdfShader = Miren::createProgram(rounded);
 
     Miren::VertexBufferLayoutData layoutData;
     layoutData.pushVec3(); // position
@@ -92,7 +96,7 @@ void PandaUIMirenRenderer::init() {
     m_data->initialized = true;
 }
 
-void PandaUIMirenRenderer::shutdown() {
+void Renderer::shutdown() {
     if (!m_data->initialized) { return; }
     if (m_data->shader.isValid()) { Miren::deleteProgram(m_data->shader); }
     if (m_data->sdfShader.isValid()) { Miren::deleteProgram(m_data->sdfShader); }
@@ -103,8 +107,7 @@ void PandaUIMirenRenderer::shutdown() {
     *m_data = Data{};
 }
 
-PandaUI::TextureHandle
-PandaUIMirenRenderer::createTextureRGBA8(const uint8_t *pixels, uint16_t width, uint16_t height) {
+TextureHandle Renderer::createTextureRGBA8(const uint8_t *pixels, uint16_t width, uint16_t height) {
     if (!pixels || width == 0 || height == 0) { return {}; }
     Miren::TextureCreate create;
     create.m_format = Miren::TextureFormat::RGBA8;
@@ -115,25 +118,21 @@ PandaUIMirenRenderer::createTextureRGBA8(const uint8_t *pixels, uint16_t width, 
     return createTexture(std::move(create));
 }
 
-PandaUI::TextureHandle PandaUIMirenRenderer::createTexture(Miren::TextureCreate create) {
+TextureHandle Renderer::createTexture(Miren::TextureCreate create) {
     if (!create.m_data.data || create.m_width == 0 || create.m_height == 0) { return {}; }
     applySampling(create);
-    const PandaUI::Size size(static_cast<float>(create.m_width), static_cast<float>(create.m_height));
+    const Size size(static_cast<float>(create.m_width), static_cast<float>(create.m_height));
     return m_data->add(Miren::createTexture(create), size);
 }
 
-PandaUI::TextureHandle PandaUIMirenRenderer::createTextureFromStaticResource(const std::filesystem::path &path) {
-    return createTexture(AssetImporterBase::load2DTexture(path));
-}
-
-PandaUI::TextureHandle PandaUIMirenRenderer::wrapNativeTexture(Miren::TextureHandle native, PandaUI::Size size) {
+TextureHandle Renderer::wrapNativeTexture(Miren::TextureHandle native, Size size) {
     if (!native.isValid()) { return {}; }
-    const PandaUI::TextureHandle texture = m_data->add(native, size);
+    const TextureHandle texture = m_data->add(native, size);
     m_data->wrapped.insert(texture.id);
     return texture;
 }
 
-bool PandaUIMirenRenderer::replaceTexture(PandaUI::TextureHandle handle, Miren::TextureCreate create) {
+bool Renderer::replaceTexture(TextureHandle handle, Miren::TextureCreate create) {
     auto it = m_data->textures.find(handle.id);
     if (it == m_data->textures.end() || !create.m_data.data || create.m_width == 0 || create.m_height == 0) {
         return false;
@@ -146,22 +145,26 @@ bool PandaUIMirenRenderer::replaceTexture(PandaUI::TextureHandle handle, Miren::
     return true;
 }
 
-void PandaUIMirenRenderer::destroyTexture(PandaUI::TextureHandle handle) {
+void Renderer::destroyTexture(TextureHandle handle) {
     auto it = m_data->textures.find(handle.id);
     if (it == m_data->textures.end()) { return; }
     m_data->release(handle.id, it->second);
     m_data->textures.erase(it);
 }
 
-void PandaUIMirenRenderer::render(const PandaUI::DrawListView &drawList, Miren::ViewId view) {
-    PANDA_PROFILE_SCOPE_N("PandaUIMirenRenderer::render");
+TextureHandle Renderer::createFontAtlasTexture(void *renderer, const FontAtlas::AtlasData &atlas) {
+    return static_cast<Renderer *>(renderer)->createTextureRGBA8(atlas.rgbaPixels, atlas.width, atlas.height);
+}
+
+void Renderer::render(const DrawListView &drawList, Miren::ViewId view) {
+    PANDA_PROFILE_SCOPE_N("PandaUI::FernMiren::Renderer::render");
     if (!m_data->initialized || drawList.verticesCount == 0 || drawList.indicesCount == 0 ||
         drawList.commandsCount == 0) {
         return;
     }
 
     Miren::TransientVertexBuffer tvb;
-    const uint32_t vbSize = drawList.verticesCount * static_cast<uint32_t>(sizeof(PandaUI::DrawVertex));
+    const uint32_t vbSize = drawList.verticesCount * static_cast<uint32_t>(sizeof(DrawVertex));
     Miren::allocTransientVertexBuffer(&tvb, vbSize);
     std::memcpy(tvb.data, drawList.vertices, vbSize);
 
@@ -170,8 +173,8 @@ void PandaUIMirenRenderer::render(const PandaUI::DrawListView &drawList, Miren::
     std::memcpy(tib.data, drawList.indices, drawList.indicesCount * sizeof(uint32_t));
 
     for (uint32_t i = 0; i < drawList.commandsCount; ++i) {
-        const PandaUI::DrawCommand &command = drawList.commands[i];
-        const bool isSdf = command.primitive == PandaUI::DrawPrimitive::RoundedSDF;
+        const DrawCommand &command = drawList.commands[i];
+        const bool isSdf = command.primitive == DrawPrimitive::RoundedSDF;
         const Miren::ProgramHandle program = isSdf ? m_data->sdfShader : m_data->shader;
 
         Miren::TextureHandle texture;
@@ -185,7 +188,7 @@ void PandaUIMirenRenderer::render(const PandaUI::DrawListView &drawList, Miren::
         Miren::setState(MIREN_STATE_BLEND);
         Miren::addInputUniformBuffer("UBO", &drawList.viewProjection[0][0], sizeof(glm::mat4));
         // The rounded clip of the command (zero when none): the shaders fade the pixels outside it.
-        Miren::addInputUniformBuffer("MASK", &command.mask, sizeof(PandaUI::DrawCommand::Mask));
+        Miren::addInputUniformBuffer("MASK", &command.mask, sizeof(DrawCommand::Mask));
         if (!isSdf) { Miren::addInputTexture("u_texture", texture); }
         Miren::setVertexLayout(m_data->vertexLayout);
         Miren::setVertexBuffer(tvb.handle, tvb.startVertex);
@@ -201,4 +204,4 @@ void PandaUIMirenRenderer::render(const PandaUI::DrawListView &drawList, Miren::
     }
 }
 
-} // namespace Panda
+} // namespace PandaUI::FernMiren

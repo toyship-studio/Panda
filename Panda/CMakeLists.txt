@@ -37,8 +37,9 @@ target_link_libraries(Panda Foundation)
 # Dependencies - PandaAsync job scheduler
 target_link_libraries(Panda PandaAsync)
 
-# Dependencies - PandaUI draw/event ABI
-target_link_libraries(Panda PandaUI)
+# Dependencies - PandaUI draw/event ABI, and its backend on Fern and Miren: the input and the
+# drawing of every UI of the engine (PandaUI/backends/fern-miren)
+target_link_libraries(Panda PandaUI PandaUIFernMiren)
 
 # Dependencies - Rain
 target_link_libraries(Panda Rain)

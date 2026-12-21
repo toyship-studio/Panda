@@ -158,6 +158,7 @@ set(PANDA_SDK_PACKAGED_FILE_GLOBS
         ${PANDA_ROOT_DIRECTORY}/THIRD_PARTY_NOTICES.txt
         ${PROJECT_SOURCE_DIR}/cmake/PandaPackage.cmake
         ${PANDA_UI_DIRECTORY}/include/PandaUI/*
+        ${PANDA_UI_DIRECTORY}/backends/fern-miren/include/PandaUIFernMiren/*
         ${PANDA_ASYNC_DIRECTORY}/include/PandaAsync/*
         ${PANDA_DIRECTORY}/include/Panda/*
         ${FOUNDATION_DIRECTORY}/include/Foundation/*
@@ -203,12 +204,14 @@ add_custom_command(OUTPUT ${PANDA_SDK_PACKAGE_DIR}/.package.stamp
 
         # === 1c. Engine and dependency headers (the game export builds modules from sources) ===
         COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/Panda
+        COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/PandaUIFernMiren
         COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/Foundation
         COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/Miren
         COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/Fern
         COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/Rain
         COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/rapidjson
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${PANDA_DIRECTORY}/include/Panda ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/Panda
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${PANDA_UI_DIRECTORY}/backends/fern-miren/include/PandaUIFernMiren ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/PandaUIFernMiren
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${FOUNDATION_DIRECTORY}/include/Foundation ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/Foundation
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${MIREN_DIRECTORY}/include/Miren ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/Miren
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${FERN_DIRECTORY}/include/Fern ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/Fern
@@ -260,7 +263,6 @@ add_custom_command(OUTPUT ${PANDA_SDK_PACKAGE_DIR}/.package.stamp
                 ${PANDA_DIRECTORY}/resources
                 ${PANDA_SDK_COMMON_RESOURCES_DIR}
         COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_COMMON_RESOURCES_DIR}/default-shaders
-        COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_COMMON_RESOURCES_DIR}/panda-ui
         COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_SHADER_RESOURCES_DIR}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${PANDA_SDK_SHADER_RESOURCES_DIR}
         COMMAND ${CMAKE_COMMAND} -E copy_directory

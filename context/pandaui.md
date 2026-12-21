@@ -5,17 +5,19 @@ UIKit / AppKit than to immediate-mode ImGui. Code: `PandaUI/` (structure: `Core`
 `Layout`, `Rendering`, `Runtime`); the gallery is `PandaUI/examples/gallery/` — a library of pure
 PandaUI the editor shows in a tab (Help → UI Gallery) and the standalone example runs on a backend.
 The folder is complete without the engine, the way Dear ImGui is: `PandaUI/backends/` draws it
-and feeds it events for an application that does not stand on the engine, `PandaUI/examples/` are
-such applications, and `PandaUI/Readme.md` is the front page of its mirror ("Outside the engine"
-below).
+and feeds it events — on GLFW and OpenGL for an application that stands on nothing of the engine,
+on Fern and Miren for the engine itself and for whoever draws with Miren —, `PandaUI/examples/`
+are applications on a backend, and `PandaUI/Readme.md` is the front page of its mirror
+("Backends" below).
 
 ## Principles and independence
 
 - The UI is a tree of stable objects with lifetime and state. Layout follows the Yoga model.
   Input is events, not polling. Rendering produces draw data, and the backend decides how to draw
   it.
-- PandaUI does not depend on Panda, Miren, Fern or Foundation, does not log, and stores abstract
-  texture handles. Backend integration lives outside PandaUI.
+- The library (the target `PandaUI`) does not depend on Panda, Miren, Fern or Foundation, does
+  not log, and stores abstract texture handles. What joins it to a window and to a graphics API
+  is a backend: a target of its own in `PandaUI/backends/`, which the library never links.
 - **Universality.** Only universal elements go into the library (Button, Toggle, TextField,
   Combobox, TreeView, Menu, Popup and so on). Editor-specific widgets (those that know about
   Entity, Asset or ScriptFieldType) live in `PandaEditor/src/UI/` (namespace `Editor`: panels in
@@ -224,14 +226,22 @@ label, a value and the traits — and nothing of it costs a view that is not ask
 
 ## Integration
 
-- PandaUI knows neither Fern nor Miren; the engine joins them once, for every host of a context
-  (`Panda/include/Panda/UI/`). `PandaUIFern::translate` turns an event of a window into a
-  `PandaUI::Event` — which `Context::handleEvent` dispatches — and maps the cursor and the
-  clipboard; `PandaUIMirenRenderer` holds the two UI programs and the textures behind the PandaUI
-  handles and submits a draw list into a view. On top of the pair there are two hosts and no
-  third: `PandaUIFernHost` for a context that lives in the process (the editor's `EditorUI`, any
-  tool built on the engine), and `GameUI` for the UI of a game, whose contexts live in the script
-  bundle and reach the same pair through the `ui_*` entries of the script ABI.
+- The library knows neither Fern nor Miren; its backend `PandaUI/backends/fern-miren` joins them
+  once, for every host of a context ("Backends" below). `PandaUI::FernMiren::translate` turns an
+  event of a window into a `PandaUI::Event` — which `Context::handleEvent` dispatches — and maps
+  the cursor and the clipboard; `PandaUI::FernMiren::Renderer` holds the two UI programs and the
+  textures behind the PandaUI handles and submits a draw list into a view. On top of the pair
+  there are two hosts and no third: `PandaUI::FernMiren::Platform` for a context that lives in
+  the process (the editor's `EditorUI`, any tool built on the engine), and `GameUI` for the UI of
+  a game, whose contexts live in the script bundle and reach the same pair through the `ui_*`
+  entries of the script ABI.
+- The backend knows nothing of the engine, and the engine adds one thing to it: the programs. The
+  shader bake of the engine cooks the shaders of the backend with its own, into `panda-ui/` of
+  the resources of an application, and `Panda::UIPrograms` (`Panda/UI/UIPrograms.hpp`) reads
+  them: the editor, `GameUI` and a tool built on the engine start their renderer with
+  `renderer.init(UIPrograms::textured(), UIPrograms::rounded())`. A picture of the resources as a
+  UI texture is the caller's two calls (`AssetImporterBase::load2DTexture`,
+  `Renderer::createTexture`), not a method of the renderer.
 - The gallery is pure PandaUI too. What it needs from an application — textures from pixels, the
   logo image, a serif face for its "Fantasy" skin, extra windows, a theme switch — comes through
   `PandaUI::Gallery::Host` (`examples/gallery/include/PandaUIGallery/Gallery.hpp`); a capability
@@ -247,21 +257,38 @@ label, a value and the traits — and nothing of it costs a view that is not ask
 - Editor panels follow MVC with explicit Input / Output; the contract is in
   `context/architecture.md`.
 
-## Outside the engine
+## Backends
 
 The folder `PandaUI/` builds alone (`cmake -S PandaUI -B build`), as its read-only mirror
 `toyship-studio/PandaUI` does (`context/infrastructure.md`, decision 12), and then brings what the
 engine otherwise gives it.
 
-- **What a backend is.** Four duties, the ones the engine does once over Fern and Miren: feed a
-  `Context` with the size of its window and the events of it; step it and draw its draw list when
-  `Context::update` says there is a new one — two programs (textured triangles, and the rounded
-  rectangle from its distance field), both with the rounded mask of a command, straight alpha, no
-  depth, a scissor per command; own the textures behind the `TextureHandle`s (RGBA8, the top row
-  first; a handle that was destroyed draws white); lend the cursor, the clipboard
-  (`setClipboardHooks`) and, for more than one window, a `WindowHost`. A change of the draw list,
-  of a shader of `Panda/resources/panda-ui/` or of the event types is a change of every backend:
-  the one of the engine and the ones of `PandaUI/backends/`.
+- **What a backend is.** Four duties: feed a `Context` with the size of its window and the events
+  of it; step it and draw its draw list when `Context::update` says there is a new one — two
+  programs (textured triangles, and the rounded rectangle from its distance field), both with the
+  rounded mask of a command, straight alpha, no depth, a scissor per command; own the textures
+  behind the `TextureHandle`s (RGBA8, the top row first; a handle that was destroyed draws
+  white); lend the cursor, the clipboard (`setClipboardHooks`) and, for more than one window, a
+  `WindowHost`. A change of the draw list or of the event types is a change of every backend, and
+  a change of what the two programs draw is made twice: in the HLSL of
+  `backends/fern-miren/shaders` and in the GLSL inside the renderer of `backends/glfw-opengl`.
+- **`backends/fern-miren`** (target `PandaUIFernMiren`, namespace `PandaUI::FernMiren`) is
+  PandaUI on the window and render libraries of the engine: the backend of the engine, of its
+  editor and of the games, and of an application that draws with Miren without the engine. It
+  links `PandaUI` and `Miren` (Fern, Foundation and PandaAsync come with Miren) and nothing of
+  `Panda`: being a library of its own is what holds that. `Platform.hpp` is the side of the
+  window — `translate` (an event of a window of Fern as a PandaUI event, in the points of the
+  window or of a frame inside it), the cursor, the clipboard, and `Platform`: one context on one
+  window. `Renderer` is the drawing: the two programs, the textures (from RGBA8 pixels, from a
+  `Miren::TextureCreate` of any format, or a texture of the caller wrapped without a copy) and
+  the submit of a draw list into a view of Miren — a window or a texture; it is usable alone by a
+  program that feeds its contexts itself. The shaders (`shaders/`: `ui` and `ui_sdf`, a vertex
+  and a fragment stage each, HLSL) write one color: a UI is drawn into a target with one color
+  attachment. Miren takes shader text in the language of the graphics API of the build, so
+  `Renderer::init` takes the two programs cooked, as `Miren::ProgramCreate`. Cooking is the work
+  of whoever builds the application, with what cooks its other shaders (the engine:
+  `cmake/shader_bake.cmake`; `Miren/Readme.md`, "Shaders"); the folder keeps no cooked copy that
+  could fall behind its source.
 - **`backends/glfw-opengl`** (target `PandaUIGlfwOpenGL`, namespace `PandaUI::GlfwOpenGL`) is
   PandaUI on GLFW and OpenGL 3.3 core. `Renderer` knows nothing of windows: the two programs in
   GLSL 330, the textures, the draw of a list into the framebuffer that is bound — usable alone by
@@ -281,21 +308,32 @@ engine otherwise gives it.
   `--screenshot <file.png>` writes its picture from a hidden window and leaves: the way a change
   of the backend or of the gallery is looked at without the editor. The faces the examples load
   are in `examples/fonts`.
-- **CMake.** The options `PANDAUI_BUILD_BACKENDS`, `PANDAUI_BUILD_EXAMPLES` and
-  `PANDAUI_BUILD_GALLERY` default to `PROJECT_IS_TOP_LEVEL`; inside the engine the root switches
-  the gallery on with the editor and the other two stay off. A dependency is taken only when its
-  target is not there yet: inside the engine `glm` and `yogacore` are the engine's and `glad` is
-  Miren's, alone GLM, Yoga and GLFW are fetched at pinned tags (GLM `1.0.1` — the version the engine vendors has
-  no tag —, Yoga `v3.1.0`, GLFW `3.4`, for X11 unless `GLFW_BUILD_WAYLAND` is set). stb_truetype
-  lives in `PandaUI/Vendor`, the loader generated by glad in `backends/glfw-opengl/Vendor`; the
-  example fetches `stb_image.h` and `stb_image_write.h` at a pinned commit, checked by hash.
+- **CMake.** The options `PANDAUI_BUILD_BACKENDS` (the backend on GLFW and OpenGL),
+  `PANDAUI_BUILD_EXAMPLES` and `PANDAUI_BUILD_GALLERY` default to `PROJECT_IS_TOP_LEVEL`; inside
+  the engine the root switches the gallery on with the editor and the other two stay off.
+  `PANDAUI_BUILD_FERN_MIREN` is off until asked for: the engine root asks for it, and so does the
+  `Mirrors` workflow, where the folder is alone and the backend fetches Miren from its mirror as
+  any neighbour library is fetched (`context/infrastructure.md`, decision 12). A dependency is
+  taken only when its target is not there yet: inside the engine `glm` and `yogacore` are the
+  engine's and `glad` is Miren's, alone GLM, Yoga and GLFW are fetched at pinned tags (GLM `1.0.1`
+  — the version the engine vendors has no tag —, Yoga `v3.1.0`, GLFW `3.4`, for X11 unless
+  `GLFW_BUILD_WAYLAND` is set). stb_truetype lives in `PandaUI/Vendor`, the loader generated by
+  glad in `backends/glfw-opengl/Vendor`; the example fetches `stb_image.h` and `stb_image_write.h`
+  at a pinned commit, checked by hash.
 
 ## Open items
 
 The backend of `PandaUI/backends/glfw-opengl` has run on macOS only: its Windows and Linux paths
 were compiled against the headers of those systems and wait for a first run there. The `Mirrors`
-workflow builds the folder with its backend and its example on the three systems before it
+workflow builds the folder with its backends and its example on the three systems before it
 publishes (`context/infrastructure.md`, decision 12) — a build, not a window that was looked at.
+
+`PandaUI/backends/fern-miren` outside the engine: the folder has no example application on it and
+no way of its own to cook the two programs. Direct3D 11 takes the HLSL of `shaders/` as it is;
+for Metal and OpenGL an application cooks it with slangc and SPIRV-Cross, as the engine does —
+the tool of the engine that wraps the two (`MirenTools`) has no mirror. An example would need the
+cooked text of every graphics API kept next to the source, the way the cube of Miren keeps its
+own.
 
 Anti-aliasing of fills and lines; scrolling of tall modal content (the content is squeezed into
 the window today); virtualization of `ListView`; clipboard and IME basics; accessibility for

@@ -77,6 +77,7 @@ _panda_sdk_add_static_library(PandaSDK::Rain Rain)
 _panda_sdk_add_static_library(PandaSDK::Foundation Foundation)
 _panda_sdk_add_static_library(PandaSDK::PandaAsync PandaAsync)
 _panda_sdk_add_static_library(PandaSDK::PandaUI PandaUI)
+_panda_sdk_add_static_library(PandaSDK::PandaUIFernMiren PandaUIFernMiren)
 _panda_sdk_add_static_library(PandaSDK::PandaSDK PandaSDK)
 _panda_sdk_add_static_library(PandaSDK::box2d box2d)
 _panda_sdk_add_static_library(PandaSDK::box3d box3d)
@@ -96,6 +97,7 @@ endif()
 
 set(_PANDA_RUNTIME_LINK_LIBRARIES
     PandaSDK::Panda
+    PandaSDK::PandaUIFernMiren
     PandaSDK::PandaSDK
     PandaSDK::PandaUI
     PandaSDK::Miren

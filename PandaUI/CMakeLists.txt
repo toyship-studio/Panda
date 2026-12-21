@@ -6,10 +6,13 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # The folder builds on its own (this folder alone, as in the read-only mirror toyship-studio/PandaUI)
 # and inside the engine alike. The library is complete the way Dear ImGui is: the backends and the
-# example applications live in this folder and are built when it is the top-level project; inside
-# the engine the backend is the engine's own (Miren and Fern) and the editor shows the gallery.
+# example applications live in this folder. The backend on GLFW and OpenGL and the examples are
+# built when the folder is the top-level project; the backend on Fern and Miren is the one the
+# engine draws its UI with, so the engine root asks for it, and it is built elsewhere when asked
+# for. Inside the engine the editor shows the gallery.
 option(PANDAUI_BUILD_GALLERY "Build the PandaUI gallery library (examples/gallery)" ${PROJECT_IS_TOP_LEVEL})
-option(PANDAUI_BUILD_BACKENDS "Build the PandaUI backends (backends/)" ${PROJECT_IS_TOP_LEVEL})
+option(PANDAUI_BUILD_BACKENDS "Build the PandaUI backend on GLFW and OpenGL (backends/glfw-opengl)" ${PROJECT_IS_TOP_LEVEL})
+option(PANDAUI_BUILD_FERN_MIREN "Build the PandaUI backend on Fern and Miren (backends/fern-miren); Miren is fetched from its mirror when the target is absent" OFF)
 option(PANDAUI_BUILD_EXAMPLES "Build the PandaUI example applications (examples/)" ${PROJECT_IS_TOP_LEVEL})
 
 # What the library stands on. Inside the engine the targets are there already (the Vendor of the
@@ -68,10 +71,14 @@ if (PANDAUI_BUILD_GALLERY OR PANDAUI_BUILD_EXAMPLES)
     add_subdirectory(examples/gallery)
 endif ()
 
-# Backends: what draws a PandaUI draw list and feeds a context with the events of a window, for an
-# application that does not stand on the engine.
+# Backends: what draws a PandaUI draw list and feeds a context with the events of a window.
+# glfw-opengl stands on nothing of the engine; fern-miren stands on its window and render
+# libraries, which are useful on their own too.
 if (PANDAUI_BUILD_BACKENDS OR PANDAUI_BUILD_EXAMPLES)
     add_subdirectory(backends/glfw-opengl)
+endif ()
+if (PANDAUI_BUILD_FERN_MIREN)
+    add_subdirectory(backends/fern-miren)
 endif ()
 
 # The example applications: the gallery in a window of its own.

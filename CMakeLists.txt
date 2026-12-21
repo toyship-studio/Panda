@@ -68,6 +68,9 @@ if (DESKTOP AND PANDA_EDITOR_API AND PROJECT_IS_TOP_LEVEL)
     set(PANDA_BUILD_EDITOR ON)
 endif ()
 set(PANDAUI_BUILD_GALLERY ${PANDA_BUILD_EDITOR}) # a normal variable: the option() of PandaUI yields to it (CMP0077)
+# The backend of PandaUI on Fern and Miren (PandaUI/backends/fern-miren): the engine, the editor
+# and every application built on the engine draw their UI with it.
+set(PANDAUI_BUILD_FERN_MIREN ON)
 include(cmake/shader_bake.cmake)
 include(cmake/bundled_cmake.cmake)
 include(cmake/bundled_slang.cmake)
@@ -148,6 +151,7 @@ foreach(PANDA_ENGINE_TARGET
     Panda
     PandaSDK
     PandaUI
+    PandaUIFernMiren
     PandaRuntime
 )
     panda_silence_ios_precision_warnings(${PANDA_ENGINE_TARGET})

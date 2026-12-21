@@ -1,10 +1,10 @@
 #pragma once
 
 #include <Miren/Miren.hpp>
-#include <Panda/UI/PandaUIFernHost.hpp>
-#include <Panda/UI/PandaUIMirenRenderer.hpp>
 #include <PandaUI/Rendering/Font.hpp>
 #include <PandaUI/Runtime/Context.hpp>
+#include <PandaUIFernMiren/Platform.hpp>
+#include <PandaUIFernMiren/Renderer.hpp>
 #include <PandaUIGallery/Gallery.hpp> // PandaUI::Gallery::Host
 
 #include <filesystem>
@@ -31,7 +31,7 @@ namespace Panda {
 
 // The UI of the editor itself (the chrome): its PandaUI context, the fonts and the icons it
 // draws with, a second window for the Settings. The input of the windows and the drawing are
-// the engine's (PandaUIFernHost, PandaUIMirenRenderer).
+// the PandaUI backend on Fern and Miren, the one the UI of a game goes through as well.
 class EditorUI final {
 public:
     void initialize(Fern::Window *window);
@@ -110,9 +110,7 @@ public:
 
     // A single image from the bundle resources (a path from Resources/, e.g. "ui/start/Logo.png") — for
     // one-off chrome images; icon sets are loaded by loadEditorIcons as a batch on the scheduler.
-    PandaUI::TextureHandle loadImage(const std::filesystem::path &path) {
-        return m_renderer.createTextureFromStaticResource(path);
-    }
+    PandaUI::TextureHandle loadImage(const std::filesystem::path &path);
     // A texture from RGBA8 pixels drawn at run time (the plates of the gallery skin); destroyTexture
     // releases what loadImage or createTexture made.
     PandaUI::TextureHandle createTexture(const unsigned char *pixels, uint16_t width, uint16_t height) {
@@ -123,12 +121,12 @@ public:
     }
 
 private:
-    PandaUIMirenRenderer m_renderer;
-    PandaUIFernHost m_platform;
+    PandaUI::FernMiren::Renderer m_renderer;
+    PandaUI::FernMiren::Platform m_platform;
     PandaUI::Context m_context;
     struct AuxiliaryWindow {
         Fern::Window *window = nullptr;
-        PandaUIFernHost platform;
+        PandaUI::FernMiren::Platform platform;
         PandaUI::Context context;
     };
     std::unique_ptr<AuxiliaryWindow> m_auxiliary;

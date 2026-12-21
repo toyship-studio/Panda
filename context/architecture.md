@@ -123,7 +123,10 @@ and background jobs (`PandaAsync`).
   `context/plugins.md`.
 - `PandaUI`: the retained-mode UI library, independent of Panda, Miren and Fern
   (`context/pandaui.md`); its gallery, `PandaUI/examples/gallery`, is a library the editor shows under
-  Help → UI Gallery.
+  Help → UI Gallery. What draws it with Miren and feeds it the events of a window of Fern is its
+  backend, `PandaUI/backends/fern-miren` (the target `PandaUIFernMiren`): a library of its own
+  that knows nothing of `Panda`. The engine links it for every UI — of a game, of the editor, of
+  a tool — and gives it the two programs it bakes (`Panda/UI/UIPrograms.hpp`).
 - `Vendor`: third-party dependencies of the engine. What one of the libraries that build alone
   needs lives in the folder of that library (`Rain/Vendor`, `PandaUI/Vendor`, `Miren/Vendor`):
   PandaAsync, Fern, Miren, Rain and PandaUI are each a complete project with a read-only mirror
@@ -132,10 +135,12 @@ and background jobs (`PandaAsync`).
 ### Dependency direction
 
 - `Panda` does not depend on `PandaRuntime`; `PandaEditor` does not depend on `PandaRuntime`.
-- `PandaUI` is independent of the engine, the platform and the render backend. Integration layers
-  live on the application or engine side, never inside an independent library. The engine links
-  PandaUI for the draw-list and event types of the script ABI; the dependency never points the
-  other way.
+- `PandaUI` is independent of the engine, the platform and the render backend. What joins an
+  independent library to another one is never inside either: it is a target of its own — the
+  backends of PandaUI; `PandaUIFernMiren` depends on `PandaUI` and `Miren` and never on `Panda` —
+  or it lives on the application or engine side. The engine links PandaUI for the draw-list and
+  event types of the script ABI, and its backend on Fern and Miren for the input and the drawing
+  of every UI; the dependency never points the other way.
 - `Fern` does not depend on `Miren` or on any GL loader: it creates the GL contexts and knows
   their loader (`GraphicsContext::getProcAddress`), and `Miren`, the one that calls GL, loads the
   OpenGL functions (glad) once through it, on its render thread with the context current. `Miren`
@@ -1852,9 +1857,10 @@ second way to do what a text file already does. The user-facing page is
   the frame is built.
 - `pointer` and `key` are the hands for that look: when the editor itself is the work, an agent
   presses what it sees. A gesture is a list of steps played one a frame into the UI context of
-  the chrome (`PandaUI::Context::handlePointerDown` and the rest — where `PandaUIFernHost` puts
-  the events of the window), so a hover is a frame older than the press that follows it, as with
-  a hand. While a gesture plays, the real mouse is not heard (`EditorUI::setPointerOverridden`).
+  the chrome (`PandaUI::Context::handlePointerDown` and the rest — where
+  `PandaUI::FernMiren::Platform` puts the events of the window), so a hover is a frame older than
+  the press that follows it, as with a hand. While a gesture plays, the real mouse is not heard
+  (`EditorUI::setPointerOverridden`).
   The World view follows too: its surface is a view that collects the pointer for the gizmo, the
   tools and the camera (`ViewportView`). This is still not a way to edit a project: the files
   are.

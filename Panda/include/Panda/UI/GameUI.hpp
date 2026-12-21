@@ -14,8 +14,8 @@ namespace Panda {
 // The UI of the game. Its PandaUI contexts live in the script bundle (Bamboo::UIRuntime); the
 // engine gives them a place to be: the windows, the input of those windows, the clipboard, the
 // resources, the textures and the drawing — all through the `ui_*` entries of the script ABI
-// (bindHostApi). The translation of the input and the drawing are the shared ones
-// (PandaUIFernHost.hpp, PandaUIMirenRenderer.hpp).
+// (bindHostApi). The translation of the input and the drawing are the shared ones: the PandaUI
+// backend on Fern and Miren (PandaUI/backends/fern-miren).
 //
 // The main window of the game is the window of the application, and its UI is drawn over the
 // finished frame, into the back buffer. While the game plays inside the editor it is a frame of

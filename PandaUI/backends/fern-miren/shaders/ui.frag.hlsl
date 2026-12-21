@@ -18,26 +18,6 @@ struct PSInput {
     float2 maskPos : TEXCOORD2;
 };
 
-
-// Scene MRT: the second output is the emissive buffer (the glow contribution; there is none here).
-struct PSOutput {
-    float4 color : SV_Target0;
-    float4 emissive : SV_Target1;
-};
-
-PSOutput makeOutput(float4 color) {
-    PSOutput output;
-    output.color = color;
-    output.emissive = float4(0.0, 0.0, 0.0, 0.0);
-    return output;
-}
-
-// Signed distance to a rounded rectangle: negative inside, 0 on the boundary, positive outside.
-float sdRoundBox(float2 p, float2 b, float r) {
-    float2 q = abs(p) - b + r;
-    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
-}
-
 // Signed distance to a rectangle with a radius per corner (Inigo Quilez): the radius of the
 // quadrant the point lies in.
 float sdRoundedBoxCorners(float2 p, float2 b, float4 r) {
@@ -58,12 +38,12 @@ float maskCoverage(float2 maskPos) {
     return clamp(0.5 - d / aa, 0.0, 1.0);
 }
 
-PSOutput main(PSInput input) {
+float4 main(PSInput input) : SV_Target0 {
     float4 outColor = input.fragColor;
     outColor *= u_texture.Sample(u_textureSampler, input.fragTexCoord);
     outColor.a *= maskCoverage(input.maskPos);
     if (outColor.a <= 0.01) {
         discard;
     }
-    return makeOutput(outColor);
+    return outColor;
 }

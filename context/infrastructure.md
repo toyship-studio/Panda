@@ -157,8 +157,8 @@ whose model changed on the next frame.
 - Every kind of plugin data has to be loadable and unloadable live before it is accepted into the
   plugin format; today that is themes (`EditorPlugins::loadTheme`, `PandaUI::setTheme`) and icons
   (`EditorUI::applyIconOverrides`: the plugin PNG goes behind the texture handle the icon token
-  already has — `PandaUIMirenRenderer::replaceTexture` — so every view showing it changes on the next
-  frame; a token without an override goes back to the editor's file, a token the editor lacks
+  already has — `PandaUI::FernMiren::Renderer::replaceTexture` — so every view showing it changes
+  on the next frame; a token without an override goes back to the editor's file, a token the editor lacks
   becomes a new icon). The kinds and their state are listed in `context/plugins.md`, "Plugin data
   kinds".
 - Later themes are also chosen from a command palette, as in Zed and VS Code
@@ -461,7 +461,8 @@ Nothing the editor sends identifies a person.
     a library folder keeps to:
     - Inside the engine it uses the targets of the engine. Alone, a neighbour library comes
       through FetchContent of its mirror under `if (NOT TARGET X)`: Fern fetches PandaAsync,
-      Miren fetches Fern (and has Foundation and PandaAsync through it). The branch or the tag
+      Miren fetches Fern (and has Foundation and PandaAsync through it), and the backend of
+      PandaUI on Fern and Miren, where it is asked for, fetches Miren. The branch or the tag
       taken is `PANDA_MIRROR_REF` (`main`).
     - Third-party code is vendored in the folder of the library (`Rain/Vendor`, `PandaUI/Vendor`,
       `Miren/Vendor`) or fetched from its own repository at a pinned tag (GLM and Yoga for
@@ -472,8 +473,9 @@ Nothing the editor sends identifies a person.
       `PANDA_SHADER_BACKEND` inside the engine and `FERN_GRAPHICS_API` when Fern is built alone;
       the `Fern` target carries it as the compile definition `Foundation::ACTIVE_GRAPHICS_API`
       reads, so Miren and whoever else links Fern draw with the same one.
-    - A library declares exactly the dependencies it uses; an integration layer lives on the
-      side of the application.
+    - A library declares exactly the dependencies it uses. What joins two libraries is not
+      part of either: it is a target of its own that nobody gets without asking for it (the
+      backends of PandaUI, decision 13), or it lives on the side of the application.
 
     The mirrors are `toyship-studio/<Folder>`, the same names as the folders, read-only and with
     Issues off: issues and pull requests go to the engine repository. `scripts/mirrors.sh` holds
@@ -493,17 +495,24 @@ Nothing the editor sends identifies a person.
     first run of the workflow, December 2026); their first publication waits for a token that
     covers the four repositories — the check of the script names, mirror by mirror, which ones
     took the push of the token and which refused it.
-13. PandaUI is complete like Dear ImGui: `backends/` and `examples/` live inside `PandaUI/`; the
-    backends and the example applications are compiled only when the folder is the top-level
-    project (`PANDAUI_BUILD_BACKENDS`, `PANDAUI_BUILD_EXAMPLES` default to `PROJECT_IS_TOP_LEVEL`).
-    The backend there is `backends/glfw-opengl` (GLFW windows, OpenGL 3.3), and
-    `examples/gallery-glfw-opengl` runs the gallery on it (`context/pandaui.md`, "Outside the
-    engine").
+13. PandaUI is complete like Dear ImGui: `backends/` and `examples/` live inside `PandaUI/`, and
+    the library target links neither (`context/pandaui.md`, "Backends").
+    `backends/glfw-opengl` (GLFW windows, OpenGL 3.3) stands on nothing of the engine. It and the
+    example applications are compiled only when the folder is the top-level project
+    (`PANDAUI_BUILD_BACKENDS`, `PANDAUI_BUILD_EXAMPLES` default to `PROJECT_IS_TOP_LEVEL`), and
+    `examples/gallery-glfw-opengl` runs the gallery on it.
+    `backends/fern-miren` is the backend the engine, the editor and the games draw their UI with,
+    a library of its own since December 2026: it depends on PandaUI and Miren alone, so the build
+    holds its independence from `Panda`, and an application that draws with Miren without the
+    engine links the same code. Its two programs come to it cooked for the graphics API of the
+    build — cooking shaders stays with the tools of whoever builds the application, the shader
+    bake in the engine. It is compiled where it is asked for (`PANDAUI_BUILD_FERN_MIREN`): the
+    engine root asks, and so does the `Mirrors` build of the folder alone.
     The gallery, `examples/gallery`, is a library of pure PandaUI (`PANDAUI_BUILD_GALLERY`): the
     standalone example runs it on a backend, and the editor shows the same gallery in a tab (Help →
-    UI Gallery) under the theme in use — a theme author sees every element at once, and the engine
-    backend (Miren and Fern, in `Panda` and in the editor) is exercised by the editor itself. What
-    the gallery needs from its host — textures, a display face, extra windows, a theme switch —
-    comes through `PandaUI::Gallery::Host`; a missing capability hides the sections that need it.
+    UI Gallery) under the theme in use — a theme author sees every element at once, and the
+    backend on Fern and Miren is exercised by the editor itself. What the gallery needs from its
+    host — textures, a display face, extra windows, a theme switch — comes through
+    `PandaUI::Gallery::Host`; a missing capability hides the sections that need it.
     The separate PandaUITest application was removed in October 2026: it duplicated the editor's
     backend and showed nothing the tab does not.

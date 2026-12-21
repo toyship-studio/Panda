@@ -87,6 +87,9 @@ build_library() {
             set -- "$@" "-DFETCHCONTENT_SOURCE_DIR_$name=$MIRROR_SOURCES/$neighbour"
         fi
     done
+    # PandaUI alone leaves its backend on Fern and Miren out (it fetches both): here it is asked
+    # for, so the backend is built outside the engine too.
+    if [ "$library" = "PandaUI" ]; then set -- "$@" -DPANDAUI_BUILD_FERN_MIREN=ON; fi
     cmake -S "$source_dir" -B "$build_dir" -DCMAKE_BUILD_TYPE=Release --no-warn-unused-cli "$@" || return 1
     cmake --build "$build_dir" --config Release --parallel "${PANDA_BUILD_PARALLEL:-4}" || return 1
     # The smoke tests a machine without a display runs.
