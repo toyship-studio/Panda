@@ -27,13 +27,6 @@ namespace Panda {
 class FloraImposter {
 public:
     static constexpr int TILES = 8; // view angles around the Y axis
-    // Both atlases are 512: the per-leaf color variegation (a ~20 cm leaf = 4–6 texels on a
-    // 10–20 m crown) and the normal of EVERY leaf survive the bake only from 512 up — at 256
-    // they averaged into a single tone and a flat normal. Memory is ~27 MB per species
-    // (4096×512 atlases + mips), the bake is one-time, the runtime reads the mip by screen
-    // density — no more expensive for distant billboards.
-    static constexpr int COLOR_TILE_SIZE = 512;
-    static constexpr int NORMAL_TILE_SIZE = 512;
 
     // A ready (or still baking) atlas for billboard rendering. The atlases are system
     // TextureAsset (stable ids): the billboard material takes them as ordinary TEXTURE fields.
@@ -83,16 +76,7 @@ private:
         InstancedModel model;
         AssetRef<TextureAsset> colorAtlas;  // what the billboards read; none until the first bake is done
         AssetRef<TextureAsset> normalAtlas;
-        // The render targets of the bake under way. They become the atlases a frame after the
-        // last view angle, when their mips are built — a half-made atlas is never drawn.
-        AssetRef<TextureAsset> bakeColorAtlas;
-        AssetRef<TextureAsset> bakeNormalAtlas;
-        Miren::TextureHandle colorDepth{MIREN_INVALID_HANDLE};
-        Miren::TextureHandle normalDepth{MIREN_INVALID_HANDLE};
-        Miren::FrameBufferHandle colorFb{MIREN_INVALID_HANDLE};
-        Miren::FrameBufferHandle normalFb{MIREN_INVALID_HANDLE};
-        bool baking = false;
-        int bakedTiles = 0; // of the bake under way; == TILES → the targets wait for their mips
+        bool needsBake = true;
         glm::vec3 boundsMin{0.f};
         glm::vec3 boundsMax{1.f};
         float crownMetallic = 0.f;   // crown surface of the species (see View)
@@ -113,16 +97,32 @@ private:
             float holdSpread = 0.f;
         };
         Season season;
-        int seasonLook = 0; // of the atlases, or of the bake under way
+        int seasonLook = 0; // of the published atlases
+    };
+
+    // One model at a time. Waiting models need no framebuffers, depth or spare atlases.
+    struct Bake {
+        Entry *entry = nullptr;
+        int tiles = 0;
+        int tileSize = 0;
+        float year = 0.f;
+        AssetRef<TextureAsset> colorAtlas;
+        AssetRef<TextureAsset> normalAtlas;
+        Miren::TextureHandle colorDepth{MIREN_INVALID_HANDLE};
+        Miren::TextureHandle normalDepth{MIREN_INVALID_HANDLE};
+        Miren::FrameBufferHandle colorFb{MIREN_INVALID_HANDLE};
+        Miren::FrameBufferHandle normalFb{MIREN_INVALID_HANDLE};
     };
 
     // The look of the crown at a time of the year as a number: another number — another atlas.
     static int seasonLookOf(const Entry &entry, float year);
     void beginBake(Entry &entry);
     void bakeTile(Entry &entry, int tile);
-    void releaseBakeResources(Entry &entry);
+    void releaseBakeResources();
 
     std::vector<std::unique_ptr<Entry>> m_entries;
+    size_t m_nextBake = 0;
+    Bake m_bake;
 };
 
 } // namespace Panda

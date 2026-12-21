@@ -13,6 +13,7 @@
 #define PANDA_SHADOW_SINGLE_TAP // vegetation: a single compare tap (see panda/shadows.hlsli)
 #include "panda/lighting.hlsli"
 #include "panda/coverage.hlsli"
+#include "panda/flora.hlsli"
 
 Texture2D baseColorTexture;
 SamplerState baseColorTextureSampler;
@@ -57,7 +58,7 @@ PSOutput main(PSInput input) {
     // per-instance tint channel (field jitter, white for a single tuft); the vertex rgb takes no
     // part: it is baked by the export for external glTF viewers.
     const float3 gradient = lerp(rootColor.rgb, tipColor.rgb, input.fragColor.a);
-    const float3 albedo = baseColorFactor.rgb * gradient * tex.rgb * input.fragColor.rgb;
+    const float3 albedo = tintGrass(baseColorFactor.rgb * gradient * tex.rgb * input.fragColor.rgb, grassSeasonTint);
 
     float3 lighting = float3(0.0, 0.0, 0.0);
     // Occlusion volume: a tuft under the canopy darkens (sampled at the root).

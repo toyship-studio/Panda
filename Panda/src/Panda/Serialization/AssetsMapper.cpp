@@ -16,23 +16,35 @@ void AssetsMapper::toData(MaterialData &data, const MaterialDataDto &dto) {
     }
 }
 
-void AssetsMapper::toDto(const MaterialData &data, MaterialDataDto &dto) {
-    dto.inputs.clear();
-    for (auto &field : data.inputs) {
-        if (field.runtime) { continue; } // fed by the system every frame — it has no place in .mat
-        MaterialFieldDto fieldDto;
+namespace {
+
+    MaterialFieldDto &appendField(MaterialDataDto &dto, const MaterialField &field) {
+        MaterialFieldDto &fieldDto = dto.inputs.emplace_back();
         fieldDto.name = field.name;
         fieldDto.type = field.type;
-        fieldDto.value = field.value;
-        fieldDto.inherited = field.inherited;
-        dto.inputs.emplace_back(fieldDto);
+        // A template may still carry the last frame's textures or parameters. The game
+        // needs the slot in the block or texture list, with a fresh value of its type.
+        fieldDto.value = field.runtime
+                             ? std::visit([]<typename T>(const T &) -> MaterialFieldValue { return T{}; }, field.value)
+                             : field.value;
+        return fieldDto;
+    }
+
+} // namespace
+
+void AssetsMapper::toDto(const MaterialData &data, MaterialDataDto &dto) {
+    dto.inputs.clear();
+    for (const MaterialField &field : data.inputs) {
+        appendField(dto, field).inherited = field.inherited && !field.runtime;
     }
 }
 
 void AssetsMapper::toFileDto(const MaterialData &data, bool hasParent, MaterialDataDto &dto) {
-    toDto(data, dto);
-    if (hasParent) { std::erase_if(dto.inputs, [](const MaterialFieldDto &field) { return field.inherited; }); }
-    for (MaterialFieldDto &field : dto.inputs) { field.inherited = false; }
+    dto.inputs.clear();
+    for (const MaterialField &field : data.inputs) {
+        if (field.runtime || (hasParent && field.inherited)) { continue; }
+        appendField(dto, field);
+    }
 }
 
 } // namespace Panda

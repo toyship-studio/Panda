@@ -15,4 +15,14 @@ float3 instanceTint(float2 worldXZ) {
     return (0.86 + 0.28 * h) * lerp(float3(1.08, 1.0, 0.86), float3(0.90, 1.0, 1.10), h2);
 }
 
+// The dormant color of a field replaces middle grey (18% linear). Preserve variations in
+// brightness, including the dark roots under the tips. This is linear in albedo: the same
+// operation on a baked average of a field gives the average of its tinted blades.
+float3 tintGrass(float3 albedo, float4 tint) {
+    [branch]
+    if (tint.a <= 0.0) { return albedo; }
+    const float light = dot(albedo, float3(0.2126, 0.7152, 0.0722));
+    return lerp(albedo, tint.rgb * (light / 0.18), tint.a);
+}
+
 #endif

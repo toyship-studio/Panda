@@ -586,6 +586,7 @@ namespace StaticResources {
         vegGrassMaterialData.inputs.push_back(
             MaterialField("grassFade", MaterialFieldType::VEC4, Vec4(1.e6f, 2.e6f, 0.f, 0.f))
         );
+        vegGrassMaterialData.inputs.push_back(MaterialField("grassSeasonTint", MaterialFieldType::COLOR, Vec4(), true));
         vegGrassMaterial =
             handler->createAsset<MaterialAsset>(BuiltinAsset::VEG_GRASS_MATERIAL, vegGrassMaterialData, vegGrassShader);
         instancedVegGrassShader = handler->createAsset<ShaderAsset>(

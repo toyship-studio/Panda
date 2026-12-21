@@ -6,11 +6,13 @@ cbuffer MATERIAL_FIELDS {
     float4 timeFade;
     float4 fadeCamera;
     float4 grainParams; // x — share of the blades of the extra color
+    float4 grassSeasonTint;
     uint doubleSided;
 };
 
 #define PANDA_SHADOW_SINGLE_TAP // vegetation: a single compare tap (see panda/shadows.hlsli)
 #include "panda/lighting.hlsli"
+#include "panda/flora.hlsli"
 
 // Tiling fbm: G — large-scale color patches of the field (moisture/soil).
 Texture2D noiseTexture;
@@ -43,7 +45,7 @@ PSOutput main(PSInput input) {
     // Large patches of the field (moisture/soil): a smooth brightness modulation over the
     // terrain. The far grass of the ground has the same tone baked in (GrassPatches::toneAt).
     const float patch = noiseTexture.Sample(noiseTextureSampler, input.patchUV).g;
-    albedo *= 0.84 + 0.32 * patch;
+    albedo = tintGrass(albedo, grassSeasonTint) * (0.84 + 0.32 * patch);
 
     float3 surfaceNormal = normalize(input.worldNormal);
     // point lights shine under a tree as well.

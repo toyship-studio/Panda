@@ -30,6 +30,7 @@
 #include <Panda/Extensions/Extensions.hpp>
 #include <Panda/Extensions/Settings.hpp>
 #include <Panda/Serialization/ComponentDtos.hpp>
+#include <Panda/Serialization/AssetsMapper.hpp>
 #include <Panda/Serialization/ReferenceCollector.hpp>
 #include <Panda/Serialization/WorldMapper.hpp>
 #include <Panda/Assets/WorldAsset.hpp>
@@ -329,6 +330,31 @@ int main(int argc, const char **argv) {
         std::printf("  [%s] %s\n", ok ? " OK " : "FAIL", name);
         if (!ok) { failures++; }
     };
+
+    // The game has no shader reflection. The slots the renderer fills must survive the
+    // cook in order, but a value from an editor frame must never travel with them.
+    {
+        using Type = Panda::MaterialFieldType;
+        Panda::MaterialData material;
+        material.inputs = {
+            {"fade", Type::VEC4, Panda::Vec4(1.f, 2.f, 3.f, 4.f), true},
+            {"map", Type::TEXTURE, Panda::StaticResources::transparentTexture.asBaseAsset(), true},
+            {"strength", Type::FLOAT, 0.5f},
+        };
+        Panda::MaterialDataDto source, cooked, read;
+        Panda::AssetsMapper::toFileDto(material, false, source);
+        Panda::AssetsMapper::toDto(material, cooked);
+        std::stringstream bytes;
+        Rain::BinaryEncoder().encode(bytes, cooked);
+        report(
+            "runtime slots stay out of .mat and keep their places with empty values in the game",
+            source.inputs.size() == 1 && source.inputs[0].name == "strength" &&
+                Rain::BinaryDecoder().decode(bytes, read) && read.inputs.size() == 3 && read.inputs[0].name == "fade" &&
+                std::get<Panda::Vec4>(read.inputs[0].value) == Panda::Vec4() && read.inputs[1].name == "map" &&
+                std::get<Panda::AssetRef<Panda::Asset>>(read.inputs[1].value).getId() == 0 &&
+                read.inputs[2].name == "strength" && std::get<float>(read.inputs[2].value) == 0.5f
+        );
+    }
 
     // An exception of the standard library reaches a `catch (const std::exception &)` of the
     // image: the image has no copy of the type info of std::exception of its own. A vendored

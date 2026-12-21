@@ -101,7 +101,12 @@ to the ground); view fade dissolves cards edge-on to the camera, the same functi
 template is the lit set with MASK and doubleSided plus the grass fields at the end. The terrain
 flora draws grass meshes as mat4 instances and lets the tufts dissolve per tuft in the shader
 (`grassFade`), without prefix thinning (`context/terrain.md`). The block is declared once, in
-`panda/fields/veg_grass.hlsli`.
+`panda/fields/veg_grass.hlsli`. A terrain material may set a season for the whole field.
+The terrain supplies `grassSeasonTint` for the draw and clears it on shared meshes afterwards.
+The blades, the meshes and the distant field all use `tintGrass` from `panda/flora.hlsli`.
+It maps middle grey (18% linear) to the dormant color in proportion to the tint alpha. Every
+other color scales with luminance, so tinting the mean of a field gives the mean of its tinted
+blades. This changes color alone. A plant outside the terrain retains its authored colors.
 
 ## Seasons
 
@@ -201,7 +206,12 @@ properties of the shader; outside Panda the tree is static cutout foliage.
 
 ## Impostor: a mesh on a texture
 
-- **Bake** (`FloraImposter`): 8 views around Y, atlases of 512 per tile. Color is `veg_crown`
+- **Bake** (`FloraImposter`) renders eight views around Y at the same year phase, one view
+  per frame. Each cache processes one model at a time in round-robin order. Only that model
+  has spare atlases, depth textures and framebuffers. Its atlases become visible the frame
+  after the last view and mip generation. A tile is 512 × 512, or 256 × 256 when both the
+  height and the width enclosing every turn fit at 40 texels per model meter. The billboard
+  uses that same width, measured around the trunk axis. Color is `veg_crown`
   under ambient 1 → albedo × 1.28 × vertex light (premultiplied by coverage, RGBA16F, mips 0..4).
   The normal is the normal of EVERY leaf in the same basis (`flora_imposter_normal_crown` is a
   copy of the `veg_crown` branch; keep them in sync). Wind, viewFade, the season spread between

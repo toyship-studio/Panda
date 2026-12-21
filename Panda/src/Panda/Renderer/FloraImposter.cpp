@@ -31,17 +31,17 @@ namespace {
     // the bake rotates around the AABB center (for an asymmetric crown it is offset from the
     // trunk), the trunk slides off the tile center in its own way in every view angle, and on a
     // tile switch the tree "jumps" sideways.
-    float axisRadiusXZ(const glm::vec3 &boundsMin, const glm::vec3 &boundsMax) {
+    float bakeHalfWidth(const glm::vec3 &boundsMin, const glm::vec3 &boundsMax) {
         const float maxAbsX = glm::max(std::abs(boundsMin.x), std::abs(boundsMax.x));
         const float maxAbsZ = glm::max(std::abs(boundsMin.z), std::abs(boundsMax.z));
-        return std::sqrt(maxAbsX * maxAbsX + maxAbsZ * maxAbsZ);
+        return std::sqrt(maxAbsX * maxAbsX + maxAbsZ * maxAbsZ) * 1.02f + 0.01f;
     }
 
     BakeFrame makeBakeFrame(const glm::vec3 &boundsMin, const glm::vec3 &boundsMax, int tile) {
         const glm::vec3 size = boundsMax - boundsMin;
         const float centerY = (boundsMin.y + boundsMax.y) * 0.5f;
         BakeFrame frame;
-        frame.halfWidth = axisRadiusXZ(boundsMin, boundsMax) * 1.02f + 0.01f;
+        frame.halfWidth = bakeHalfWidth(boundsMin, boundsMax);
         frame.halfHeight = size.y * 0.5f; // vertically the frame = exactly [minY..maxY]
         const float angle =
             static_cast<float>(tile) * glm::two_pi<float>() / FloraImposter::TILES;
@@ -105,7 +105,7 @@ namespace {
 } // namespace
 
 FloraImposter::~FloraImposter() {
-    for (auto &entry : m_entries) { releaseBakeResources(*entry); }
+    releaseBakeResources();
     // The atlases are assets: the cascade cleanup frees them when the refs of the entries die.
 }
 
@@ -181,24 +181,19 @@ FloraImposter::View FloraImposter::ensure(const InstancedModel &model) {
             break;
         }
         created->crown = FloraCrown::of(model);
-        created->seasonLook = seasonLookOf(*created, SceneSeason::yearPhase());
-        beginBake(*created);
         m_entries.push_back(std::move(created));
         entry = m_entries.back().get();
-    } else if (!entry->baking) {
-        // Another time of the year, another crown: the atlas is baked again, and the billboards
-        // keep the one they have until it is whole.
-        const int look = seasonLookOf(*entry, SceneSeason::yearPhase());
-        if (look != entry->seasonLook) {
-            entry->seasonLook = look;
-            beginBake(*entry);
-        }
+    } else if (entry != m_bake.entry) {
+        // An old atlas stays visible until its replacement is whole. A request can also
+        // go away while waiting, when the season returns to the look already on screen.
+        entry->needsBake =
+            !entry->colorAtlas.isValid() || entry->seasonLook != seasonLookOf(*entry, SceneSeason::yearPhase());
     }
 
     view.colorAtlas = entry->colorAtlas;
     view.normalAtlas = entry->normalAtlas;
     const glm::vec3 size = entry->boundsMax - entry->boundsMin;
-    view.width = axisRadiusXZ(entry->boundsMin, entry->boundsMax) * 2.02f + 0.02f;
+    view.width = 2.f * bakeHalfWidth(entry->boundsMin, entry->boundsMax);
     view.height = size.y;
     view.minY = entry->boundsMin.y;
     view.crownMetallic = entry->crownMetallic;
@@ -226,75 +221,85 @@ int FloraImposter::seasonLookOf(const Entry &entry, float year) {
 }
 
 void FloraImposter::beginBake(Entry &entry) {
+    m_bake.entry = &entry;
+    m_bake.tiles = 0;
+    m_bake.year = SceneSeason::yearPhase();
+    // Keep at least four texels across a 10 cm leaf up to the full tree resolution. A
+    // small plant fits in a half-size tile in every direction, including its widest turn.
+    const float width = 2.f * bakeHalfWidth(entry.boundsMin, entry.boundsMax);
+    const float height = entry.boundsMax.y - entry.boundsMin.y;
+    const int size = glm::max(width, height) * 40.f <= 256.f ? 256 : 512;
+    m_bake.tileSize = size;
     // The atlas is in the HDR format of the scene: the color is baked in linear light
     // (ambient=1 → albedo).
     AssetHandler *handler = GameContext::getAssetHandler();
-    entry.bakeColorAtlas = handler->createRuntimeAsset<TextureAsset>(
-        atlasTextureCreate(Miren::TextureFormat::RGBA16F, COLOR_TILE_SIZE)
-    );
-    entry.bakeNormalAtlas = handler->createRuntimeAsset<TextureAsset>(
-        atlasTextureCreate(Miren::TextureFormat::RGBA8, NORMAL_TILE_SIZE)
-    );
-    entry.colorDepth = Miren::createTexture(atlasDepthCreate(COLOR_TILE_SIZE));
-    entry.normalDepth = Miren::createTexture(atlasDepthCreate(NORMAL_TILE_SIZE));
-    Miren::FrameBufferAttachment colorAttachments[] = {entry.bakeColorAtlas->getMirenHandle(), entry.colorDepth};
+    m_bake.colorAtlas =
+        handler->createRuntimeAsset<TextureAsset>(atlasTextureCreate(Miren::TextureFormat::RGBA16F, size));
+    m_bake.normalAtlas =
+        handler->createRuntimeAsset<TextureAsset>(atlasTextureCreate(Miren::TextureFormat::RGBA8, size));
+    m_bake.colorDepth = Miren::createTexture(atlasDepthCreate(size));
+    m_bake.normalDepth = Miren::createTexture(atlasDepthCreate(size));
+    Miren::FrameBufferAttachment colorAttachments[] = {m_bake.colorAtlas->getMirenHandle(), m_bake.colorDepth};
     Miren::FrameBufferSpecification colorSpec(colorAttachments, 2);
-    entry.colorFb = Miren::createFrameBuffer(colorSpec);
-    Miren::FrameBufferAttachment normalAttachments[] = {entry.bakeNormalAtlas->getMirenHandle(), entry.normalDepth};
+    m_bake.colorFb = Miren::createFrameBuffer(colorSpec);
+    Miren::FrameBufferAttachment normalAttachments[] = {m_bake.normalAtlas->getMirenHandle(), m_bake.normalDepth};
     Miren::FrameBufferSpecification normalSpec(normalAttachments, 2);
-    entry.normalFb = Miren::createFrameBuffer(normalSpec);
-    entry.bakedTiles = 0;
-    entry.baking = true;
+    m_bake.normalFb = Miren::createFrameBuffer(normalSpec);
 }
 
 void FloraImposter::processBaking() {
-    for (auto &entry : m_entries) {
-        if (!entry->baking) { continue; }
-        if (entry->bakedTiles >= TILES) {
-            // The mips were built after the frame of the last view angle: the targets are whole
-            // atlases now, and the ones before them go with their last reference.
-            entry->colorAtlas = std::move(entry->bakeColorAtlas);
-            entry->normalAtlas = std::move(entry->bakeNormalAtlas);
-            entry->bakeColorAtlas = {};
-            entry->bakeNormalAtlas = {};
-            entry->baking = false;
-            continue;
+    if (m_bake.tiles == TILES) {
+        // The final view and the mip chains were rendered last frame.
+        Entry &entry = *m_bake.entry;
+        entry.colorAtlas = m_bake.colorAtlas;
+        entry.normalAtlas = m_bake.normalAtlas;
+        entry.seasonLook = seasonLookOf(entry, m_bake.year);
+        entry.needsBake = false;
+        m_bake = {};
+    }
+    if (!m_bake.entry) {
+        // A moving season may already want the first model again while the others wait.
+        // Resume after the last bake so every model gets a turn.
+        for (size_t i = 0; i < m_entries.size(); ++i) {
+            if (m_nextBake == m_entries.size()) { m_nextBake = 0; }
+            Entry &entry = *m_entries[m_nextBake++];
+            if (!entry.needsBake) { continue; }
+            beginBake(entry);
+            break;
         }
-        bakeTile(*entry, entry->bakedTiles);
-        entry->bakedTiles++;
-        if (entry->bakedTiles >= TILES) {
-            releaseBakeResources(*entry);
-            // The mip chains are built from the finished mip 0: the command is executed after
-            // this frame is rendered (the last view angle is already in the target).
-            Miren::generateTextureMipmaps(entry->bakeColorAtlas->getMirenHandle());
-            Miren::generateTextureMipmaps(entry->bakeNormalAtlas->getMirenHandle());
-        }
-        return; // one view angle per frame
+        if (!m_bake.entry) { return; }
+    }
+
+    // All eight views must see the same leaves, even if the year changes during the bake.
+    const float year = SceneSeason::yearPhase();
+    if (year != m_bake.year) { SceneSeason::apply(m_bake.year); }
+    bakeTile(*m_bake.entry, m_bake.tiles);
+    if (year != m_bake.year) { SceneSeason::apply(year); }
+    if (++m_bake.tiles == TILES) {
+        releaseBakeResources();
+        Miren::generateTextureMipmaps(m_bake.colorAtlas->getMirenHandle());
+        Miren::generateTextureMipmaps(m_bake.normalAtlas->getMirenHandle());
     }
 }
 
 void FloraImposter::bakeTile(Entry &entry, int tile) {
     const BakeFrame frame = makeBakeFrame(entry.boundsMin, entry.boundsMax, tile);
-    const Miren::Rect colorRect(
-        tile * COLOR_TILE_SIZE, 0, COLOR_TILE_SIZE, COLOR_TILE_SIZE
-    );
-    const Miren::Rect normalRect(
-        tile * NORMAL_TILE_SIZE, 0, NORMAL_TILE_SIZE, NORMAL_TILE_SIZE
-    );
+    const int size = m_bake.tileSize;
+    const Miren::Rect rect(tile * size, 0, size, size);
 
     // The first view angle of the pass clears the whole atlas (Metal: a clear = the loadAction of
     // the whole target); the subsequent ones draw their tiles on top. The atlases are read when
     // every tile is in them, so the two passes may run anywhere in the frame.
     const Miren::ViewId colorView = Miren::addView({
-        .frameBuffer = entry.colorFb,
-        .viewport = colorRect,
+        .frameBuffer = m_bake.colorFb,
+        .viewport = rect,
         .clearsColor = tile == 0,
         .clearsDepth = tile == 0,
         .clearColor = 0x00000000,
     });
     const Miren::ViewId normalView = Miren::addView({
-        .frameBuffer = entry.normalFb,
-        .viewport = normalRect,
+        .frameBuffer = m_bake.normalFb,
+        .viewport = rect,
         .clearsColor = tile == 0,
         .clearsDepth = tile == 0,
         .clearColor = 0x00000000,
@@ -418,15 +423,15 @@ void FloraImposter::bakeTile(Entry &entry, int tile) {
     }
 }
 
-void FloraImposter::releaseBakeResources(Entry &entry) {
-    if (entry.colorFb.isValid()) { Miren::deleteFrameBuffer(entry.colorFb); }
-    if (entry.normalFb.isValid()) { Miren::deleteFrameBuffer(entry.normalFb); }
-    if (entry.colorDepth.isValid()) { Miren::deleteTexture(entry.colorDepth); }
-    if (entry.normalDepth.isValid()) { Miren::deleteTexture(entry.normalDepth); }
-    entry.colorFb = Miren::FrameBufferHandle();
-    entry.normalFb = Miren::FrameBufferHandle();
-    entry.colorDepth = Miren::TextureHandle();
-    entry.normalDepth = Miren::TextureHandle();
+void FloraImposter::releaseBakeResources() {
+    if (m_bake.colorFb.isValid()) { Miren::deleteFrameBuffer(m_bake.colorFb); }
+    if (m_bake.normalFb.isValid()) { Miren::deleteFrameBuffer(m_bake.normalFb); }
+    if (m_bake.colorDepth.isValid()) { Miren::deleteTexture(m_bake.colorDepth); }
+    if (m_bake.normalDepth.isValid()) { Miren::deleteTexture(m_bake.normalDepth); }
+    m_bake.colorFb = Miren::FrameBufferHandle();
+    m_bake.normalFb = Miren::FrameBufferHandle();
+    m_bake.colorDepth = Miren::TextureHandle();
+    m_bake.normalDepth = Miren::TextureHandle();
 }
 
 } // namespace Panda

@@ -4,6 +4,12 @@ A heightmap terrain for Panda: layered materials with splatmaps,
 tiled LOD pyramid around the camera, grass tufts and grass meshes, tree layers with
 baked imposters, static physics bodies, and a scripting API (`Bamboo::TerrainAPI`).
 
+The terrain material can follow the year of the world. In `grassSeason`, give the two
+intervals for greening and drying as four fractions of the year in order. `dryGrassColor`
+sets the dormant color and strength (alpha) for the blades, Vegetation Grass meshes and
+the far field. Four zeros leave the grass unchanged. `farGrassContrast` (0–1, default 0)
+controls the detail of the field beyond the blades.
+
 A tree of a layer is an imported mesh, or a world (any `.world` file): the meshes of the world
 where they stand under its root (the root on the ground), and what else of the world works on
 copies — its colliders, which every tree of such a layer gets in the physics while the game

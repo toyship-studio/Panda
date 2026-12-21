@@ -82,6 +82,7 @@ public:
         const TerrainData &data,
         const FloraPoints &trees,
         const FloraPoints &grassPoints,
+        const Color &grassTint,               // as on the distant field, alpha 0 leaves the colors alone
         const glm::vec3 &localCameraPosition, // in terrain local space
         const glm::vec4 *frustumPlanes,       // 5 planes in terrain local space or nullptr
         glm::mat4 &transform

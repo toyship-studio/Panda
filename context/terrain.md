@@ -206,6 +206,18 @@ names a list):
   (`HEIGHT_FROM_ABOVE`, `HEIGHT_FROM_SIDE` of the bake, `SIDE_VIEW` of the shader) were fitted by
   measuring pictures of the same field with the grass drawn and with its far look, from 1.7 to
   70 m above the ground: change the blade shader — fit them again.
+- **Distant field detail** is optional. The terrain material's `farGrassContrast` (0 by default,
+  up to 1) adds variation at the scale of tufts and groups of tufts, between the grains and
+  the large color patches. Both scales are fixed in world meters and fade as a pixel covers
+  more ground. Only the grass contribution takes the contrast.
+- **Seasonal grass** is opt-in on the terrain material. The four values of `grassSeason`
+  are the start and end of green-up and the start and end of drying, in the year of
+  `SceneSeason`. The two intervals must have positive lengths and be in order without
+  overlap. The default of four zeros disables the effect. `dryGrassColor` sets the dormant
+  color and its alpha the maximum blend. `TerrainAsset` evaluates the smooth transitions
+  and passes the blend to the field in `farFade.w` and to the plants in
+  `grassSeasonTint.a` (`vegetation.md`). The ground showing between blades takes the
+  tint in proportion to the coverage in `farAbove.a`. The maps stay valid across seasons.
 - Distances are project settings of the terrain contribution: what a frame may cost, the same
   for every terrain of the game — `GameContext::getProjectSettings().get<FloraDistances>()` (the
   `settings` registry, the `"flora"` section of `.Panda/project.json`: `grass`,

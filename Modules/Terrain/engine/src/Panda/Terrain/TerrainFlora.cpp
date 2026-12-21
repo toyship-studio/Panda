@@ -1069,6 +1069,7 @@ void TerrainFlora::render(
     const TerrainData &data,
     const FloraPoints &trees,
     const FloraPoints &grassPoints,
+    const Color &grassTint,
     const glm::vec3 &localCameraPosition,
     const glm::vec4 *frustumPlanes,
     glm::mat4 &transform
@@ -1169,6 +1170,7 @@ void TerrainFlora::render(
     // The wind is the scene one (SceneWind): the parameters and phases are shared with all the
     // vegetation of the world.
     AssetRef<MaterialAsset> tuftMaterial = Terrain::Resources::grassMaterial;
+    tuftMaterial->setRuntimeField("grassSeasonTint", grassTint);
     const SceneWindSettings &wind = SceneWind::settings();
     const Vec4 windPhase = SceneWind::phaseVector();
     // The grass thins out from 45% of the distance until it disappears completely.
@@ -1187,15 +1189,21 @@ void TerrainFlora::render(
             // they disappear as a block). The thinning proportion is the same as for Tuft (45%).
             const float meshFadeEnd = grassMeshFadeEnd(m_distances);
             const Vec4 fade(meshFadeEnd * 0.45f, meshFadeEnd, 0.f, 0.f);
-            if (meshMaterial.get()) { meshMaterial->setRuntimeField("grassFade", fade); }
-            for (const AssetRef<Asset> &slot : mesh->getPrimitiveMaterials()) {
-                AssetRef<MaterialAsset> material = slot.as<MaterialAsset>();
-                if (material.get()) { material->setRuntimeField("grassFade", fade); }
-            }
+            const auto setField = [&](const char *name, const Vec4 &value) {
+                if (meshMaterial.get()) { meshMaterial->setRuntimeField(name, value); }
+                for (const AssetRef<Asset> &slot : mesh->getPrimitiveMaterials()) {
+                    AssetRef<MaterialAsset> material = slot.as<MaterialAsset>();
+                    if (material.get()) { material->setRuntimeField(name, value); }
+                }
+            };
+            setField("grassFade", fade);
+            if (grassTint.a > 0.f) { setField("grassSeasonTint", grassTint); }
             submitGrassMeshBlocks(
                 renderer, layerIndex, std::max(m_distances.grass, meshFadeEnd), layer.scaleMax, localCameraPosition,
                 frustumPlanes, transform, true
             );
+            // The mesh may also stand alone or on another terrain.
+            if (grassTint.a > 0.f) { setField("grassSeasonTint", Color()); }
             continue;
         }
         // Tuft: the blades are of the colors of the grain of the layer — the same the ground takes

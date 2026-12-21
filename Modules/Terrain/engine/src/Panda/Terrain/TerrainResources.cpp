@@ -130,13 +130,21 @@ namespace Terrain {
                 // neutral: before the first frame the far grass is beyond the horizon.
                 MaterialData materialData;
                 materialData.inputs = {
-                    layer1Texture, layer2Texture, layer3Texture, layer4Texture,
+                    layer1Texture,
+                    layer2Texture,
+                    layer3Texture,
+                    layer4Texture,
                     MaterialField("farFade", MaterialFieldType::VEC4, Vec4(1.e6f, 2.e6f, 1.f, 0.f), true),
                     MaterialField("farMapUV", MaterialFieldType::VEC4, Vec4(1.f, 1.f, 0.f, 0.f), true),
                     MaterialField("splatmap", MaterialFieldType::TEXTURE, AssetRef<Asset>(), true),
                     MaterialField("farAbove", MaterialFieldType::TEXTURE, AssetRef<Asset>(), true),
                     MaterialField("farSide", MaterialFieldType::TEXTURE, AssetRef<Asset>(), true),
                     MaterialField("farExtra", MaterialFieldType::TEXTURE, AssetRef<Asset>(), true),
+                    // Optional year of the grass: green-up and drying intervals, and the
+                    // color of the dormant field. Empty intervals keep the authored colors.
+                    MaterialField("grassSeason", MaterialFieldType::VEC4, Vec4()),
+                    MaterialField("dryGrassColor", MaterialFieldType::COLOR, Vec4(0.46f, 0.46f, 0.46f, 1.f)),
+                    MaterialField("farGrassContrast", MaterialFieldType::FLOAT, 0.f),
                 };
                 material = handler.createAsset<MaterialAsset>(MATERIAL_ID, materialData, shader);
                 idsShader = handler.createAsset<ShaderAsset>(
@@ -165,6 +173,7 @@ namespace Terrain {
                     MaterialField("timeFade", MaterialFieldType::VEC4, Vec4(0.f, 60.f, 80.f, 0.f)),
                     MaterialField("fadeCamera", MaterialFieldType::VEC4, Vec4(0.f, 0.f, 0.f, 0.f)),
                     MaterialField("grainParams", MaterialFieldType::VEC4, Vec4(0.18f, 0.f, 0.f, 0.f)),
+                    MaterialField("grassSeasonTint", MaterialFieldType::COLOR, Vec4(), true),
                     MaterialField("doubleSided", MaterialFieldType::UINT, 1u),
                     MaterialField("noiseTexture", MaterialFieldType::TEXTURE, noiseTexture.asBaseAsset())
                 };

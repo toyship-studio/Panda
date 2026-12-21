@@ -20,4 +20,5 @@ cbuffer MATERIAL_FIELDS {
     // Per-tuft dissolve towards the far boundary of the flora layer (x — start, y — end, m from the
     // camera). The template default is "do not fade out"; the terrain sets it as a runtime field.
     float4 grassFade;
+    float4 grassSeasonTint; // runtime, shared with the distant field (panda/flora.hlsli)
 };

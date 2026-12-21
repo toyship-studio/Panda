@@ -12,9 +12,14 @@
 // Lighting — ambient + diffuse (directional and point lights), no specular.
 cbuffer MATERIAL_FIELDS {
     // Runtime material fields, fed by TerrainAsset every frame.
-    float4 farFade;  // x — where the far grass starts to show (m), y — where it is there in full, z — a grain (m)
-    float4 farMapUV; // splatUV → UV of the far grass maps: xy — scale, zw — offset
+    float4 farFade;     // xy — the fade (m), z — a grain (m), w — the share of dryGrassColor
+    float4 farMapUV;    // splatUV → UV of the far grass maps: xy — scale, zw — offset
+    float4 grassSeason; // read by TerrainAsset: green-up and drying intervals of the year
+    float4 dryGrassColor;
+    float farGrassContrast;
 };
+
+#include "panda/flora.hlsli"
 
 Texture2D layer1Texture;
 SamplerState layer1TextureSampler;
@@ -64,6 +69,19 @@ struct PSOutput {
 
 float brightnessOf(float3 color) {
     return dot(color, float3(0.2126, 0.7152, 0.0722));
+}
+
+// The same lattice as the grains, interpolated across a clump and centered on zero.
+static const uint CELL_X = 374761393u;
+static const uint CELL_Z = 668265263u;
+
+float clumpNoise(float2 p) {
+    const uint2 cell = uint2(int2(floor(p)));
+    const float2 t = frac(p);
+    uint4 h = cell.x * CELL_X + cell.y * CELL_Z + uint4(0u, CELL_X, CELL_Z, CELL_X + CELL_Z);
+    h = (h ^ (h >> 13)) * 1274126177u;
+    const float4 n = float4(h >> 24) / 255.0;
+    return lerp(lerp(n.x, n.y, t.x), lerp(n.z, n.w, t.x), t.y) - 0.5;
 }
 
 PSOutput main(PSInput input) {
@@ -126,16 +144,25 @@ PSOutput main(PSInput input) {
     float4 shown = saturate((level - (top - edge)) / edge);
     shown /= shown.r + shown.g + shown.b + shown.a;
     const float4 blend = lerp(shown, shares, saturate((edge - 0.15) / 0.15));
-    const float3 ground = color1 * blend.r + color2 * blend.g + color3 * blend.b + color4 * blend.a;
+    float3 ground = color1 * blend.r + color2 * blend.g + color3 * blend.b + color4 * blend.a;
+
+    // The layer texture seen between the plants dries where they grow. Use their actual
+    // coverage, so bare ground keeps its color. In the green season only the distance reads it.
+    const float cameraDistance = distance(input.worldPos, cameraPosition.xyz);
+    const float farT = smoothstep(farFade.x, farFade.y, cameraDistance);
+    const float4 tint = float4(dryGrassColor.rgb, farFade.w);
+    float4 grass = float4(0.0, 0.0, 0.0, 0.0);
+    [branch]
+    if (farT > 0.0 || tint.a > 0.0) {
+        grass = farAbove.SampleGrad(farAboveSampler, farUV, farDx, farDy);
+        ground = tintGrass(ground, float4(tint.rgb, tint.a * grass.a));
+    }
 
     // The far grass: the color mass — the grass over the ground by its share — and grains.
     float3 albedo = ground;
     float grassShare = 0.0; // of the pixel
-    const float cameraDistance = distance(input.worldPos, cameraPosition.xyz);
-    const float farT = smoothstep(farFade.x, farFade.y, cameraDistance);
     [branch]
     if (farT > 0.0) {
-        const float4 grass = farAbove.SampleGrad(farAboveSampler, farUV, farDx, farDy);
         // A look along the ground meets the tops of the blades, a look from above goes deep
         // between them: by the sine of the angle of the look over the ground.
         const float steep = saturate(dot(normalize(cameraPosition.xyz - input.worldPos), surfaceNormal));
@@ -143,18 +170,29 @@ PSOutput main(PSInput input) {
         float3 mass = grass.rgb;
         [branch]
         if (sideT > 0.01) { mass = lerp(mass, farSide.SampleGrad(farSideSampler, farUV, farDx, farDy).rgb, sideT); }
-        float3 farColor = mass + (1.0 - grass.a) * ground;
+        // Beyond the individual blades the tufts still show as groups. Fade each scale
+        // by the footprint of a pixel. Only the grass takes this contrast, never the soil.
+        const float span = max(length(worldDx), length(worldDy));
+        float detail = 1.0;
+        [branch]
+        if (farGrassContrast > 0.0) {
+            const float2 p = input.worldPos.xz;
+            const float small = clumpNoise(p * 2.5) / (1.0 + span * 2.5);
+            const float large = clumpNoise(float2(p.x - p.y, p.x + p.y) * 0.32) / (1.0 + span * 0.45);
+            detail += saturate(farGrassContrast) * (small + 0.55 * large);
+        }
+        float3 farColor = tintGrass(mass, tint) * detail + (1.0 - grass.a) * ground;
         // A grain: a cell of the ground that is the grass (of the base color of the layers or of
         // their extra one) or the ground between the grass — by the shares of the maps, so the
         // grains average into the mass exactly. They show where a grain is larger than a pixel:
         // only a look from above is that close to them.
-        const float grainPixels = farFade.z / max(max(length(worldDx), length(worldDy)), 0.00001);
+        const float grainPixels = farFade.z / max(span, 0.00001);
         const float grainT = saturate(grainPixels - 0.7);
         [branch]
         if (grainT > 0.0) {
             const float4 extra = farExtra.SampleGrad(farExtraSampler, farUV, farDx, farDy);
             const int2 cell = int2(floor(input.worldPos.xz / farFade.z));
-            uint hash = uint(cell.x) * 374761393u + uint(cell.y) * 668265263u;
+            uint hash = uint(cell.x) * CELL_X + uint(cell.y) * CELL_Z;
             hash = (hash ^ (hash >> 13)) * 1274126177u;
             hash ^= hash >> 16;
             const float3 random = (float3(float(hash & 255u), float((hash >> 8) & 255u), float((hash >> 16) & 255u)) + 0.5) / 256.0;
@@ -165,6 +203,7 @@ PSOutput main(PSInput input) {
                 } else {
                     grain = max(grass.rgb - extra.rgb, 0.0) / max(grass.a - extra.a, 0.0001) * (0.6 + 0.8 * random.z);
                 }
+                grain = tintGrass(grain, tint) * detail;
             }
             farColor = lerp(farColor, grain, grainT);
         }

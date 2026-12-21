@@ -72,8 +72,13 @@ makes it the main one and the others spares, in one step of Undo.
   `directionDegrees` (where it blows to in the ground plane, 0 — along +X).
 - `seasonComponent` — `isMain`, `year` (0.25): where in its year the world is — 0 spring begins,
   0.25 summer, 0.5 autumn, 0.75 winter, and round again. The foliage whose material is seasonal
-  (the Vegetation Crown shader) opens, turns and drops its leaves by it; a world without the
-  component stays in summer.
+  (the Vegetation Crown shader) opens, turns and drops its leaves by it. A world without the
+  component stays in summer. In a Terrain material, `grassSeason` (vec4) optionally sets the
+  start and end of green-up, then the start and end of drying, in the same units.
+  Use two ordered, non-overlapping intervals of positive length, or four zeros to disable.
+  `dryGrassColor` (color) gives the dormant tint and its maximum strength (alpha) to both
+  grass kinds and the distant field. `farGrassContrast` (float, 0–1, default 0) controls
+  the detail of the distant grass independently of the season.
 
 Every field is optional: what is missing takes the default (`Panda/include/Panda/GameLogic/
 Components/BaseComponents.hpp`).

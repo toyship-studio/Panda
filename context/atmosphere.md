@@ -13,7 +13,8 @@ A finished stage leaves this document: a mechanism becomes a contract in `lighti
 (`vision.md`). Done so far: the sky as a material (`lighting.md`, "The sky"), with the air — a
 sky, its light and the color of the sun from one model of the air, following the sun — as the
 sky of the example landscape and a script of it; and the fog of a world lit by its sky and
-shaded by the Occlusion Volume (`lighting.md`, "Fog").
+shaded by the Occlusion Volume (`lighting.md`, "Fog"). The Flora example draws a static layer
+of clouds into its sky map, lit by the same air and sun (`Assets/Sky/clouds.hlsli`).
 
 ## 1. Premise
 
@@ -69,7 +70,7 @@ tonemap and auto exposure, the seasons, and the authoring in the tree authoring 
 ## 2. The air: what the sky of the air does not do yet
 
 The air is the sky of a project (`lighting.md`, "The sky"); none of these changes a lit shader.
-The first four belong to such a sky — the haze over a distance also asks the fog pass of the
+The first three belong to such a sky — the haze over a distance also asks the fog pass of the
 engine to take a volume the sky makes — and the last two are mechanisms of the engine.
 
 - **The air between the camera and a far thing.** The fog of a world is set by hand and stands
@@ -81,9 +82,6 @@ engine to take a volume the sky makes — and the last two are mechanisms of the
 - **The height of the eye.** The air is drawn for an eye 200 m over the ground. A flight or a
   mountain world gives its sky the height of the camera — a field its script sets, so the map is
   drawn again as the camera climbs.
-- **Clouds.** A layer of clouds drawn into the sky map, lit by the sun and the sky of the same
-  pass: the light of the sky follows them for free. No shadows of clouds on the ground:
-  `lighting.md` rejects a sun coverage mask, and that decision stays.
 - **The night.** Stars that turn with the sun, a moon with phases and its light as the light of
   the night; today the night sky is black and the night is the flat ambient of the world.
 - **A bake that does not stall.** The light atlas is baked again as the sun moves (82 thousand

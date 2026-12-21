@@ -481,6 +481,9 @@ D3D11: HLSL → [expand] → HLSL' is the cooked shader; D3DCompile at runtime (
   the import of a model and when the export cooks it (`MaterialAsset::updateFields`); the form
   of an open material follows its fields. A `.mat` written under an older set of fields is
   therefore read right, and a field may be added to a template or to a project shader anywhere.
+- A `.mat` omits runtime fields (`AssetsMapper::toFileDto`). The game has no reflection, so
+  its cooked `.pmaterial` keeps every slot in order (`AssetsMapper::toDto`). A runtime slot
+  starts with a zero value or empty texture of its type. The renderer fills it on the draw.
 - A texture field of a template is empty: the default of a field is what a `.mat` that does not
   name it gets, and what a material tab shows for it — "None", not a texture of the engine that
   has no file to show. A field without a texture is drawn with its fallback

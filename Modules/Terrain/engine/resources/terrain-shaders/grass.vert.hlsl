@@ -8,6 +8,7 @@ cbuffer MATERIAL_FIELDS {
     float4 timeFade;   // x — gust travel (m), y — fade start, z — fade end, w — gustiness
     float4 fadeCamera; // xyz — camera position in terrain LOCAL space (Euclidean fade + LOD prefix on CPU)
     float4 grainParams; // x — share of the blades of the extra color
+    float4 grassSeasonTint;
     uint doubleSided;
 };
 

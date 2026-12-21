@@ -5,6 +5,7 @@
 #include "Panda/Assets/StaticResources.hpp"
 #include "Panda/GameLogic/GameContext.hpp"
 #include "Panda/Renderer/Renderer3D.hpp"
+#include "Panda/Renderer/SceneSeason.hpp"
 #include "Panda/Terrain/TerrainFarView.hpp"
 #include "Panda/Terrain/TerrainFlora.hpp"
 #include "Panda/Terrain/TerrainMesher.hpp"
@@ -491,6 +492,21 @@ void TerrainAsset::collectRenderMeshes(
     );
 }
 
+namespace {
+
+    // A terrain owns the season of the whole field: its blades, its meshes and its far
+    // colors. Change their light together, without rebuilding blocks or baking maps.
+    Color grassSeasonTint(const MaterialAsset &material) {
+        const Vec4 season = material.getVec4FieldValue("grassSeason");
+        if (!(season.x < season.y && season.y <= season.z && season.z < season.w)) { return {}; }
+        const float year = SceneSeason::yearPhase();
+        const float green = glm::smoothstep(season.x, season.y, year) - glm::smoothstep(season.z, season.w, year);
+        Color tint = material.getVec4FieldValue("dryGrassColor");
+        tint.a = glm::clamp(tint.a, 0.f, 1.f) * (1.f - green);
+        return tint;
+    }
+
+} // namespace
 
 int TerrainAsset::render(
     Renderer3D &renderer,
@@ -527,7 +543,9 @@ int TerrainAsset::render(
     // slot simply does not declare it — the setter is silent).
     if (!m_flora) { m_flora = std::make_unique<TerrainFlora>(); }
     m_flora->setDistances(floraDistances); // the far look, rendering and shadows read the world distances
+    Color grassTint;
     if (renderer.getMode() == RenderingMode::DEFAULT) {
+        grassTint = grassSeasonTint(*material.get());
         const FloraFarView farView = m_flora->farView(m_floraSettings, m_data, m_grassPoints);
         // No maps — no grass in the distance: a texture of zero shares stands in.
         const AssetRef<Asset> none = StaticResources::transparentTexture.asBaseAsset();
@@ -536,7 +554,7 @@ int TerrainAsset::render(
         material->setRuntimeField("farSide", farView.side.get() ? farView.side.asBaseAsset() : none);
         material->setRuntimeField("farExtra", farView.extra.get() ? farView.extra.asBaseAsset() : none);
         material->setRuntimeField(
-            "farFade", Vec4(farView.fadeStart, farView.fadeEnd, TerrainFarView::GRAIN_METERS, 0.f)
+            "farFade", Vec4(farView.fadeStart, farView.fadeEnd, TerrainFarView::GRAIN_METERS, grassTint.a)
         );
         material->setRuntimeField("farMapUV", Vec4(farView.uv.x, farView.uv.y, farView.uv.z, farView.uv.w));
     }
@@ -552,7 +570,9 @@ int TerrainAsset::render(
         return submits;
     }
     // Flora — after the terrain meshes of the same frame (the splatmap is already baked).
-    m_flora->render(renderer, m_floraSettings, m_data, m_trees, m_grassPoints, localCamera, frustum, transform);
+    m_flora->render(
+        renderer, m_floraSettings, m_data, m_trees, m_grassPoints, grassTint, localCamera, frustum, transform
+    );
     return submits;
 }
 

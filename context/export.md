@@ -85,7 +85,7 @@ game names; the runtime needs none of the editor's rules.
 | Asset | In the pack | Form |
 | --- | --- | --- |
 | world | `Worlds/<path>.pworld` | binary Rain of the world document, registered data only; the instances of worlds as plain entities |
-| material | `Materials/<path>.pmaterial` | binary Rain; the fields brought to the template of the shader |
+| material | `Materials/<path>.pmaterial` | binary Rain with the full shader layout, including empty slots for runtime parameters and textures |
 | postprocessing chain | `Postfx/<path>.ppostfx` | binary Rain |
 | texture | `Textures/<path>.ptex` | the file the import cooked (`.Panda/Textures`): the same bytes the editor loads (`context/rendering.md`, "Compressed textures") |
 | model | `Meshes/<path>.pmesh` | `CookedMesh`: the vertex and index arrays of every primitive, as the renderer takes them. The glTF is read once, by the cook |
