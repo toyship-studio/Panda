@@ -80,7 +80,8 @@ public:
 
 protected:
     bool contextMenu(PointerEvent &event) override {
-        return m_owner->handleContextMenu(m_index, event.position); // the menu of the cell: no click on it
+        // The menu of the cell: no click on it. A menu is a layer of the window.
+        return m_owner->handleContextMenu(m_index, convertToWindow(event.position));
     }
     bool pointerDown(PointerEvent &event) override {
         if (!event.isPrimaryButton()) { return false; } // the other buttons of a mouse do nothing to a cell
@@ -225,7 +226,7 @@ void CollectionView::setOnContextMenu(ContextMenuCallback callback) {
 
 bool CollectionView::contextMenu(PointerEvent &event) {
     // Asked here when no cell answered, on an empty area: the menu of the background.
-    return handleContextMenu(-1, event.position);
+    return handleContextMenu(-1, convertToWindow(event.position));
 }
 
 void CollectionView::setSelectionMode(CollectionSelectionMode mode) {
@@ -421,9 +422,9 @@ bool CollectionView::beginCellDrag(int index, DragPayload &payload) {
     return !payload.type.empty();
 }
 
-int CollectionView::indexAt(Point windowPosition) const {
+int CollectionView::indexAt(Point position) const {
     for (const auto &[index, cell] : m_visibleCells) {
-        if (cell && !cell->isHidden() && cell->getWorldFrame().contains(windowPosition)) { return index; }
+        if (cell && !cell->isHidden() && cell->getWorldFrame().contains(position)) { return index; }
     }
     return -1;
 }
@@ -439,7 +440,8 @@ void CollectionView::setDropHighlightIndex(int index) {
 
 Rect CollectionView::frameOfIndex(int index) const {
     const auto it = m_visibleCells.find(index);
-    return it != m_visibleCells.end() && it->second && !it->second->isHidden() ? it->second->getWorldFrame() : Rect();
+    if (it == m_visibleCells.end() || !it->second || it->second->isHidden()) { return Rect(); }
+    return it->second->convertToWindow(it->second->getWorldFrame());
 }
 
 bool CollectionView::handleContextMenu(int index, Point position) {

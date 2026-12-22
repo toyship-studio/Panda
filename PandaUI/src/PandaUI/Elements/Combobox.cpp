@@ -247,7 +247,7 @@ void Combobox::openDropdown() {
     rows->addSubview(empty);
     card->addSubview(rows);
 
-    auto popup = std::make_shared<Popup>(card, getWorldFrame());
+    auto popup = std::make_shared<Popup>(card, convertToWindow(getWorldFrame()));
     m_dropdown = popup.get();
     m_dropdownList = list.get();
     m_dropdownSearch = search.get();

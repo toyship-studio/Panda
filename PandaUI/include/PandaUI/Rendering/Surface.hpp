@@ -81,6 +81,8 @@ public:
 
     /* ------------------------------ Background ------------------------------ */
 
+    // Set inside animate() (Core/Animation.hpp), the color of the background and that of the
+    // border go from what they were to what they are set to.
     void setBackgroundColor(ThemeColor color);
     Color backgroundColor() const { // the color of the moment
         return m_backgroundColor.resolve();
@@ -155,7 +157,12 @@ public:
         return m_clipsToBounds;
     }
 
-    void draw(UIRenderer &renderer, Rect frame) const;
+    // Draws the surface into the frame. `backgroundOwed` and `borderOwed` — what the animations
+    // still owe the two colors (four numbers each, the alpha multiplied in), added to them; null
+    // — the colors as they are.
+    void draw(
+        UIRenderer &renderer, Rect frame, const float *backgroundOwed = nullptr, const float *borderOwed = nullptr
+    ) const;
 
 private:
     void setOwner(View *owner);

@@ -7,6 +7,23 @@
 
 namespace PandaUI {
 
+namespace {
+
+    // The color with what an animation still owes it, counted with the alpha multiplied in.
+    Color presentedColor(Color color, const float *owed) {
+        if (owed == nullptr || (owed[0] == 0.f && owed[1] == 0.f && owed[2] == 0.f && owed[3] == 0.f)) { return color; }
+        const float alpha = std::clamp(color.a + owed[3], 0.f, 1.f);
+        if (alpha <= 0.f) { return Color(0.f, 0.f, 0.f, 0.f); }
+        return Color(
+            std::clamp((color.r * color.a + owed[0]) / alpha, 0.f, 1.f),
+            std::clamp((color.g * color.a + owed[1]) / alpha, 0.f, 1.f),
+            std::clamp((color.b * color.a + owed[2]) / alpha, 0.f, 1.f),
+            alpha
+        );
+    }
+
+} // namespace
+
 Surface::Surface(View *owner)
     : m_owner(owner)
     // Transparent default: a regular View/Panel is a layout container, not a "plate".
@@ -26,8 +43,12 @@ void Surface::setOwner(View *owner) {
 }
 
 void Surface::setBackgroundColor(ThemeColor color) {
+    // Inside an animate() the color goes from what it was (View::surfaceColorChanged).
+    const bool shown = m_owner != nullptr && m_owner->showsChanges();
+    const Color before = shown ? m_backgroundColor.resolve() : Color();
     m_backgroundColor = color;
     invalidate();
+    if (shown) { m_owner->surfaceColorChanged(false, before, m_backgroundColor.resolve()); }
 }
 
 void Surface::setBackgroundGradient(SurfaceGradient gradient) {
@@ -91,8 +112,11 @@ void Surface::setBorderWidth(float borderWidth) {
 }
 
 void Surface::setBorderColor(ThemeColor color) {
+    const bool shown = m_owner != nullptr && m_owner->showsChanges();
+    const Color before = shown ? m_borderColor.resolve() : Color();
     m_borderColor = color;
     invalidate();
+    if (shown) { m_owner->surfaceColorChanged(true, before, m_borderColor.resolve()); }
 }
 
 void Surface::setShadow(const ShadowStyle &shadow) {
@@ -128,7 +152,7 @@ void Surface::setShadowSpread(float spread) {
     invalidate();
 }
 
-void Surface::draw(UIRenderer &renderer, Rect frame) const {
+void Surface::draw(UIRenderer &renderer, Rect frame, const float *backgroundOwed, const float *borderOwed) const {
     UIRenderer::RectData rect;
     rect.center = glm::vec3(frame.origin.x + frame.size.width * 0.5f, frame.origin.y + frame.size.height * 0.5f, 0.f);
     rect.size = frame.size;
@@ -168,7 +192,7 @@ void Surface::draw(UIRenderer &renderer, Rect frame) const {
             renderer.drawRoundedRect(rect, m_cornerRadii, colors);
         }
     } else {
-        const Color background = m_backgroundColor.resolve();
+        const Color background = presentedColor(m_backgroundColor.resolve(), backgroundOwed);
         if (background.a > 0.f) {
             rect.color = background;
             renderer.drawRoundedRect(rect, m_cornerRadii);
@@ -187,7 +211,7 @@ void Surface::draw(UIRenderer &renderer, Rect frame) const {
         }
     }
 
-    const Color border = m_borderColor.resolve();
+    const Color border = presentedColor(m_borderColor.resolve(), borderOwed);
     if (m_borderWidth > 0.f && border.a > 0.f) {
         rect.color = border;
         rect.texture = TextureHandle();

@@ -78,7 +78,9 @@ struct TreeViewAppearance {
 class TreeView : public ScrollView {
 public:
     using SelectionChangedCallback = std::function<void(TreeView &)>;
-    using ContextMenuCallback = std::function<void(TreeView &, TreeItem item, Point position)>;
+    // The menu of an item (null — of the empty area) was asked for at this position of the
+    // window: where to show it.
+    using ContextMenuCallback = std::function<void(TreeView &, TreeItem item, Point windowPosition)>;
     using CanMoveCallback = std::function<bool(const std::vector<TreeItem> &items, TreeItem newParent)>;
     using MoveCallback = std::function<void(const std::vector<TreeItem> &items, TreeItem newParent)>;
 
@@ -144,9 +146,11 @@ public:
     // "Here it is": reveals the item and blinks its row for a moment. The selection is not
     // touched — the answer to "where does this reference point", not a navigation.
     void flashItem(TreeItem item);
-    // The item whose row is under a point of the window; null — none (below the rows, or outside).
-    TreeItem itemAt(Point windowPosition) const;
-    // The frame of the row of an item in the window while it is in sight; an empty Rect — not.
+    // The item whose row is under a point; null — none (below the rows, or outside). The point is
+    // in the coordinates of the tree, as the position of an event it is handed.
+    TreeItem itemAt(Point position) const;
+    // The frame of the row of an item in the window while it is in sight (a popover opens at it);
+    // an empty Rect — not.
     Rect frameOfItem(TreeItem item) const;
     // The row a drag of another source would drop into wears the drop border (its own drag shows
     // its target itself); null — none.
@@ -202,7 +206,7 @@ private:
     void rebuildFlat();                  // rebuild m_flat from the data source + m_expanded (O(visible))
     void flatten(TreeItem item, int depth);
     void updateVisibleRows(bool forceRebind); // virtualization: realize only the visible rows
-    // The list is rebuilt in the next update — by the animation of the animate() this is asked in.
+    // The list is rebuilt in the next update — asked inside an animate(), as a part of it.
     void requestRebuild();
     // The rebuild inside an animate(): the rows of the items that stay keep their views and go to
     // their new places, the rows that go are covered, the rows that come are uncovered.
@@ -229,9 +233,9 @@ private:
 
     std::string beginItemDrag(TreeItem item);
     std::vector<std::uint64_t> dragItemIds() const; // ids of the dragged nodes → payload.items
-    DropTarget computeDropTarget(Point windowPosition) const;
+    DropTarget computeDropTarget(Point position) const;
     void applyDropHighlight(int flatIndex);
-    void updateDropForCursor(Point windowPosition);
+    void updateDropForCursor(Point position);
     void clearDrag();
 
     TreeViewAppearance m_appearance;
@@ -258,8 +262,7 @@ private:
     MoveCallback m_onMove;
 
     bool m_needsRebuild = true; // rebuild the flat list and rebind
-    bool m_rebuildAnimated = false; // the rebuild was asked for inside an animate()
-    Animation m_rebuildAnimation;
+    bool m_rebuildPosted = false; // a rebuild asked for inside an animate() waits for the next update
     float m_lastOffsetY = -1.f;
     Size m_lastViewport = Size(-1.f, -1.f);
     float m_rowHeight = 30.f; // row height (uniform); changed through setRowHeight

@@ -31,7 +31,7 @@ namespace Spacing {
 
 // The motion scale: how long a change takes on the screen and how it gets there. What the library
 // animates goes by one of these, so the controls move as one family; an appearance may name another
-// (ToggleAppearance::animation), and a view animates its own changes by any (View::animate).
+// (ToggleAppearance::animation), and the changes of a program are shown by any (animate()).
 namespace Motion {
     // A small thing answering a press or the pointer: a knob, a tooltip, a menu.
     inline constexpr Animation quick = Animation::easeOut(0.12f);

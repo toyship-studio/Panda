@@ -142,6 +142,18 @@ namespace {
         return perimeter;
     }
 
+    // The transform a mask keeps as two rows (DrawCommand::Mask).
+    AffineTransform maskToLocalOf(const DrawCommand::Mask &mask) {
+        AffineTransform toLocal;
+        toLocal.a = mask.toLocal0.x;
+        toLocal.c = mask.toLocal0.y;
+        toLocal.tx = mask.toLocal0.z;
+        toLocal.b = mask.toLocal1.x;
+        toLocal.d = mask.toLocal1.y;
+        toLocal.ty = mask.toLocal1.z;
+        return toLocal;
+    }
+
     // The color of a point of the shape: the four corner colors, bilinearly.
     glm::vec4 colorAtLocalPoint(const UIRenderer::CornerColors &colors, glm::vec2 point) {
         const float u = std::clamp(point.x + 0.5f, 0.f, 1.f);
@@ -168,15 +180,17 @@ UIRenderer::UIRenderer()
     , m_clipStack()
     , m_opacityStack()
     , m_currentOpacity(1.f)
-    , m_currentClipRect()
+    , m_transformStack()
+    , m_transform()
+    , m_hasTransform(false)
+    , m_transformScale(1.f)
+    , m_currentClip()
     , m_hasCurrentClip(false)
     , m_currentClipIsEmpty(false)
-    , m_currentHasMask(false)
-    , m_currentMaskRect()
-    , m_currentMaskRadii()
     , m_currentCommandHasMask(false)
     , m_currentCommandMaskRect()
     , m_currentCommandMaskRadii()
+    , m_currentCommandMaskToLocal()
     , m_solidTexture()
     , m_solidTextureCoords(0, 0, 1, 1) {
     m_drawList.vertices.reserve(4096);
@@ -191,11 +205,11 @@ void UIRenderer::begin() {
     m_clipStack.clear();
     m_opacityStack.clear();
     m_currentOpacity = 1.f;
-    m_hasCurrentClip = false;
-    m_currentClipIsEmpty = false;
-    m_currentHasMask = false;
-    m_currentMaskRect = Rect::zero();
-    m_currentMaskRadii = CornerRadii();
+    m_transformStack.clear();
+    m_transform = AffineTransform();
+    m_hasTransform = false;
+    m_transformScale = 1.f;
+    applyClipState();
     reset();
     updateSolidTexture();
 }
@@ -354,9 +368,11 @@ void UIRenderer::emitRoundedSDF(
 
     // The quad is expanded outwards by a couple of pixels: otherwise the AA fringe at the very edge is
     // cut off by the quad boundary. Outside the shape the SDF yields alpha = 0, so the margin is invisible.
+    // Pixels of the screen: a transform that makes the shape smaller makes the margin larger.
     constexpr float AA_PAD = 2.f;
-    const float nx = 0.5f + AA_PAD / rect.size.width;
-    const float ny = 0.5f + AA_PAD / rect.size.height;
+    const float pad = m_hasTransform ? AA_PAD / std::max(m_transformScale, 0.05f) : AA_PAD;
+    const float nx = 0.5f + pad / rect.size.width;
+    const float ny = 0.5f + pad / rect.size.height;
     const float halfW = rect.size.width * 0.5f;
     const float halfH = rect.size.height * 0.5f;
 
@@ -605,16 +621,23 @@ void UIRenderer::drawLine(Point a, Point b, float thickness, Color color) {
 
 void UIRenderer::drawList(const DrawList &list, Point offset) {
     if (m_currentClipIsEmpty || list.commands.empty() || list.vertices.empty()) { return; }
+    if (m_hasTransform && !m_transform.isInvertible()) { return; } // flattened to nothing
     if (m_drawList.vertices.size() + list.vertices.size() > MAX_VERTICES_COUNT ||
         m_drawList.indices.size() + list.indices.size() > MAX_INDICES_COUNT) {
         return; // the frame has no room left for it
     }
     flush(); // what was being drawn is a command of its own: the list brings its commands
 
+    // Where a point of the list lands in the window, and the way back.
+    const AffineTransform place = m_transform * AffineTransform::translation(offset);
+    const AffineTransform back = place.inverted();
+    const bool turned = m_hasTransform && !m_transform.keepsAxes();
+
     const uint32_t base = static_cast<uint32_t>(m_drawList.vertices.size());
     for (DrawVertex vertex : list.vertices) {
-        vertex.position.x += offset.x;
-        vertex.position.y += offset.y;
+        const Point moved = place.apply(Point(vertex.position.x, vertex.position.y));
+        vertex.position.x = moved.x;
+        vertex.position.y = moved.y;
         vertex.color.a *= m_currentOpacity;
         m_drawList.vertices.push_back(vertex);
     }
@@ -622,23 +645,23 @@ void UIRenderer::drawList(const DrawList &list, Point offset) {
     for (const DrawCommand &source : list.commands) {
         if (source.indexCount == 0 || source.indexOffset + source.indexCount > list.indices.size()) { continue; }
         DrawCommand command = source;
-        command.clipRect.origin.x += offset.x;
-        command.clipRect.origin.y += offset.y;
+        if (source.hasClip) { command.clipRect = place.boundsOf(source.clipRect); }
         if (m_hasCurrentClip) {
-            command.clipRect = source.hasClip ? intersectRects(command.clipRect, m_currentClipRect) : m_currentClipRect;
+            command.clipRect =
+                source.hasClip ? intersectRects(command.clipRect, m_currentClip.rect) : m_currentClip.rect;
             command.hasClip = true;
         }
         if (command.hasClip && !hasArea(command.clipRect)) { continue; }
-        // The innermost rounded clip is the mask: the one the list was drawn in, else the one in force.
+        // One mask a command, of the innermost clip that needs one: the mask the list was drawn
+        // in, or a clip of its own that is turned now; else the one in force.
         if (source.hasMask()) {
-            command.mask.rect.x += offset.x;
-            command.mask.rect.y += offset.y;
-        } else if (m_hasCurrentClip && m_currentHasMask) {
-            const Rect &mask = m_currentMaskRect;
-            const CornerRadii &radii = m_currentMaskRadii;
-            command.mask.rect = glm::vec4(mask.origin.x, mask.origin.y, mask.size.width, mask.size.height);
-            command.mask.radii = glm::vec4(radii.topLeft, radii.topRight, radii.bottomRight, radii.bottomLeft);
-            command.mask.params = glm::vec4(1.f, 0.f, 0.f, 0.f);
+            const AffineTransform toLocal = maskToLocalOf(source.mask) * back;
+            command.mask.toLocal0 = glm::vec4(toLocal.a, toLocal.c, toLocal.tx, 0.f);
+            command.mask.toLocal1 = glm::vec4(toLocal.b, toLocal.d, toLocal.ty, 0.f);
+        } else if (source.hasClip && turned) {
+            writeMask(command.mask, source.clipRect, CornerRadii(), back);
+        } else if (m_hasCurrentClip && m_currentClip.hasMask) {
+            writeMask(command.mask, m_currentClip.maskRect, m_currentClip.maskRadii, m_currentClip.maskToLocal);
         }
         command.indexOffset = static_cast<uint32_t>(m_drawList.indices.size());
         for (uint32_t index = 0; index < source.indexCount; ++index) {
@@ -666,9 +689,7 @@ void UIRenderer::end() {
 }
 
 void UIRenderer::pushClipRect(Rect rect) {
-    ClipState state;
-    state.rect = rect;
-    pushClip(state);
+    pushClip(rect, CornerRadii());
 }
 
 void UIRenderer::pushClipRoundedRect(Rect rect, float cornerRadius) {
@@ -676,27 +697,35 @@ void UIRenderer::pushClipRoundedRect(Rect rect, float cornerRadius) {
 }
 
 void UIRenderer::pushClipRoundedRect(Rect rect, CornerRadii radii) {
-    ClipState state;
-    state.rect = rect;
-    radii = fitCornerRadii(rect.size, radii);
-    if (!radii.isZero()) {
-        state.hasMask = true;
-        state.maskRect = rect;
-        state.maskRadii = radii;
-    }
-    pushClip(state);
+    pushClip(rect, fitCornerRadii(rect.size, radii));
 }
 
-void UIRenderer::pushClip(const ClipState &state) {
+void UIRenderer::pushClip(Rect rect, CornerRadii radii) {
     flush();
-    ClipState next = state;
+    ClipState next;
+    next.rect = rect;
+    // The scissor cuts along the axes of the window: a clip that is rounded, or that the
+    // transform in force turns, is cut exactly by a mask.
+    bool masked = !radii.isZero();
+    if (m_hasTransform) {
+        // What is flattened to nothing shows nothing.
+        next.rect = m_transform.isInvertible() ? m_transform.boundsOf(rect) : Rect::zero();
+        masked = masked || !m_transform.keepsAxes();
+    }
+    if (masked) {
+        next.hasMask = true;
+        next.maskRect = rect;
+        next.maskRadii = radii;
+        if (m_hasTransform) { next.maskToLocal = m_transform.inverted(); }
+    }
     if (m_hasCurrentClip) {
-        next.rect = intersectRects(m_currentClipRect, state.rect);
-        // The innermost rounded clip is the mask; a plain clip inside a rounded one keeps the outer mask.
-        if (!state.hasMask && m_currentHasMask) {
+        next.rect = intersectRects(m_currentClip.rect, next.rect);
+        // A clip that needs no mask inside one that has it keeps the mask of that one.
+        if (!next.hasMask && m_currentClip.hasMask) {
             next.hasMask = true;
-            next.maskRect = m_currentMaskRect;
-            next.maskRadii = m_currentMaskRadii;
+            next.maskRect = m_currentClip.maskRect;
+            next.maskRadii = m_currentClip.maskRadii;
+            next.maskToLocal = m_currentClip.maskToLocal;
         }
     }
     m_clipStack.push_back(next);
@@ -721,22 +750,33 @@ void UIRenderer::popOpacity() {
     m_opacityStack.pop_back();
 }
 
+void UIRenderer::pushTransform(const AffineTransform &transform) {
+    m_transformStack.push_back(m_transform);
+    m_transform = m_transform * transform; // the one pushed last is applied first
+    m_hasTransform = !m_transform.isIdentity();
+    m_transformScale = m_transform.minScale();
+}
+
+void UIRenderer::popTransform() {
+    if (m_transformStack.empty()) { return; }
+    m_transform = m_transformStack.back();
+    m_transformStack.pop_back();
+    m_hasTransform = !m_transform.isIdentity();
+    m_transformScale = m_transform.minScale();
+}
+
 void UIRenderer::applyClipState() {
     m_hasCurrentClip = !m_clipStack.empty();
-    if (m_hasCurrentClip) {
-        const ClipState &state = m_clipStack.back();
-        m_currentClipRect = state.rect;
-        m_currentClipIsEmpty = !hasArea(state.rect);
-        m_currentHasMask = state.hasMask;
-        m_currentMaskRect = state.maskRect;
-        m_currentMaskRadii = state.maskRadii;
-    } else {
-        m_currentClipRect = Rect::zero();
-        m_currentClipIsEmpty = false;
-        m_currentHasMask = false;
-        m_currentMaskRect = Rect::zero();
-        m_currentMaskRadii = CornerRadii();
-    }
+    m_currentClip = m_hasCurrentClip ? m_clipStack.back() : ClipState();
+    m_currentClipIsEmpty = m_hasCurrentClip && !hasArea(m_currentClip.rect);
+}
+
+void UIRenderer::writeMask(DrawCommand::Mask &mask, Rect rect, CornerRadii radii, const AffineTransform &toLocal) {
+    mask.rect = glm::vec4(rect.origin.x, rect.origin.y, rect.size.width, rect.size.height);
+    mask.radii = glm::vec4(radii.topLeft, radii.topRight, radii.bottomRight, radii.bottomLeft);
+    mask.params = glm::vec4(1.f, 0.f, 0.f, 0.f);
+    mask.toLocal0 = glm::vec4(toLocal.a, toLocal.c, toLocal.tx, 0.f);
+    mask.toLocal1 = glm::vec4(toLocal.b, toLocal.d, toLocal.ty, 0.f);
 }
 
 void UIRenderer::reset() {
@@ -754,6 +794,7 @@ void UIRenderer::reset() {
     m_currentCommandHasMask = false;
     m_currentCommandMaskRect = Rect::zero();
     m_currentCommandMaskRadii = CornerRadii();
+    m_currentCommandMaskToLocal = AffineTransform();
 }
 
 void UIRenderer::updateSolidTexture() {
@@ -770,10 +811,11 @@ void UIRenderer::updateSolidTexture() {
 
 void UIRenderer::syncCurrentBatchState(TextureHandle texture, DrawPrimitive primitive) {
     const bool hasClip = m_hasCurrentClip && !m_currentClipIsEmpty;
-    const Rect clipRect = hasClip ? m_currentClipRect : Rect::zero();
-    const bool hasMask = hasClip && m_currentHasMask;
-    const Rect maskRect = hasMask ? m_currentMaskRect : Rect::zero();
-    const CornerRadii maskRadii = hasMask ? m_currentMaskRadii : CornerRadii();
+    const Rect clipRect = hasClip ? m_currentClip.rect : Rect::zero();
+    const bool hasMask = hasClip && m_currentClip.hasMask;
+    const Rect maskRect = hasMask ? m_currentClip.maskRect : Rect::zero();
+    const CornerRadii maskRadii = hasMask ? m_currentClip.maskRadii : CornerRadii();
+    const AffineTransform maskToLocal = hasMask ? m_currentClip.maskToLocal : AffineTransform();
     const auto sameRect = [](const Rect &a, const Rect &b) {
         return a.origin.x == b.origin.x && a.origin.y == b.origin.y && a.size.width == b.size.width &&
                a.size.height == b.size.height;
@@ -781,7 +823,8 @@ void UIRenderer::syncCurrentBatchState(TextureHandle texture, DrawPrimitive prim
     if (m_currentCommandIndexCount > 0 &&
         (texture != m_currentTexture || primitive != m_currentPrimitive || hasClip != m_currentCommandHasClip ||
          !sameRect(clipRect, m_currentCommandClipRect) || hasMask != m_currentCommandHasMask ||
-         !sameRect(maskRect, m_currentCommandMaskRect) || maskRadii != m_currentCommandMaskRadii)) {
+         !sameRect(maskRect, m_currentCommandMaskRect) || maskRadii != m_currentCommandMaskRadii ||
+         maskToLocal != m_currentCommandMaskToLocal)) {
         flush();
     }
 
@@ -794,19 +837,25 @@ void UIRenderer::syncCurrentBatchState(TextureHandle texture, DrawPrimitive prim
         m_currentCommandHasMask = hasMask;
         m_currentCommandMaskRect = maskRect;
         m_currentCommandMaskRadii = maskRadii;
+        m_currentCommandMaskToLocal = maskToLocal;
     }
 }
 
 PrimBuffer UIRenderer::beginPrimitive(TextureHandle texture, DrawPrimitive primitive) {
     if (m_currentClipIsEmpty) { return PrimBuffer(); }
     syncCurrentBatchState(texture, primitive);
-    m_stats.primitiveCount += 1;
-    return PrimBuffer(m_drawList, m_currentCommandIndexCount, static_cast<uint32_t>(m_drawList.vertices.size()), m_currentOpacity);
+    return continuePrimitive();
 }
 
 PrimBuffer UIRenderer::continuePrimitive() {
     m_stats.primitiveCount += 1;
-    return PrimBuffer(m_drawList, m_currentCommandIndexCount, static_cast<uint32_t>(m_drawList.vertices.size()), m_currentOpacity);
+    return PrimBuffer(
+        m_drawList,
+        m_currentCommandIndexCount,
+        static_cast<uint32_t>(m_drawList.vertices.size()),
+        m_currentOpacity,
+        m_hasTransform ? &m_transform : nullptr
+    );
 }
 
 void UIRenderer::resolveSolidTexture(RectData &rect) const {
@@ -826,11 +875,7 @@ void UIRenderer::flush() {
     command.hasClip = m_currentCommandHasClip;
     command.clipRect = m_currentCommandClipRect;
     if (m_currentCommandHasMask) {
-        const Rect &mask = m_currentCommandMaskRect;
-        const CornerRadii &radii = m_currentCommandMaskRadii;
-        command.mask.rect = glm::vec4(mask.origin.x, mask.origin.y, mask.size.width, mask.size.height);
-        command.mask.radii = glm::vec4(radii.topLeft, radii.topRight, radii.bottomRight, radii.bottomLeft);
-        command.mask.params = glm::vec4(1.f, 0.f, 0.f, 0.f);
+        writeMask(command.mask, m_currentCommandMaskRect, m_currentCommandMaskRadii, m_currentCommandMaskToLocal);
     }
     command.primitive = m_currentPrimitive;
     m_drawList.commands.push_back(command);

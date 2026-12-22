@@ -12,9 +12,12 @@ namespace {
 
     constexpr float DRAG_THRESHOLD = 5.f; // how far the pressed pointer moves, in points, before a drag starts
 
+    // A position of the window counted from the top left corner of the view, in the coordinates
+    // the view works in.
     Point localPosition(const View &view, Point windowPosition) {
+        const Point position = view.convertFromWindow(windowPosition);
         const Rect frame = view.getWorldFrame();
-        return Point(windowPosition.x - frame.origin.x, windowPosition.y - frame.origin.y);
+        return Point(position.x - frame.origin.x, position.y - frame.origin.y);
     }
 
     bool isViewOrDescendantOf(const View *target, const View *root) {
@@ -118,8 +121,8 @@ bool DragSession::dropFiles(std::vector<std::string> paths, Point position) {
     DragInfo info;
     info.payload.type = "files";
     info.payload.files = std::move(paths);
-    info.windowPosition = position;
     for (View *view = m_context.viewAt(position); view != nullptr; view = view->getSuperview()) {
+        info.position = view->convertFromWindow(position);
         info.localPosition = localPosition(*view, position);
         if (!view->isEnabled() || !view->canAcceptDrop(info)) { continue; }
         view->performDrop(info);
@@ -139,8 +142,11 @@ View *DragSession::findDropTarget(View *hit, Point position) const {
 DragInfo DragSession::makeInfo(View *target, Point windowPosition) const {
     DragInfo info;
     info.payload = m_payload;
-    info.windowPosition = windowPosition;
-    if (target) { info.localPosition = localPosition(*target, windowPosition); }
+    info.position = windowPosition;
+    if (target) {
+        info.position = target->convertFromWindow(windowPosition);
+        info.localPosition = localPosition(*target, windowPosition);
+    }
     return info;
 }
 

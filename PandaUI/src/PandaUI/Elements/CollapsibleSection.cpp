@@ -1,7 +1,9 @@
 #include "PandaUI/Elements/CollapsibleSection.hpp"
 
+#include "PandaUI/Core/Animated.hpp"
 #include "PandaUI/Core/Theme.hpp"
 #include "PandaUI/Elements/Control.hpp"
+#include "PandaUI/Elements/Disclosure.hpp"
 #include "PandaUI/Elements/Label.hpp"
 #include "PandaUI/Rendering/UIRenderer.hpp"
 #include "PandaUI/Runtime/Context.hpp"
@@ -45,7 +47,7 @@ public:
     void setExpandedVisual(bool expanded) {
         if (m_expanded == expanded) { return; }
         m_expanded = expanded;
-        setNeedsDisplay();
+        m_open = expanded ? 1.f : 0.f; // inside an animate() the arrow turns with the body
     }
     void setTitleFont(Font font) {
         m_hasTitleFont = true;
@@ -91,18 +93,15 @@ protected:
         const CollapsibleSectionAppearance &a = m_owner->appearance();
         const float cx = frame.origin.x + a.headerPadLeft + a.disclosureSize * 0.5f;
         const float cy = frame.origin.y + frame.size.height * 0.5f;
-        const Color color = a.chevron.resolve();
-        const float lng = a.chevronLong;
-        const float sht = a.chevronShort;
-        const float thick = a.chevronThickness;
-
-        if (m_expanded) {
-            renderer.drawLine(Point(cx - lng, cy - sht), Point(cx, cy + sht), thick, color);
-            renderer.drawLine(Point(cx, cy + sht), Point(cx + lng, cy - sht), thick, color);
-        } else {
-            renderer.drawLine(Point(cx - sht, cy - lng), Point(cx + sht, cy), thick, color);
-            renderer.drawLine(Point(cx + sht, cy), Point(cx - sht, cy + lng), thick, color);
-        }
+        drawDisclosure(
+            renderer,
+            Point(cx, cy),
+            m_open.presented(),
+            a.chevronLong,
+            a.chevronShort,
+            a.chevronThickness,
+            a.chevron.resolve()
+        );
     }
 
 private:
@@ -128,6 +127,7 @@ private:
     CollapsibleSection *m_owner;
     std::shared_ptr<Label> m_title;
     bool m_expanded = true;
+    Animated<float> m_open{*this, 1.f}; // how far the arrow is turned to "open"
     bool m_headerFill = true;
     bool m_hasTitleColor = false;
     bool m_hasTitleFont = false;

@@ -33,7 +33,8 @@ public:
         float rotation;
         // A transform of the rectangle as a whole, in the points of the window, over its center
         // and rotation: what a view draws turned around a point of its own (the digits of a dial
-        // that turns) gives its shapes one.
+        // that turns) gives its shapes one. For more than a rectangle — text, a clip, a picture
+        // of several shapes — there is UIRenderer::pushTransform.
         glm::mat4 transform;
         TextureHandle texture;
     };
@@ -101,15 +102,27 @@ public:
     );
     // Draws a list that was made before, moved by `offset` — the picture of views that are no
     // longer there (a view on its way out is drawn from what it looked like). It is cut by the
-    // clips in force and made see-through by the opacity in force, like anything drawn now.
+    // clips in force, made see-through by the opacity in force and put through the transform in
+    // force, like anything drawn now.
     void drawList(const DrawList &list, Point offset);
     void end();
+    // What is drawn until the matching pop stays inside the rectangle, and inside every clip
+    // pushed before it. Under a transform the rectangle is transformed like what is drawn in it.
     void pushClipRect(Rect rect);
-    // A clip with rounded corners: the scissor of the rect plus a mask the shaders apply (the
-    // innermost rounded clip of the chain wins, DrawCommand::mask). The radii may differ per corner.
+    // A clip with rounded corners: the scissor of the rect plus a mask the shaders apply
+    // (DrawCommand::mask). The radii may differ per corner. A command carries one mask — of the
+    // innermost clip that needs one, a rounded clip or any clip under a rotation; the clips above
+    // it cut by their bounds along the axes.
     void pushClipRoundedRect(Rect rect, float cornerRadius);
     void pushClipRoundedRect(Rect rect, CornerRadii radii);
     void popClipRect();
+    // What is drawn until the matching pop — shapes, text, pictures, and the clips pushed inside
+    // — is put through the transform: scaled, turned, moved, in the points of the window. A view
+    // that is scaled or turned is drawn inside one (View::setScale, View::setRotation), and a
+    // view that draws by itself may put a part of its picture into one. Transforms nest: the one
+    // pushed last is applied first.
+    void pushTransform(const AffineTransform &transform);
+    void popTransform();
     // What is drawn until the matching pop is this much more see-through: the opacity of a view
     // covers its surface, what it draws and its subviews (View::render). Nested opacities
     // multiply. The alpha of every primitive is scaled — shapes that overlap inside the view show
@@ -136,24 +149,29 @@ private:
     Rect m_currentCommandClipRect;
     Size m_viewportSize;
     Size m_dpiScale;
+    // The clip in force: the scissor, in the points of the window, and the mask — in points of
+    // its own, which `maskToLocal` takes those of the window to.
     struct ClipState {
         Rect rect;
         bool hasMask = false;
         Rect maskRect;
         CornerRadii maskRadii;
+        AffineTransform maskToLocal;
     };
     std::vector<ClipState> m_clipStack;
     std::vector<float> m_opacityStack; // the opacity before each push
     float m_currentOpacity;
-    Rect m_currentClipRect;
+    std::vector<AffineTransform> m_transformStack; // the transform before each push
+    AffineTransform m_transform;                   // the one in force: every push composed
+    bool m_hasTransform;
+    float m_transformScale; // the smaller scale of the transform in force
+    ClipState m_currentClip;
     bool m_hasCurrentClip;
     bool m_currentClipIsEmpty;
-    bool m_currentHasMask;
-    Rect m_currentMaskRect;
-    CornerRadii m_currentMaskRadii;
     bool m_currentCommandHasMask;
     Rect m_currentCommandMaskRect;
     CornerRadii m_currentCommandMaskRadii;
+    AffineTransform m_currentCommandMaskToLocal;
     TextureHandle m_solidTexture;
     Rect m_solidTextureCoords;
 
@@ -173,8 +191,10 @@ private:
     // Filled circle as a fan (segments<=0 — pick by the radius). For round line caps.
     void fillCircle(Point center, float radius, Color color, int segments);
 
-    void pushClip(const ClipState &state);
+    // A clip of `rect` with these corners, as given: put through the transform in force.
+    void pushClip(Rect rect, CornerRadii radii);
     void applyClipState();
+    static void writeMask(DrawCommand::Mask &mask, Rect rect, CornerRadii radii, const AffineTransform &toLocal);
     void drawRect(const glm::mat4 &transform, RectData rect);
     void drawRoundedRect(const glm::mat4 &transform, RectData rect, CornerRadii radii, const CornerColors *colors);
     void drawRoundedRectBorder(const glm::mat4 &transform, RectData rect, CornerRadii radii, float borderWidth);

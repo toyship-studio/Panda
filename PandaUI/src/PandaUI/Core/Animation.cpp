@@ -37,8 +37,7 @@ namespace {
 
 } // namespace
 
-float Animation::progress(float elapsed) const {
-    const float time = elapsed - m_delay;
+float Animation::once(float time) const {
     if (time >= m_length) { return 1.f; }
     if (time <= 0.f) { return 0.f; }
     if (m_kind == Kind::Curve) { return timingCurve(time / m_length, m_a, m_b, m_c, m_d); }
@@ -49,6 +48,17 @@ float Animation::progress(float elapsed) const {
     const float damped = frequency * std::sqrt(1.f - damping * damping);
     const float envelope = std::exp(-damping * frequency * time);
     return 1.f - envelope * (std::cos(damped * time) + damping * frequency / damped * std::sin(damped * time));
+}
+
+float Animation::progress(float elapsed) const {
+    const float time = elapsed - m_delay;
+    if (!repeats()) { return once(time); }
+    if (time >= m_length * m_repeats) { return 1.f; } // it ends where the change put the view
+    if (time <= 0.f) { return 0.f; }
+    // Every run starts over; one that goes back is the run before it, the other way round.
+    const float period = m_autoreverses ? m_length * 2.f : m_length;
+    const float local = std::fmod(time, period);
+    return local < m_length ? once(local) : once(period - local);
 }
 
 void setAnimationsEnabled(bool enabled) {

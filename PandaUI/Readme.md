@@ -26,11 +26,13 @@ and pull requests go to the engine repository.
   TreeView, CollapsibleSection, PropertyRow, ImageView, Label.
 - **Text**: one text layout for labels and fields, word wrap, fonts by family and weight with
   fallback, rasterized from TrueType files into atlases.
-- **Animation is declared, not run.** A change made inside `view->animate(animation, [&] { … })`
-  is made at once and shown on its way: frames the layout moved, views that were added, removed,
-  hidden or collapsed, an offset, an opacity. A curve or a spring; a change made while another
-  is on its way goes on from what is on the screen. A section, a tree, a popup and a dialog of
-  the library open and close by it.
+- **Animation is declared, not run.** A change made inside `animate(animation, [&] { … })` is
+  made at once and shown on its way: frames the layout moved, views that were added, removed,
+  hidden or collapsed, an offset, a scale, a rotation, an opacity, a color, a value of a view's
+  own. A curve or a spring, once or over and over; a change made while another is on its way
+  goes on from what is on the screen, and a completion says when it is over. A view that is
+  scaled or turned is pressed where it is drawn. A section, a tree, a popup and a dialog of the
+  library open and close by it.
 - **Themes and skins.** Colors are tokens of a theme that can be replaced while the application
   runs (dark and light are built in). A control takes an appearance — nine-slice images,
   gradients, outlines, a font — so the same Button is an editor button and a button of a fantasy

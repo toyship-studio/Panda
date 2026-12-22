@@ -41,11 +41,11 @@ void ProgressBar::applyAppearance() {
 }
 
 void ProgressBar::setProgress(float progress) {
-    const float clamped = std::clamp(progress, 0.f, 1.f);
-    const bool changed = (clamped != m_progress) || m_indeterminate;
-    m_progress = clamped;
-    m_indeterminate = false;
-    if (changed) { setNeedsDisplay(); }
+    if (m_indeterminate) {
+        m_indeterminate = false;
+        setNeedsDisplay();
+    }
+    m_progress = std::clamp(progress, 0.f, 1.f); // asks for a frame when it changes
 }
 
 void ProgressBar::setIndeterminate(bool indeterminate) {
@@ -91,7 +91,7 @@ void ProgressBar::draw(Rect frame) {
         fillX = left;
         fillW = std::max(0.f, right - left);
     } else {
-        fillW = w * m_progress;
+        fillW = w * std::clamp(m_progress.presented(), 0.f, 1.f); // a spring may pass the ends
     }
     if (fillW <= 0.f) { return; }
 
@@ -121,7 +121,7 @@ void ProgressBar::describeAccessibility(Accessibility &accessibility) const {
         accessibility.value = "indeterminate";
     } else {
         char buffer[32];
-        std::snprintf(buffer, sizeof(buffer), "%g", m_progress);
+        std::snprintf(buffer, sizeof(buffer), "%g", m_progress.value());
         accessibility.value = buffer;
     }
     accessibility.atomic = true;

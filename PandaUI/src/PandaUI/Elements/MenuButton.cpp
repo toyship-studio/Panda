@@ -45,7 +45,7 @@ void MenuButton::openMenu() {
         }
     }
 
-    auto popup = std::make_shared<Popup>(menu, getWorldFrame());
+    auto popup = std::make_shared<Popup>(menu, convertToWindow(getWorldFrame()));
     Popup *p = popup.get();
     m_popup = p;
     m_menu = menu.get();

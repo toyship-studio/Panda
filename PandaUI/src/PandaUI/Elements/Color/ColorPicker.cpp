@@ -291,9 +291,9 @@ void ColorPicker::handleHexInput() {
     applyColorChanged(false, true); // no reformatting while typing
 }
 
-void ColorPicker::updateFromPointer(Point windowPosition) {
+void ColorPicker::updateFromPointer(Point position) {
     const Rect worldFrame = getWorldFrame();
-    const Point local(windowPosition.x - worldFrame.origin.x, windowPosition.y - worldFrame.origin.y);
+    const Point local(position.x - worldFrame.origin.x, position.y - worldFrame.origin.y);
     if (m_dragTarget == DragTarget::SaturationValue) {
         m_saturation = std::clamp(local.x / SV_WIDTH, 0.f, 1.f);
         m_value = std::clamp(1.f - local.y / SV_HEIGHT, 0.f, 1.f);

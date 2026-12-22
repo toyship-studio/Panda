@@ -760,20 +760,20 @@ void TextField::extendSelectionToRange(SelectionRange range) {
     setNeedsDisplay();
 }
 
-void TextField::placeCaret(Point windowPosition, bool extendsSelection) {
+void TextField::placeCaret(Point position, bool extendsSelection) {
     Rect worldFrame = getWorldFrame();
     Point localContentPosition(
-        windowPosition.x - worldFrame.origin.x - m_appearance.contentInsets.left + m_scrollOffsetX,
-        windowPosition.y - worldFrame.origin.y - m_appearance.contentInsets.top
+        position.x - worldFrame.origin.x - m_appearance.contentInsets.left + m_scrollOffsetX,
+        position.y - worldFrame.origin.y - m_appearance.contentInsets.top
     );
     setCaretIndex(closestTextIndexAt(localContentPosition), extendsSelection);
 }
 
-TextField::SelectionRange TextField::selectionRangeAt(Point windowPosition, int clickCount) const {
+TextField::SelectionRange TextField::selectionRangeAt(Point position, int clickCount) const {
     Rect worldFrame = getWorldFrame();
     Point localContentPosition(
-        windowPosition.x - worldFrame.origin.x - m_appearance.contentInsets.left + m_scrollOffsetX,
-        windowPosition.y - worldFrame.origin.y - m_appearance.contentInsets.top
+        position.x - worldFrame.origin.x - m_appearance.contentInsets.left + m_scrollOffsetX,
+        position.y - worldFrame.origin.y - m_appearance.contentInsets.top
     );
     const size_t textIndex = closestTextIndexAt(localContentPosition);
     if (clickCount <= 1) { return {textIndex, textIndex}; }

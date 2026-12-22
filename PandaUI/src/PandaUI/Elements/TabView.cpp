@@ -164,7 +164,7 @@ public:
 
 protected:
     bool contextMenu(PointerEvent &event) override {
-        return m_owner->tabContextMenu(this, event.position);
+        return m_owner->tabContextMenu(this, convertToWindow(event.position)); // a menu is a layer of the window
     }
     bool pointerDown(PointerEvent &event) override {
         // The second press of a double click pins the tab: the first one has already selected it.
@@ -556,7 +556,7 @@ bool TabView::canAcceptDrop(const DragInfo &drag) {
 }
 
 void TabView::dragUpdated(const DragInfo &drag) {
-    showDropLine(computeInsertIndex(drag.windowPosition.x));
+    showDropLine(computeInsertIndex(drag.position.x));
 }
 
 void TabView::dragExited() {
@@ -564,7 +564,7 @@ void TabView::dragExited() {
 }
 
 bool TabView::performDrop(const DragInfo &drag) {
-    const int insert = (m_dropIndex >= 0) ? m_dropIndex : computeInsertIndex(drag.windowPosition.x);
+    const int insert = (m_dropIndex >= 0) ? m_dropIndex : computeInsertIndex(drag.position.x);
     hideDropLine();
     const std::uint64_t draggedId = drag.payload.items.empty() ? 0 : drag.payload.items.front();
 
@@ -595,11 +595,11 @@ bool TabView::performDrop(const DragInfo &drag) {
     return true;
 }
 
-int TabView::computeInsertIndex(float windowX) const {
+int TabView::computeInsertIndex(float x) const {
     // World frames: the tabs lie in the scroll content, their local coordinates are shifted by the scroll.
     for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
         const Rect f = m_tabs[i].control->getWorldFrame();
-        if (windowX < f.origin.x + f.size.width * 0.5f) { return i; }
+        if (x < f.origin.x + f.size.width * 0.5f) { return i; }
     }
     return static_cast<int>(m_tabs.size());
 }

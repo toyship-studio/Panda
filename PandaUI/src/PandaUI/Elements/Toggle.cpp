@@ -40,15 +40,15 @@ void Toggle::applyAppearance() {
     m_thumbView->surface().setCornerRadius(m_appearance.knobSize * 0.5f);
     m_thumbView->layout().setSize({m_appearance.knobSize, m_appearance.knobSize});
     m_thumbView->layout().setPosition(Edge::Top, Length::points(m_appearance.knobInset));
-    // The knob sits in the off position through layout; the on/off shift goes through frameOffset
-    // (a redraw only, no relayout every frame).
+    // The knob sits in the off position through layout; the on/off shift is its offset (a redraw
+    // only, no relayout every frame).
     m_thumbView->layout().setPosition(Edge::Left, Length::points(m_appearance.knobInset));
     if (m_appearance.knobImage) {
         m_thumbView->surface().setBackgroundImage(m_appearance.knobImage);
     } else {
         m_thumbView->surface().clearBackgroundImage();
     }
-    m_thumbView->setFrameOffset(Point(isOn() ? knobSlide() : 0.f, 0.f));
+    m_thumbView->setOffset(Point(isOn() ? knobSlide() : 0.f, 0.f));
 
     updateAppearance();
 }
@@ -69,14 +69,19 @@ void Toggle::performPrimaryAction() {
 }
 
 void Toggle::controlStateChanged(ControlState previousState, ControlState currentState) {
-    updateAppearance();
-    // The knob position depends only on on/off, so it is moved (which in turn pokes the layout)
-    // only on an actual change of Selected, not on hover/focus/highlight.
-    if (contains(previousState, ControlState::Selected) != contains(currentState, ControlState::Selected)) {
-        // The knob slides to its side; in a toggle that is not shown yet it is just there.
-        const Point target(isOn() ? knobSlide() : 0.f, 0.f);
-        animate(m_appearance.animation, [this, target] { m_thumbView->setFrameOffset(target); });
+    // The knob position depends only on on/off, so it is moved only on an actual change of
+    // Selected, not on hover/focus/highlight.
+    if (contains(previousState, ControlState::Selected) == contains(currentState, ControlState::Selected)) {
+        updateAppearance();
+        return;
     }
+    // The knob slides to its side and the track takes the color of that side with it; in a
+    // toggle that is not shown yet both are just there.
+    const Point target(isOn() ? knobSlide() : 0.f, 0.f);
+    animate(m_appearance.animation, [this, target] {
+        updateAppearance();
+        m_thumbView->setOffset(target);
+    });
 }
 
 void Toggle::themeChanged() {

@@ -36,14 +36,21 @@ struct DrawCommand {
     TextureHandle texture;
     bool hasClip = false;
     Rect clipRect; // the scissor: the intersection of every clip of the view chain
-    // A rounded clip (a view with clipsToBounds and a corner radius): the shaders fade every pixel
-    // outside this rounded rectangle, in UI points like the vertices. The innermost rounded clip of
-    // the chain; the scissor still covers the rest. Laid out as the MASK uniform buffer of the UI
-    // shaders, so a backend hands the two vectors over as they are (the command outlives the frame).
+    // A clip the scissor cannot make: rounded (a view with clipsToBounds and a corner radius), or
+    // turned (one drawn inside a rotation). The shaders fade every pixel outside this rounded
+    // rectangle. It is given in coordinates of its own, which `toLocal` takes a position of the
+    // window to — the same points as the vertices while nothing transforms the clip. The innermost
+    // such clip of the chain; the scissor still covers the rest. Laid out as the MASK uniform
+    // buffer of the UI shaders, so a backend hands the vectors over as they are (the command
+    // outlives the frame).
     struct Mask {
-        glm::vec4 rect = glm::vec4(0.f);   // x, y, width, height in UI points
+        glm::vec4 rect = glm::vec4(0.f);   // x, y, width, height in its own points
         glm::vec4 radii = glm::vec4(0.f);  // the corner radii: top left, top right, bottom right, bottom left
         glm::vec4 params = glm::vec4(0.f); // x: 1 when a mask is set
+        // The two rows of the transform from the window to the points of the mask: for a position
+        // (x, y) its own are (dot(toLocal0.xyz, (x, y, 1)), dot(toLocal1.xyz, (x, y, 1))).
+        glm::vec4 toLocal0 = glm::vec4(1.f, 0.f, 0.f, 0.f);
+        glm::vec4 toLocal1 = glm::vec4(0.f, 1.f, 0.f, 0.f);
     };
     Mask mask;
     DrawPrimitive primitive = DrawPrimitive::Textured;

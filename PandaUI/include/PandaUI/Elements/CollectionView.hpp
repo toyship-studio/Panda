@@ -61,7 +61,8 @@ struct CollectionViewAppearance {
 class CollectionView : public ScrollView {
 public:
     using SelectionChangedCallback = std::function<void(CollectionView &)>;
-    using ContextMenuCallback = std::function<void(CollectionView &, int index, Point position)>; // index<0 — backdrop
+    // index<0 — the backdrop; the position is of the window: where to show the menu.
+    using ContextMenuCallback = std::function<void(CollectionView &, int index, Point windowPosition)>;
 
     explicit CollectionView(std::shared_ptr<CollectionViewLayout> layout);
     ~CollectionView() override;
@@ -101,8 +102,9 @@ public:
     // "Here it is": scrolls the item into view and blinks its cell for a moment. The selection is
     // not touched. May follow reloadData in the same frame — applied in the next update.
     void flashIndex(int index);
-    // The item whose cell is under a point of the window; -1 — none (the background, or outside).
-    int indexAt(Point windowPosition) const;
+    // The item whose cell is under a point; -1 — none (the background, or outside). The point is
+    // in the coordinates of the collection, as the position of an event it is handed.
+    int indexAt(Point position) const;
     // The frame of the cell of an item in the window while it is in sight (a popover opens at it);
     // an empty Rect — the item is out of sight.
     Rect frameOfIndex(int index) const;

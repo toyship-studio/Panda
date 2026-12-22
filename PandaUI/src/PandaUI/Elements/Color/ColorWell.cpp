@@ -101,7 +101,7 @@ void ColorWell::openPicker() {
     });
     card->addSubview(picker);
 
-    auto popup = std::make_shared<Popup>(card, getWorldFrame());
+    auto popup = std::make_shared<Popup>(card, convertToWindow(getWorldFrame()));
     Popup *p = popup.get();
     m_picker = p;
     popup->setOnDismiss([this, context, p] {

@@ -44,9 +44,9 @@ public:
     void alignTo(const Rect &line) {
         const float half = (GRAB_THICKNESS - DIVIDER_LINE) * 0.5f;
         if (m_owner->isHorizontal()) {
-            setFrameOffset(Point(line.origin.x - half, 0.f));
+            setOffset(Point(line.origin.x - half, 0.f));
         } else {
-            setFrameOffset(Point(0.f, line.origin.y - half));
+            setOffset(Point(0.f, line.origin.y - half));
         }
     }
 

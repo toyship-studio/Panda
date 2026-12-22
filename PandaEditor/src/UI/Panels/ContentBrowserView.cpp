@@ -921,9 +921,7 @@ void ContentBrowserView::activate(Entry *entry) {
         if (m_mode == Mode::List && !m_dataSource.isSearching()) {
             // Opened by the user: with the motion the arrow of the row gives.
             const bool expanded = !m_list->isExpanded(toItem(folder));
-            m_list->animate(Motion::standard, [this, folder, expanded] {
-                m_list->setExpanded(toItem(folder), expanded);
-            });
+            animate(Motion::standard, [this, folder, expanded] { m_list->setExpanded(toItem(folder), expanded); });
             return;
         }
         // A found folder, or one of the grid: its content is what was asked for.
@@ -1255,7 +1253,7 @@ bool ContentBrowserView::canAcceptDrop(const DragInfo &drag) {
         return !drag.payload.files.empty() && !currentDirectory().empty();
     }
     // What is dragged within the browser: into a folder under the point — a move.
-    return isOwnDrag(drag) && canMoveInto(drag, folderAt(drag.windowPosition));
+    return isOwnDrag(drag) && canMoveInto(drag, folderAt(drag.position));
 }
 
 void ContentBrowserView::dragEntered(const DragInfo &drag) {
@@ -1263,8 +1261,8 @@ void ContentBrowserView::dragEntered(const DragInfo &drag) {
 }
 
 void ContentBrowserView::dragUpdated(const DragInfo &drag) {
-    Folder *folder = folderAt(drag.windowPosition);
-    highlightDropFolder(canMoveInto(drag, folder) ? folder : nullptr, drag.windowPosition);
+    Folder *folder = folderAt(drag.position);
+    highlightDropFolder(canMoveInto(drag, folder) ? folder : nullptr, drag.position);
 }
 
 void ContentBrowserView::dragExited() {
@@ -1276,7 +1274,7 @@ bool ContentBrowserView::performDrop(const DragInfo &drag) {
     std::vector<Panda::path_t> paths;
     paths.reserve(drag.payload.files.size());
     for (const std::string &file : drag.payload.files) { paths.push_back(Panda::pathFromUtf8(file)); }
-    Folder *folder = folderAt(drag.windowPosition);
+    Folder *folder = folderAt(drag.position);
     if (drag.payload.type == "files" && drag.payload.source == nullptr) {
         const Panda::path_t directory = folder ? folder->path : currentDirectory();
         if (m_output) { m_output->contentDidRequestImportFiles(paths, directory); }

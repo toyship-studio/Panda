@@ -1175,7 +1175,7 @@ int main(int argc, const char **argv) {
         );
     }
 
-    // An animated change (View::animate, PandaUI::Animation). The change is made at once — the
+    // An animated change (PandaUI::animate, PandaUI::Animation). The change is made at once — the
     // layout, and with it the input, has the views where they go — and only what is drawn is on
     // its way; a change made while another is on its way goes on from what is drawn; what left
     // is drawn until its transition ends and then nothing of it is kept; with the animations off
@@ -1239,7 +1239,7 @@ int main(int argc, const char **argv) {
 
         // The middle box closes: the last one is under the first at once, and is drawn on its way
         // there; what the middle one looked like is covered as it comes.
-        root->animate(second, [&] { middle->setCollapsed(true); });
+        animate(second, [&] { middle->setCollapsed(true); });
         const bool there = last->getFrame().origin.y == 40.f && context.isAnimating();
         context.update(0.0); // the frame the change starts from
         const Drawn from = drawnIn(context, blue);
@@ -1262,7 +1262,7 @@ int main(int argc, const char **argv) {
         );
 
         // Opened again halfway: both go on from where they are drawn, and arrive.
-        root->animate(second, [&] { middle->setCollapsed(false); });
+        animate(second, [&] { middle->setCollapsed(false); });
         context.update(0.0);
         const Drawn turned = drawnIn(context, blue);
         const Drawn opening = drawnIn(context, green);
@@ -1285,7 +1285,7 @@ int main(int argc, const char **argv) {
 
         // Removed and destroyed: what it looked like is drawn to the end of its transition, and
         // then nothing is left of it.
-        root->animate(second, [&] { root->removeSubview(middle); });
+        animate(second, [&] { root->removeSubview(middle); });
         const std::weak_ptr<View> removed = middle;
         middle.reset();
         context.update(0.0);
@@ -1308,12 +1308,212 @@ int main(int argc, const char **argv) {
 
         // With the animations off the same code shows its result at once.
         setAnimationsEnabled(false);
-        root->animate(second, [&] { first->setCollapsed(true); });
+        animate(second, [&] { first->setCollapsed(true); });
         const bool rests = !context.isAnimating();
         context.update(0.0);
         const bool atOnce = rests && near(drawnIn(context, blue).top, 0.f) && !drawnIn(context, red).any;
         setAnimationsEnabled(true);
         report("with the animations off a change is shown at once", atOnce);
+    }
+
+    // What comes after an animated change (the completion of PandaUI::animate) is called once and
+    // only when nothing of the change is on its way: not before animate returns, not while a run
+    // of it goes, not while somebody who kept its Transaction has work of it left — a tree that
+    // makes its rows a frame later. With the animations off it is called by the next update; when
+    // the window it waited for is destroyed first, never. Inside withoutAnimation a change is
+    // made at once, in an animated one too.
+    std::printf("what comes after an animated change\n");
+    {
+        using namespace PandaUI;
+        const Color red(1.f, 0.f, 0.f, 1.f), blue(0.f, 0.f, 1.f, 1.f);
+        // The top of what the UI draws in a color (the boxes here are not clipped).
+        const auto topOf = [](const Context &context, const Color &color) {
+            const DrawList &list = context.getDrawList();
+            float top = -1.f;
+            for (const DrawVertex &vertex : list.vertices) {
+                if (std::abs(vertex.color.r - color.r) > 0.01f || std::abs(vertex.color.b - color.b) > 0.01f) {
+                    continue;
+                }
+                top = top < 0.f ? vertex.position.y : std::min(top, vertex.position.y);
+            }
+            return top;
+        };
+        const auto near = [](float value, float expected) { return std::abs(value - expected) < 1.5f; };
+        Context context;
+        auto root = std::make_shared<View>();
+        root->layout().setFlexDirection(FlexDirection::Column);
+        const auto box = [&root](const Color &color) {
+            auto view = std::make_shared<View>();
+            view->layout().setSize(Size(100.f, 40.f));
+            view->setBackgroundColor(color);
+            root->addSubview(view);
+            return view;
+        };
+        auto top = box(red);
+        auto bottom = box(blue);
+        context.setRootView(root);
+        context.updateViewportSize(Size(200.f, 300.f));
+        context.update(0.0);
+        const Animation second = Animation::linear(1.f);
+
+        int finished = 0;
+        Transaction kept;
+        animate(
+            second,
+            [&] {
+                top->setOffset(Point(0.f, 100.f));
+                withoutAnimation([&] { bottom->setOffset(Point(0.f, 100.f)); });
+                kept = Transaction::current();
+            },
+            [&] { finished++; }
+        );
+        const bool notBefore = finished == 0;
+        context.update(0.0);
+        const float still = topOf(context, red), moved = topOf(context, blue);
+        context.update(0.5);
+        const float halfway = topOf(context, red);
+        const bool onItsWay = finished == 0;
+        context.update(0.6);
+        context.update(0.0);
+        // Its runs are over; who kept it has work of it left, made by the same animation.
+        const bool held = finished == 0 && near(topOf(context, red), 100.f);
+        kept.perform([&] { top->setOffset(Point()); });
+        kept = Transaction();
+        context.update(0.0);
+        context.update(0.5);
+        const float back = topOf(context, red);
+        const bool goesOn = finished == 0;
+        context.update(0.6);
+        context.update(0.0);
+        const bool once = finished == 1;
+        context.update(1.0);
+        const bool called =
+            notBefore && onItsWay && held && goesOn && once && finished == 1 && near(halfway, 50.f) && near(back, 50.f);
+        if (!called || !near(still, 0.f) || !near(moved, 140.f)) {
+            std::printf(
+                "    called %d time(s): %s animate returned, %s on its way, %s kept, %s the work of the keeper; "
+                "drawn at %.1f halfway and %.1f on the way back; "
+                "the change made without animation drawn at %.1f next to %.1f\n",
+                finished,
+                notBefore ? "after" : "before",
+                onItsWay ? "not" : "already",
+                held ? "not while" : "though",
+                goesOn ? "after" : "before",
+                halfway,
+                back,
+                moved,
+                still
+            );
+        }
+        report("what comes after is called once, when nothing of the change is on its way", called);
+        report("inside withoutAnimation a change is made at once", near(still, 0.f) && near(moved, 140.f));
+
+        setAnimationsEnabled(false);
+        int after = 0;
+        animate(second, [&] { top->setOffset(Point(0.f, 10.f)); }, [&] { after++; });
+        const bool waits = after == 0 && context.isAnimating();
+        context.update(0.0);
+        const bool atRest = after == 1 && !context.isAnimating() && near(topOf(context, red), 10.f);
+        setAnimationsEnabled(true);
+        report("with the animations off it is called by the next update", waits && atRest);
+
+        // A window destroyed with a view on its way, or with the task that kept the Transaction:
+        // what waited for it would find nothing of the window, and is not called.
+        int onItsWayThere = 0, keptThere = 0;
+        {
+            Context window;
+            auto content = std::make_shared<View>();
+            window.setRootView(content);
+            window.updateViewportSize(Size(100.f, 100.f));
+            window.update(0.0);
+            animate(second, [&] { content->setOffset(Point(0.f, 50.f)); }, [&] { onItsWayThere++; });
+            window.update(0.0);
+            animate(second, [&] { window.postDeferred([kept = Transaction::current()] {}); }, [&] { keptThere++; });
+        }
+        context.update(0.0);
+        context.update(2.0);
+        if (onItsWayThere != 0 || keptThere != 0) {
+            std::printf(
+                "    called %d time(s) for a view on its way, %d time(s) for a kept transaction\n",
+                onItsWayThere,
+                keptThere
+            );
+        }
+        report("what waited for a window that is destroyed is not called", onItsWayThere == 0 && keptThere == 0);
+    }
+
+    // A view with a scale and a rotation (View::setScale, View::setRotation) is pressed where it is
+    // drawn, and what it is handed is in its own coordinates: the place of a press and the way of
+    // a drag are what they would be with no transform.
+    std::printf("a press on a view with a transform\n");
+    {
+        using namespace PandaUI;
+        struct Probe final : View {
+            int presses = 0;
+            Point pressedAt, dragged;
+            bool pointerDown(PointerEvent &event) override {
+                presses++;
+                pressedAt = event.position;
+                return true;
+            }
+            bool pointerMove(PointerEvent &event) override {
+                dragged = event.delta;
+                return true;
+            }
+        };
+        const auto near = [](Point value, float x, float y) {
+            return std::abs(value.x - x) < 0.01f && std::abs(value.y - y) < 0.01f;
+        };
+        Context context;
+        auto root = std::make_shared<View>();
+        auto probe = std::make_shared<Probe>();
+        probe->layout().setPositionType(PositionType::Absolute);
+        probe->layout().setPosition(Edge::Left, Length::points(100.f));
+        probe->layout().setPosition(Edge::Top, Length::points(50.f));
+        probe->layout().setSize(Size(100.f, 100.f));
+        root->addSubview(probe);
+        context.setRootView(root);
+        context.updateViewportSize(Size(300.f, 200.f));
+        context.update(0.0);
+        PointerEvent mouse;
+        mouse.type = PointerType::Mouse;
+        mouse.button = PointerButton::Left;
+
+        // Twice as large and turned a quarter clockwise about its center (150, 100): it covers
+        // 50..250 by 0..200. A press at (230, 40) is outside its frame and on its point (120, 60).
+        probe->setScale(2.f);
+        probe->setRotation(90.f);
+        mouse.position = Point(230.f, 40.f);
+        context.handlePointerDown(mouse);
+        mouse.position = Point(250.f, 40.f);
+        mouse.delta = Point(20.f, 0.f);
+        context.handlePointerMove(mouse);
+        context.handlePointerUp(mouse);
+        const bool large =
+            probe->presses == 1 && near(probe->pressedAt, 120.f, 60.f) && near(probe->dragged, 0.f, -10.f);
+        if (!large) {
+            std::printf(
+                "    %d press(es) at (%.1f, %.1f), dragged by (%.1f, %.1f)\n",
+                probe->presses,
+                probe->pressedAt.x,
+                probe->pressedAt.y,
+                probe->dragged.x,
+                probe->dragged.y
+            );
+        }
+        // Half its size: it covers 125..175 by 75..125, and its frame around that is not it.
+        probe->setRotation(0.f);
+        probe->setScale(0.5f);
+        mouse.delta = Point();
+        mouse.position = Point(105.f, 55.f);
+        context.handlePointerDown(mouse);
+        context.handlePointerUp(mouse);
+        const bool missed = probe->presses == 1;
+        mouse.position = Point(130.f, 80.f);
+        context.handlePointerDown(mouse);
+        context.handlePointerUp(mouse);
+        const bool small = missed && probe->presses == 2 && near(probe->pressedAt, 110.f, 60.f);
+        report("a view with a transform is pressed where it is drawn, in its own coordinates", large && small);
     }
 
     // Static tag (an empty entt component): an entity duplicate, a world copy (Play) and .world

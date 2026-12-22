@@ -50,18 +50,57 @@ namespace {
     struct ResponderChain {
         std::vector<std::shared_ptr<View>> owners;
         std::vector<View *> views;
+        // From the window to the coordinates each view works in (View::convertFromWindow); none
+        // while no view of the chain is scaled or turned — the two are the same then.
+        std::vector<AffineTransform> fromWindow;
 
         explicit ResponderChain(View *target) {
+            bool transformed = false;
             for (View *view = target; view; view = view->getSuperview()) {
                 views.push_back(view);
+                transformed = transformed || !view->getTransform().isIdentity();
                 if (std::shared_ptr<View> owner = view->weak_from_this().lock()) { owners.push_back(std::move(owner)); }
+            }
+            if (!transformed) { return; }
+            // From the root down: a view is in the window through its own transform, then
+            // through those of the views above it.
+            fromWindow.resize(views.size());
+            AffineTransform toWindow;
+            for (size_t index = views.size(); index-- > 0;) {
+                toWindow = toWindow * views[index]->getTransform();
+                fromWindow[index] = toWindow.inverted();
             }
         }
 
+        // A position and a distance of the window as the view at `index` has them.
+        Point positionFor(size_t index, Point position) const {
+            return fromWindow.empty() ? position : fromWindow[index].apply(position);
+        }
+        Point distanceFor(size_t index, Point distance) const {
+            return fromWindow.empty() ? distance : fromWindow[index].applyToVector(distance);
+        }
+
         // The first view that handles the event ends the dispatch. A disabled view takes no input:
-        // it is passed over, and the event goes on to the views above it.
+        // it is passed over, and the event goes on to the views above it. An event that has a
+        // place is handed to each view in the coordinates of that view.
         template<typename Event, typename Handler>
         void dispatch(Event &event, Handler handler) const {
+            if constexpr (requires { event.position; }) {
+                if (!fromWindow.empty()) {
+                    const Point position = event.position;
+                    const Point delta = event.delta;
+                    for (size_t index = 0; index < views.size() && !event.isHandled; ++index) {
+                        View *view = views[index];
+                        if (!view->isEnabled()) { continue; }
+                        event.position = fromWindow[index].apply(position);
+                        event.delta = fromWindow[index].applyToVector(delta);
+                        if (handler(view, event)) { event.isHandled = true; }
+                    }
+                    event.position = position;
+                    event.delta = delta;
+                    return;
+                }
+            }
             for (View *view : views) {
                 if (event.isHandled) { break; }
                 if (!view->isEnabled()) { continue; }
@@ -114,10 +153,15 @@ Context::Context()
 }
 
 Context::~Context() {
+    // What waited only for this window is not called anymore: everything of the window that may
+    // hold a transaction lets go of it here (the animator does the same for its runs).
+    const Animator::Teardown teardown;
     if (m_rootView) { m_rootView->setContext(nullptr); }
     for (const auto &overlay : m_overlays) { overlay->setContext(nullptr); }
     for (const auto &layer : m_passiveLayers) { layer->setContext(nullptr); }
     m_overlays.clear();
+    m_overlaysToRemove.clear();
+    m_deferredTasks.clear();
     s_contexts.erase(std::remove(s_contexts.begin(), s_contexts.end(), this), s_contexts.end());
     if (s_current == this) { s_current = nullptr; }
 }
@@ -184,6 +228,9 @@ bool Context::update(double deltaTime) {
         for (auto &task : tasks) { task(); }
     }
 
+    // The animate() calls that had nothing to wait for hear that they are over.
+    Animator::callCompletions();
+
     // A finger that has stood still long enough is a long press (View::longPress).
     updateHeldTouches(deltaTime);
 
@@ -246,6 +293,10 @@ bool Context::update(double deltaTime) {
         m_isRendering = false;
     }
 
+    // What came to rest in the frame just made: the animate() calls it was of hear that they
+    // are over.
+    Animator::callCompletions();
+
     s_current = previous;
     return shouldRedraw;
 }
@@ -264,15 +315,15 @@ void Context::layoutIfNeeded() {
     Context *previous = s_current;
     s_current = this;
     // Inside an animate() the views that were shown go to their new frames by its animation.
-    const Animation *animation = m_animator->current();
+    const TransactionRef transaction = Animator::currentAnimated();
     const bool wasLayingOut = m_isLayingOut;
     m_isLayingOut = true;
-    if (rootNeeds) { m_rootView->calculateLayout(animation); }
+    if (rootNeeds) { m_rootView->calculateLayout(transaction); }
     for (const auto &overlay : m_overlays) {
-        if (overlay->needsLayout()) { overlay->calculateLayout(animation); }
+        if (overlay->needsLayout()) { overlay->calculateLayout(transaction); }
     }
     for (const auto &layer : m_passiveLayers) {
-        if (layer->needsLayout()) { layer->calculateLayout(animation); }
+        if (layer->needsLayout()) { layer->calculateLayout(transaction); }
     }
     m_isLayingOut = wasLayingOut;
     m_hoverIsStale = true;
@@ -280,34 +331,8 @@ void Context::layoutIfNeeded() {
     if (caretWasInSight && m_focusedView && !caretInSight()) { revealCaret(); }
 }
 
-void Context::animate(const Animation &animation, const std::function<void()> &changes) {
-    if (!changes) { return; }
-    // While the frames are being made or drawn, and with the animations off, the changes are
-    // just made.
-    if (!animationsEnabled() || animation.duration() <= 0.f || m_isLayingOut || m_isRendering) {
-        changes();
-        return;
-    }
-    layoutIfNeeded(); // what was changed before is no part of it
-    struct Scope {
-        Animator &animator;
-        ~Scope() {
-            animator.pop();
-        }
-    };
-    m_animator->push(animation);
-    const Scope scope{*m_animator};
-    changes();
-    // The frames the changes lead to, made now: the views go there from where they are drawn.
-    layoutIfNeeded();
-}
-
-const Animation *Context::currentAnimation() const {
-    return m_animator->current();
-}
-
 bool Context::isAnimating() const {
-    return m_animator->isAnimating();
+    return m_animator->isAnimating() || Animator::hasCompletions();
 }
 
 bool Context::caretInSight() const {
@@ -847,7 +872,7 @@ void Context::addOverlay(std::shared_ptr<View> overlay) {
     overlay->setNeedsLayout();
     View &added = *overlay;
     m_overlays.push_back(std::move(overlay));
-    m_animator->appeared(added, Animator::Change::Overlay, m_animator->current());
+    m_animator->appeared(added, Animator::Change::Overlay, Animator::current());
     setNeedsRedraw();
 }
 
@@ -857,11 +882,8 @@ void Context::requestRemoveOverlay(View *overlay) {
     if (std::none_of(m_overlaysToRemove.begin(), m_overlaysToRemove.end(), asked)) {
         OverlayRemoval removal;
         removal.overlay = overlay;
-        if (const Animation *animation = m_animator->current()) {
-            removal.animated = true;
-            removal.animation = *animation;
-        }
-        m_overlaysToRemove.push_back(removal);
+        removal.transaction = Animator::current(); // kept until the overlay leaves: its completion waits
+        m_overlaysToRemove.push_back(std::move(removal));
     }
     setNeedsRedraw();
 }
@@ -906,9 +928,7 @@ void Context::flushOverlayRemovals() {
             return candidate.get() == overlay;
         });
         // While it can still be drawn: what it looks like goes by its transition.
-        if (it != m_overlays.end()) {
-            m_animator->disappearing(**it, Animator::Change::Overlay, removal.animated ? &removal.animation : nullptr);
-        }
+        if (it != m_overlays.end()) { m_animator->disappearing(**it, Animator::Change::Overlay, removal.transaction); }
         const bool focusWasInside = isViewOrDescendantOf(m_focusedView, overlay);
         forgetView(overlay);
         it = std::find_if(m_overlays.begin(), m_overlays.end(), [overlay](const std::shared_ptr<View> &candidate) {
@@ -968,7 +988,8 @@ void Context::updateTooltip(double deltaTime) {
     m_tooltipElapsed += deltaTime;
     if (m_tooltipElapsed < TOOLTIP_DELAY) { return; }
 
-    m_tooltipView = std::make_shared<Tooltip>(target->getTooltip(), target->getWorldFrame());
+    // The bubble is a layer of the window: it points at the view where the view is seen.
+    m_tooltipView = std::make_shared<Tooltip>(target->getTooltip(), target->convertToWindow(target->getWorldFrame()));
     addPassiveLayer(m_tooltipView);
 }
 
@@ -985,7 +1006,7 @@ void Context::addPassiveLayer(std::shared_ptr<View> layer) {
     layer->setNeedsLayout();
     View &added = *layer;
     m_passiveLayers.push_back(std::move(layer));
-    m_animator->appeared(added, Animator::Change::Passive, m_animator->current());
+    m_animator->appeared(added, Animator::Change::Passive, Animator::current());
     setNeedsRedraw();
 }
 
@@ -995,7 +1016,7 @@ void Context::removePassiveLayer(View *layer) {
             return candidate.get() == layer;
         });
     if (it == m_passiveLayers.end()) { return; }
-    m_animator->disappearing(**it, Animator::Change::Passive, m_animator->current());
+    m_animator->disappearing(**it, Animator::Change::Passive, Animator::current());
     (*it)->setContext(nullptr);
     m_passiveLayers.erase(it);
     setNeedsRedraw();
@@ -1040,15 +1061,19 @@ View *Context::offerTouch(int pointerId, const PointerEvent &event, Point moved)
     if (!atDown) { it->second.offered = true; }
     // Nearest first: an inner scroll view that can go the way the finger went takes it before an
     // outer one; a row that only goes sideways leaves an up-and-down drag to the list around it.
-    for (View *view = hit; view != nullptr; view = view->getSuperview()) {
+    // Each view is asked in its own coordinates.
+    const ResponderChain chain(hit);
+    for (size_t index = 0; index < chain.views.size(); ++index) {
+        View *view = chain.views[index];
         if (!view->isEnabled()) { continue; } // a disabled view takes no input
         if (view->keepsTouch()) { return nullptr; }
-        if (!view->takesTouch(event, moved)) { continue; }
+        PointerEvent offered = event;
+        offered.position = chain.positionFor(index, event.position);
+        offered.delta = chain.distanceFor(index, event.delta);
+        if (!view->takesTouch(offered, chain.distanceFor(index, moved))) { continue; }
         // The views under the finger that had the press let go of it: no action on the release.
         if (!atDown) {
-            for (View *below = hit; below != nullptr && below != view; below = below->getSuperview()) {
-                below->interactionCancelled();
-            }
+            for (size_t below = 0; below < index; ++below) { chain.views[below]->interactionCancelled(); }
         }
         it = m_touchPointers.find(pointerId);
         if (it != m_touchPointers.end()) {

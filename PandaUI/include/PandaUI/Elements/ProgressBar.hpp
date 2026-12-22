@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PandaUI/Core/Animated.hpp"
 #include "PandaUI/Core/Appearance.hpp"
 #include "PandaUI/Core/View.hpp"
 
@@ -17,7 +18,8 @@ struct ProgressBarAppearance {
     double indeterminatePeriod = 1.1;   // seconds per pass from left to right
 };
 
-// Determinate (0..1) or indeterminate progress.
+// Determinate (0..1) or indeterminate progress. A share set inside animate() is drawn on its
+// way there (Core/Animation.hpp): a bar of health that drains, a download that catches up.
 class ProgressBar : public View {
 public:
     ProgressBar();
@@ -30,8 +32,9 @@ public:
     }
 
     void setProgress(float progress); // 0..1, clamped; turns indeterminate off
+    // Where it is set to, whatever is drawn on the way.
     float getProgress() const {
-        return m_progress;
+        return m_progress.value();
     }
     void setIndeterminate(bool indeterminate);
     bool isIndeterminate() const {
@@ -49,7 +52,7 @@ private:
     float radiusFor(float height) const;
 
     ProgressBarAppearance m_appearance;
-    float m_progress = 0.f;
+    Animated<float> m_progress{*this, 0.f};
     bool m_indeterminate = false;
     double m_phase = 0.0; // indeterminate animation phase, [0..1)
 };

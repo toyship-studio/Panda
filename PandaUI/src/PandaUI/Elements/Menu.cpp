@@ -322,7 +322,7 @@ void Menu::openSubmenuFor(SubmenuRow *row, bool focusSubmenu) {
     for (SubmenuEntry &entry : m_submenus) {
         if (entry.row != row) { continue; }
         entry.menu->resetHighlight();
-        popup->presentSubmenu(entry.menu, row->getWorldFrame());
+        popup->presentSubmenu(entry.menu, row->convertToWindow(row->getWorldFrame()));
         m_openSubmenuRow = row;
         row->setSubmenuOpen(true);
         if (focusSubmenu) {

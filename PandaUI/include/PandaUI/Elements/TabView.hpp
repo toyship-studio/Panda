@@ -62,7 +62,8 @@ public:
     // A tab was moved FROM another TabView (of the same group) into this one, to position destIndex; tabId
     // is its id in source. Applying the move (transferring the data/panel) is up to the application.
     using TabMovedCallback = std::function<void(TabView &source, std::uint64_t tabId, int destIndex)>;
-    using TabContextMenuCallback = std::function<void(TabView &, int index, Point windowPosition)>; // the menu of a tab
+    // The menu of a tab was asked for at this position of the window: where to show it.
+    using TabContextMenuCallback = std::function<void(TabView &, int index, Point windowPosition)>;
     using TabDoubleClickCallback = std::function<void(TabView &, int index)>; // double-click (pins the preview)
     // Gate for closing via the close button: false — the close is cancelled (unsaved changes, etc.).
     using TabCloseRequestCallback = std::function<bool(TabView &, int index)>;

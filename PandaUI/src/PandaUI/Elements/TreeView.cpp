@@ -1,9 +1,11 @@
 #include "PandaUI/Elements/TreeView.hpp"
 #include "PandaUI/Elements/Flash.hpp"
 
+#include "PandaUI/Core/Animated.hpp"
 #include "PandaUI/Core/KeyboardEvent.hpp"
 #include "PandaUI/Core/Theme.hpp"
 #include "PandaUI/Elements/Control.hpp"
+#include "PandaUI/Elements/Disclosure.hpp"
 #include "PandaUI/Rendering/UIRenderer.hpp"
 #include "PandaUI/Runtime/Context.hpp"
 
@@ -63,6 +65,9 @@ public:
         m_depth = depth;
         m_expandable = expandable;
         m_expanded = expanded;
+        // A row that stays while its item opens or closes inside an animate() turns its arrow
+        // with the rows that come and go; one taken from the pool is bound before it is shown.
+        m_open = expanded ? 1.f : 0.f;
         m_selected = selected;
         m_active = active;
         m_dropHighlight = dropHighlight;
@@ -102,7 +107,8 @@ public:
 
 protected:
     bool contextMenu(PointerEvent &event) override {
-        return m_tree->handleContextMenu(m_item, event.position); // the menu of the row: no click on it
+        // The menu of the row: no click on it. A menu is a layer of the window.
+        return m_tree->handleContextMenu(m_item, convertToWindow(event.position));
     }
     bool pointerDown(PointerEvent &event) override {
         if (!event.isPrimaryButton()) { return false; } // the other buttons of a mouse do nothing to a row
@@ -159,18 +165,16 @@ protected:
         const float cx =
             frame.origin.x + a.basePadLeft + static_cast<float>(m_depth) * a.indent + a.disclosureSize * 0.5f;
         const float cy = frame.origin.y + frame.size.height * 0.5f;
-        const Color color = a.chevron.resolve(); // soft selection — the chevron is not inverted
-        const float lng = a.chevronLong;
-        const float sht = a.chevronShort;
-        const float thick = a.chevronThickness;
-
-        if (m_expanded) { // ⌄ — down
-            renderer.drawLine(Point(cx - lng, cy - sht), Point(cx, cy + sht), thick, color);
-            renderer.drawLine(Point(cx, cy + sht), Point(cx + lng, cy - sht), thick, color);
-        } else { // › — right
-            renderer.drawLine(Point(cx - sht, cy - lng), Point(cx + sht, cy), thick, color);
-            renderer.drawLine(Point(cx + sht, cy), Point(cx - sht, cy + lng), thick, color);
-        }
+        // Soft selection — the chevron is not inverted.
+        drawDisclosure(
+            renderer,
+            Point(cx, cy),
+            m_open.presented(),
+            a.chevronLong,
+            a.chevronShort,
+            a.chevronThickness,
+            a.chevron.resolve()
+        );
     }
 
 private:
@@ -199,6 +203,7 @@ private:
     int m_depth = 0;
     bool m_expandable = false;
     bool m_expanded = false;
+    Animated<float> m_open{*this, 0.f}; // how far the arrow is turned to "open"
     bool m_selected = false;
     bool m_active = false; // the tree is focused (for the active selection color)
     bool m_dropHighlight = false;
@@ -229,13 +234,28 @@ void TreeView::reloadData() {
 
 void TreeView::requestRebuild() {
     m_needsRebuild = true;
-    if (const Context *context = getContext()) {
-        if (const Animation *animation = context->currentAnimation()) {
-            m_rebuildAnimated = true;
-            m_rebuildAnimation = *animation;
-        }
-    }
     setNeedsDisplay();
+    // Asked inside an animate(), the rows are rebuilt as a part of it — by its animation, and
+    // what it calls when it is over waits for them. Not here: this may be the click of a row the
+    // rebuild takes away. At the start of the next update, whatever becomes of the tree by then:
+    // the animate() is not kept waiting.
+    const Transaction transaction = Transaction::current();
+    Context *context = getContext();
+    if (m_rebuildPosted || !transaction.isAnimated() || context == nullptr) { return; }
+    m_rebuildPosted = true;
+    context->postDeferred([weak = weak_from_this(), transaction] {
+        const std::shared_ptr<View> self = weak.lock();
+        if (!self) { return; }
+        TreeView &tree = static_cast<TreeView &>(*self);
+        tree.m_rebuildPosted = false;
+        if (!tree.m_needsRebuild) { return; }
+        // A tree that is not shown rebuilds when it is, at once.
+        for (const View *view = &tree; view != nullptr; view = view->getSuperview()) {
+            if (view->isHidden()) { return; }
+        }
+        tree.m_needsRebuild = false;
+        transaction.perform([&tree] { tree.rebuildRowsAnimated(); });
+    });
 }
 
 void TreeView::setRowHeight(float height) {
@@ -409,16 +429,11 @@ void TreeView::update(double deltaTime) {
     }
 
     // Structural rebuild (reload / expansion): rebuild the flat list and rebind the rows.
+    // One asked for inside an animate() was made before this, as a part of it (requestRebuild).
     if (m_needsRebuild) {
         m_needsRebuild = false;
-        const bool animated = m_rebuildAnimated;
-        m_rebuildAnimated = false;
-        if (animated) {
-            animate(m_rebuildAnimation, [this] { rebuildRowsAnimated(); });
-        } else {
-            rebuildFlat();
-            updateVisibleRows(true);
-        }
+        rebuildFlat();
+        updateVisibleRows(true);
     }
 
     // A reveal waits for the rows to be rebuilt and for the tree to have a height (the first frame
@@ -776,7 +791,7 @@ void TreeView::setAppearance(const TreeViewAppearance &appearance) {
 bool TreeView::contextMenu(PointerEvent &event) {
     // Asked here when no row answered, on an empty area: the menu with an empty item (e.g. "create
     // in the root").
-    return handleContextMenu(nullptr, event.position);
+    return handleContextMenu(nullptr, convertToWindow(event.position));
 }
 
 bool TreeView::pointerDown(PointerEvent &event) {
@@ -934,11 +949,11 @@ bool TreeView::canAcceptDrop(const DragInfo &drag) {
     return drag.payload.type == m_dragType && drag.payload.source == this && !m_dragItems.empty();
 }
 
-TreeItem TreeView::itemAt(Point windowPosition) const {
-    if (!getWorldFrame().contains(windowPosition)) { return nullptr; }
+TreeItem TreeView::itemAt(Point position) const {
+    if (!getWorldFrame().contains(position)) { return nullptr; }
     for (const auto &entry : m_visibleRows) {
         const Rect frame = entry.second->getWorldFrame();
-        if (windowPosition.y >= frame.origin.y && windowPosition.y < frame.origin.y + frame.size.height) {
+        if (position.y >= frame.origin.y && position.y < frame.origin.y + frame.size.height) {
             return entry.first >= 0 && entry.first < static_cast<int>(m_flat.size()) ? m_flat[static_cast<size_t>(entry.first)].item : nullptr;
         }
     }
@@ -947,17 +962,18 @@ TreeItem TreeView::itemAt(Point windowPosition) const {
 
 Rect TreeView::frameOfItem(TreeItem item) const {
     const auto it = m_visibleRows.find(flatIndexOf(item));
-    return it != m_visibleRows.end() && it->second ? it->second->getWorldFrame() : Rect();
+    if (it == m_visibleRows.end() || !it->second) { return Rect(); }
+    return it->second->convertToWindow(it->second->getWorldFrame());
 }
 
-TreeView::DropTarget TreeView::computeDropTarget(Point windowPosition) const {
+TreeView::DropTarget TreeView::computeDropTarget(Point position) const {
     DropTarget target;
 
     // The row under the cursor → its item = the new parent; the empty zone below → the root.
     int idx = -1;
     for (const auto &entry : m_visibleRows) {
         const Rect wf = entry.second->getWorldFrame();
-        if (windowPosition.y >= wf.origin.y && windowPosition.y < wf.origin.y + wf.size.height) {
+        if (position.y >= wf.origin.y && position.y < wf.origin.y + wf.size.height) {
             idx = entry.first;
             break;
         }
@@ -998,8 +1014,8 @@ void TreeView::applyDropHighlight(int flatIndex) {
     setNeedsDisplay();
 }
 
-void TreeView::updateDropForCursor(Point windowPosition) {
-    DropTarget target = computeDropTarget(windowPosition);
+void TreeView::updateDropForCursor(Point position) {
+    DropTarget target = computeDropTarget(position);
     if (target.valid && m_canMove && !m_canMove(m_dragItems, target.parent)) { target.valid = false; }
 
     applyDropHighlight(target.valid ? target.flatIndex : -1);
@@ -1018,8 +1034,8 @@ void TreeView::updateDropForCursor(Point windowPosition) {
 
 void TreeView::dragUpdated(const DragInfo &drag) {
     m_dragInside = true;
-    m_lastDragCursor = drag.windowPosition;
-    updateDropForCursor(drag.windowPosition);
+    m_lastDragCursor = drag.position;
+    updateDropForCursor(drag.position);
 }
 
 void TreeView::dragExited() {
@@ -1036,7 +1052,7 @@ void TreeView::clearDrag() {
 }
 
 bool TreeView::performDrop(const DragInfo &drag) {
-    DropTarget target = computeDropTarget(drag.windowPosition);
+    DropTarget target = computeDropTarget(drag.position);
     if (target.valid && m_canMove && !m_canMove(m_dragItems, target.parent)) { target.valid = false; }
 
     // Top-level ones only: an item whose ancestor is also being dragged moves along with it.

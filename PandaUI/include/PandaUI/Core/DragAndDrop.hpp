@@ -31,8 +31,10 @@ struct DragPayload {
 // Information the drop target receives: what is being dragged and where the cursor is.
 struct DragInfo {
     DragPayload payload;
-    Point windowPosition;
-    Point localPosition; // the cursor relative to the drop target's origin
+    // The cursor in the coordinates the target works in, as the position of an event it is
+    // handed (View::convertToWindow leads out of them).
+    Point position;
+    Point localPosition; // the same, counted from the top left corner of the target
 };
 
 } // namespace PandaUI

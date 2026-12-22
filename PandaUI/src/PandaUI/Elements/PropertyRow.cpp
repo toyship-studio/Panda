@@ -204,13 +204,13 @@ void PropertyRow::setPlacement(PropertyRowPlacement placement) {
     applyPlacement();
 }
 
-bool PropertyRow::overLabel(Point windowPosition) const {
-    return m_labelColumn->pointInside(windowPosition);
+bool PropertyRow::overLabel(Point position) const {
+    return m_labelColumn->pointInside(position);
 }
 
 bool PropertyRow::contextMenu(PointerEvent &event) {
     if (!m_onContextMenu) { return false; }
-    m_onContextMenu(*this, event.position);
+    m_onContextMenu(*this, convertToWindow(event.position));
     return true;
 }
 

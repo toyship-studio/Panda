@@ -2,6 +2,8 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace PandaUI {
@@ -199,6 +201,122 @@ struct SizeRange {
     SizeRange(Size min, Size max)
         : min(min)
         , max(max) {}
+};
+
+// A transform of the plane that keeps lines straight and parallel (the CGAffineTransform of
+// Core Graphics): the point (x, y) goes to (a·x + c·y + tx, b·x + d·y + ty). What a view drawn
+// scaled or turned is drawn by (View::setScale, View::setRotation), and what a view that draws
+// by itself gives the renderer for a part of its picture (UIRenderer::pushTransform).
+struct AffineTransform {
+    float a = 1.f, b = 0.f, c = 0.f, d = 1.f, tx = 0.f, ty = 0.f;
+
+    static AffineTransform translation(Point by) {
+        AffineTransform transform;
+        transform.tx = by.x;
+        transform.ty = by.y;
+        return transform;
+    }
+    // Scaled by `scale`, then turned `degrees` clockwise, the point `about` staying in its place.
+    static AffineTransform make(Size scale, float degrees, Point about) {
+        const float radians = degrees * 0.01745329251994329577f;
+        float cosine = std::cos(radians);
+        float sine = std::sin(radians);
+        // A whole number of quarter turns is exact: what is turned all the way round is not
+        // turned, and what is turned upside down still lies along the axes.
+        if (std::abs(sine) < 1.e-6f) {
+            sine = 0.f;
+            cosine = cosine < 0.f ? -1.f : 1.f;
+        } else if (std::abs(cosine) < 1.e-6f) {
+            cosine = 0.f;
+            sine = sine < 0.f ? -1.f : 1.f;
+        }
+        AffineTransform transform;
+        transform.a = cosine * scale.width;
+        transform.b = sine * scale.width;
+        transform.c = -sine * scale.height;
+        transform.d = cosine * scale.height;
+        transform.tx = about.x - (transform.a * about.x + transform.c * about.y);
+        transform.ty = about.y - (transform.b * about.x + transform.d * about.y);
+        return transform;
+    }
+    static AffineTransform scale(Size scale, Point about = {}) {
+        return make(scale, 0.f, about);
+    }
+    static AffineTransform rotation(float degrees, Point about = {}) {
+        return make(Size(1.f, 1.f), degrees, about);
+    }
+
+    bool isIdentity() const {
+        return a == 1.f && b == 0.f && c == 0.f && d == 1.f && tx == 0.f && ty == 0.f;
+    }
+    // Neither turned nor skewed: a rectangle along the axes stays one.
+    bool keepsAxes() const {
+        return b == 0.f && c == 0.f;
+    }
+    // Something of the plane is left of it: a scale of zero flattens it into a line or a point.
+    bool isInvertible() const {
+        const float determinant = a * d - b * c;
+        return determinant > 1.e-12f || determinant < -1.e-12f;
+    }
+    // The smaller of the two scales along the axes of what is transformed.
+    float minScale() const {
+        return std::min(std::sqrt(a * a + b * b), std::sqrt(c * c + d * d));
+    }
+
+    Point apply(Point point) const {
+        return Point(a * point.x + c * point.y + tx, b * point.x + d * point.y + ty);
+    }
+    // A direction or a distance: scaled and turned, not moved.
+    Point applyToVector(Point vector) const {
+        return Point(a * vector.x + c * vector.y, b * vector.x + d * vector.y);
+    }
+    // The rectangle along the axes around what the rectangle becomes.
+    Rect boundsOf(Rect rect) const {
+        const Point corners[4] = {
+            apply(rect.origin),
+            apply(Point(rect.origin.x + rect.size.width, rect.origin.y)),
+            apply(Point(rect.origin.x + rect.size.width, rect.origin.y + rect.size.height)),
+            apply(Point(rect.origin.x, rect.origin.y + rect.size.height)),
+        };
+        float left = corners[0].x, right = corners[0].x, top = corners[0].y, bottom = corners[0].y;
+        for (const Point &corner : corners) {
+            left = std::min(left, corner.x);
+            right = std::max(right, corner.x);
+            top = std::min(top, corner.y);
+            bottom = std::max(bottom, corner.y);
+        }
+        return Rect(left, top, right - left, bottom - top);
+    }
+    // The transform that takes every point back; of one that is not invertible — itself.
+    AffineTransform inverted() const {
+        if (!isInvertible()) { return *this; }
+        const float determinant = a * d - b * c;
+        AffineTransform inverse;
+        inverse.a = d / determinant;
+        inverse.b = -b / determinant;
+        inverse.c = -c / determinant;
+        inverse.d = a / determinant;
+        inverse.tx = -(inverse.a * tx + inverse.c * ty);
+        inverse.ty = -(inverse.b * tx + inverse.d * ty);
+        return inverse;
+    }
+    // This one after `first`: (outer * first).apply(p) is outer.apply(first.apply(p)).
+    AffineTransform operator*(const AffineTransform &first) const {
+        AffineTransform result;
+        result.a = a * first.a + c * first.b;
+        result.b = b * first.a + d * first.b;
+        result.c = a * first.c + c * first.d;
+        result.d = b * first.c + d * first.d;
+        result.tx = a * first.tx + c * first.ty + tx;
+        result.ty = b * first.tx + d * first.ty + ty;
+        return result;
+    }
+    bool operator==(const AffineTransform &other) const {
+        return a == other.a && b == other.b && c == other.c && d == other.d && tx == other.tx && ty == other.ty;
+    }
+    bool operator!=(const AffineTransform &other) const {
+        return !(*this == other);
+    }
 };
 
 } // namespace PandaUI

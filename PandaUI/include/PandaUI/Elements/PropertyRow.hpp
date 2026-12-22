@@ -140,7 +140,7 @@ private:
     void refreshLabel();
     void applyAppearance();
     void applyPlacement();
-    bool overLabel(Point windowPosition) const;
+    bool overLabel(Point position) const;
 
     PropertyRowAppearance m_appearance;
     std::shared_ptr<Panel> m_labelColumn; // the title and the description under it

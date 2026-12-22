@@ -470,7 +470,7 @@ void ScrollView::syncAutomaticContentSize() {
 
 void ScrollView::applyContentOffset() {
     const Point drawOffset(m_contentOffset.x + m_overscrollOffset.x, m_contentOffset.y + m_overscrollOffset.y);
-    m_contentView->setFrameOffset(Point(-drawOffset.x, -drawOffset.y));
+    m_contentView->setOffset(Point(-drawOffset.x, -drawOffset.y));
 }
 
 } // namespace PandaUI

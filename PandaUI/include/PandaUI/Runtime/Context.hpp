@@ -38,16 +38,12 @@ public:
     // context has already changes nothing, and each is taken on its own when it changes.
     void updateViewportSize(Size size, Size dpiScale = Size(1.f, 1.f));
     void setSafeAreaInsets(EdgeInsets insets);
+    // Makes the frames the views have asked for, now and not at the next update. Inside
+    // animate() the views go to them by its animation; inside withoutAnimation() they are there
+    // at once (Core/Animation.hpp).
     void layoutIfNeeded();
-    // Makes the changes and shows them by the animation — View::animate, for the views of this
-    // window (Core/Animation.hpp).
-    void animate(const Animation &animation, const std::function<void()> &changes);
-    // The animation of the animate() being run; null outside one. A control that does its work
-    // later (a tree rebuilds its rows in its update) keeps it and runs that work in an animate()
-    // of its own.
-    const Animation *currentAnimation() const;
-    // Something is still on its way: a host that draws its window only when something happens
-    // goes on drawing it.
+    // Something is still on its way, or an animate() waits to be told it is over: a host that
+    // updates its window only when something happens goes on updating it.
     bool isAnimating() const;
     // Number of layout passes actually performed over the lifetime of the context: the per-frame delta
     // in the statistics catches "someone dirties the layout every frame" bugs.
@@ -61,6 +57,8 @@ public:
     bool needsRedraw() const {
         return m_needsRedraw;
     }
+    // The pointer and the scroll as the host has them: positions in the points of the window. A
+    // view is handed each in the coordinates it works in (View::convertFromWindow).
     bool handlePointerDown(PointerEvent event);
     bool handlePointerUp(PointerEvent event);
     bool handlePointerMove(PointerEvent event);
@@ -229,11 +227,11 @@ private:
         std::function<void()> onFocusOut;
     };
 
-    // An overlay to be removed at the next update, with the animate() the removal was asked in.
+    // An overlay to be removed at the next update, with the animate() the removal was asked in:
+    // it leaves as a part of it.
     struct OverlayRemoval {
         View *overlay = nullptr;
-        bool animated = false;
-        Animation animation;
+        std::shared_ptr<TransactionState> transaction;
     };
 
     // Focus at the moment the overlay is shown: restored when the overlay is removed, unless the popup

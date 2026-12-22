@@ -54,7 +54,8 @@ are applications on a backend, and `PandaUI/Readme.md` is the front page of its 
   byte that starts no character is drawn, and counted, as "?".
 - Input: pointer events that know their type (mouse, touch, pen), hover, scroll, key, text input,
   focus, pointer capture. Hit testing is in the core (`View::hitTest`): the topmost view under
-  the pointer takes it. `setUserInteractionEnabled(false)` takes a view out with everything in
+  the pointer takes it — where it is drawn, a scaled or turned view too ("the coordinates a
+  view works in", below). `setUserInteractionEnabled(false)` takes a view out with everything in
   it — a label or an icon inside a control; `setPassesPointerThrough(true)` takes out the view
   alone and leaves its subviews theirs — a layer that only places controls over something else,
   where the pointer between the controls belongs to what is behind the layer. A disabled view
@@ -150,6 +151,32 @@ are applications on a backend, and `PandaUI/Readme.md` is the front page of its 
 - Rendering: primitives rect, rounded rect, border, shadow, text, image, plus `PrimBuffer`
   (drawTriangle, drawGradientRect, drawLine with round caps). Rebuilding all draw commands every
   frame is acceptable; do not complicate things with dirty regions ahead of need.
+- A view is drawn apart from where the layout put it by four properties: `setOffset` (the
+  content of a scroll view, the knob of a toggle), `setScale`, `setRotation` (degrees clockwise)
+  and `setTransformAnchor` — the point it is scaled and turned about, in shares of its size, its
+  center unless set. With everything in it, with no layout pass, and with the views around it
+  staying where they are: the `transform` of a `UIView`, kept as the properties it is made of
+  (a view that has none pays nothing). **The coordinates a view works in** know nothing of a
+  scale or a rotation, its own or of a view above it: `getWorldFrame()`, the frame `draw()` is
+  given, the position and the delta of an event the view is handed and `DragInfo::position` are
+  what they would be with none. The transform is applied where a view meets the window, in both
+  directions: the renderer applies it to what is drawn (`UIRenderer::pushTransform`, on the
+  vertices — a draw command knows nothing of it), and the context takes input back through it
+  (`View::hitTest` takes a point of the superview back through the transform of the view; an
+  event goes up the responder chain in the coordinates of each view it is handed to). So a view
+  measures, draws and answers a press as it always does, and is pressed where it is seen. What
+  leaves these coordinates is led out with `View::convertToWindow` (a point, or the box around
+  what a rectangle becomes) and comes in with `convertFromWindow`: the place a popup, a menu or
+  a tooltip opens at, the frame of an element of a UI test, `TreeView::frameOfItem`,
+  `CollectionView::frameOfIndex`, the position a context-menu callback is given. A method of a
+  view that takes a point takes it in the coordinates of that view unless it says "of the
+  window". A view scaled to nothing is not drawn and takes no input.
+- A clip under a transform: one that keeps the axes (a scale) turns the clip into the scissor of
+  what the rectangle becomes; a rounded clip, and any clip under a rotation, is cut by the mask
+  of the draw command, which carries the way back to where the rectangle is straight
+  (`DrawCommand::Mask::toLocal0`, `toLocal1`). A command has one mask: of clips inside each
+  other the innermost that needs one cuts exactly, and those above it by the box around them —
+  a turned card inside another rounded clip may show past the outer corners.
 - The draw list of a frame has a fixed size (`MAX_VERTICES_COUNT` / `MAX_INDICES_COUNT` in
   `Rendering/DrawList.hpp`, asserted when geometry is written): the backend copies it whole into
   the transient buffers of the frame. Those are shared by every list of the frame and by the rest
@@ -212,7 +239,8 @@ are applications on a backend, and `PandaUI/Readme.md` is the front page of its 
 - Files dropped onto the window from the file manager are a drop of the type "files" with their
   paths (`DragPayload::files`): `Context::dropFiles` gives it to the nearest view under the point
   that takes it (`canAcceptDrop` / `performDrop`); a host on Fern calls it for `FilesDropped`.
-  `CollectionView::indexAt` and `TreeView::itemAt` name the item under a point of the window.
+  The place of a drag is handed to a view in its own coordinates (`DragInfo::position`), and
+  `CollectionView::indexAt` and `TreeView::itemAt` name the item under such a point.
 - A view that takes a drop INTO an item (a folder) marks it while the drag is over it:
   `CollectionView::setDropHighlightIndex`, `TreeView::setDropHighlightItem` draw the drop border
   of the appearance (`dropBorder`, `dropBorderWidth`) around that cell or row; -1 (null) takes it
@@ -224,103 +252,160 @@ are applications on a backend, and `PandaUI/Readme.md` is the front page of its 
 ## Animation
 
 A change of the UI is made at once, and what is drawn follows it. The code of an application
-says what changes and by which animation; it runs nothing itself, keeps no state of a motion and
-gets no callback when one ends.
+says what changes, by which animation, and — where something follows — what comes after; it runs
+nothing itself and keeps no state of a motion.
 
 ```cpp
-section->animate(Motion::standard, [&] { body->setCollapsed(true); });
+animate(Motion::standard, [&] { body->setCollapsed(true); });
+animate(Animation::spring(0.4f, 0.2f), [&] { card->setScale(1.2f); }, [&] { /* it is at rest */ });
 ```
 
-- **What a view is, and what is drawn of it.** A view has its frame from the layout, its frame
-  offset, its opacity, its place in the tree — the model. Everything but the drawing reads the
-  model and nothing else: the layout, hit testing, the focus, the elements of a UI test. So a
-  press during a transition goes to where the views are, not to where they are still drawn, and
-  a view that left takes no input though it is still seen. What is drawn differs from the model
-  only while something moves it (`Presentation`, `src/PandaUI/Runtime/Animator.hpp`): a view at
-  rest has none, and a UI where nothing moves costs what it did.
-- **`View::animate(animation, changes)`** is the one entry (the `UIView.animate` of UIKit). The
-  layout is brought up to date before the changes — what was changed earlier is not animated —,
-  the changes are made, and the layout pass after them is the animated one. Shown on their way:
-  the frame the layout gives a view that was shown and stays shown; `setFrameOffset` and
-  `setOpacity`; a view that comes or goes — `addSubview`, `insertSubview`, `removeSubview`,
-  `setHidden`, `setCollapsed`, an overlay or a passive layer of the context. Everything else —
-  a color, a text, an image — is set at once. A view new to the layout comes as a whole: nothing
-  in it moves from a frame it had before. An `animate` inside another one gives its changes its
-  own animation. Without a window, inside a layout pass and with the animations off it is just
-  the changes.
-- **`Animation`** (`Core/Animation.hpp`) is a description — how long, and how it moves on the way
-  —, a value like a color: a timing curve (`linear`, `easeIn`, `easeOut`, `easeInOut`, `curve` —
-  the cubic Bézier of CSS and of `CAMediaTimingFunction`) or a spring (`spring(response,
-  bounce)`), `delayed`. The two the library uses are tokens of `Core/Style.hpp`:
-  `Motion::quick` (what appears and disappears: a popup, a tooltip, the knob of a toggle) and
-  `Motion::standard` (what opens and closes and moves its neighbours: a section, the rows of a
-  tree).
+- **What a view is, and what is drawn of it.** A view has its frame from the layout, its offset,
+  scale, rotation and opacity, the colors of its surface, its place in the tree — the model.
+  Everything but the drawing reads the model and nothing else: the layout, hit testing, the
+  focus, the elements of a UI test. So a press during a transition goes to where the views are,
+  not to where they are still drawn, and a view that left takes no input though it is still
+  seen. What is drawn differs from the model only while something moves it (`Presentation`,
+  `src/PandaUI/Runtime/Animator.hpp`): a view at rest has none, and a UI where nothing moves
+  costs what it did.
+- **`animate(animation, changes, completion)`** (`Core/Animation.hpp`) is the one entry (the
+  `UIView.animate` of UIKit). A function and no method of a view: it serves the views of every
+  window alike, and which views change is said by the changes. The layout of every context is
+  brought up to date before the changes — what was changed earlier is not animated —, the
+  changes are made, and the layout pass after them is the animated one. Shown on their way: the
+  frame the layout gives a view that was shown and stays shown; `setOffset`, `setScale`,
+  `setRotation` and `setOpacity`; the background and the border color of a surface; a value of a
+  view's own kept as `Animated<T>`; a view that comes or goes — `addSubview`, `insertSubview`,
+  `removeSubview`, `setHidden`, `setCollapsed`, an overlay or a passive layer of the context.
+  Everything else — a text, an image, a gradient, a corner radius, a border width, a shadow — is
+  set at once. A view new to the layout comes as a whole: nothing in it moves from a frame it
+  had before. An `animate` inside another one gives its changes its own animation. A view that
+  is in no window, or has no frame yet, takes every change at once: a row of a list is bound to
+  another item out of the window and put back, and nothing of what it showed before moves.
+  Inside a layout pass or a draw, and with the animations off, `animate` is just its changes.
+- **What comes after.** `completion` is called once, when nothing of the changes is on its way:
+  every run they started is over or was taken over by a later change, every view that left is
+  drawn no more, everyone who kept the `Transaction` has let go. It is called from
+  `Context::update` — after the deferred tasks and after the draw —, never from inside a layout
+  or a draw and never before `animate` returns: with nothing to wait for (the animations are
+  off, the animation takes no time, nothing changed) it is the next update, and
+  `Context::isAnimating()` is true until then, so a host that draws on events makes that update.
+  A chain — a completion that starts the next change — therefore goes on a step per update at
+  least. The update may be that of another window than the one that changed: a completion takes
+  the context from its views. It has no "finished" flag: a change interrupted by another one is
+  over like any other, and what the user sees then is the later change. It is not called when
+  what it still waited for went with its window: a window destroyed with the views on their way,
+  an overlay on its way out or the task that kept the `Transaction` leaves nothing to be called
+  (a level of a game that is closed with its UI). What may be gone by then is captured by a weak
+  pointer.
+- **`withoutAnimation(changes)`** (the `performWithoutAnimation` of UIKit) makes the changes at
+  once whatever `animate` it is called in: what is set inside is not shown on its way, and a
+  view that comes or goes there does so with no transition, its own animation or not — a screen
+  put back as it was left. `Context::layoutIfNeeded()` called inside places at once what the
+  changes moved in the layout.
+- **`Transaction`** is the `animate` being run, for a view that makes its changes later.
+  `Transaction::current()` inside the call; `isAnimated()`; `perform(changes)` afterwards makes
+  changes as a part of it — by its animation, and its completion waits for them. It is kept only
+  as long as that work takes — by the task that does it (`Context::postDeferred` runs at the
+  start of the next update, whatever is hidden by then), not by a member of a view that may
+  never be asked again: a kept transaction holds its completion back. `TreeView` makes its rows
+  this way, and the removal of an overlay keeps the one it was asked in.
+- **`Animation`** is a description — how long, and how it moves on the way —, a value like a
+  color: a timing curve (`linear`, `easeIn`, `easeOut`, `easeInOut`, `curve` — the cubic Bézier
+  of CSS and of `CAMediaTimingFunction`) or a spring (`spring(response, bounce)`), `delayed`,
+  `repeated(count, autoreverses)` and `repeatedForever(autoreverses)`. A repeated one ends where
+  the change put the view; one repeated forever goes on until the same property of the view is
+  set again — inside an `animate` or not —, and that change starts from what is drawn (a mark
+  that pulses is stopped by setting its scale). The two the library uses are tokens of
+  `Core/Style.hpp`: `Motion::quick` (what appears and disappears: a popup, a tooltip, the knob
+  of a toggle) and `Motion::standard` (what opens and closes and moves its neighbours: a
+  section, the rows of a tree).
 - **Changes add up.** A value that goes from A to B is at B at once, and a run is added that
   draws it `A − B` away and decays to nothing by the animation; what is drawn is the model plus
   every run still on its way (the additive animations of UIKit). A change made while another is
   on its way therefore starts from what is on the screen, with the speed it has: a section
-  closed while it opens turns back from where it is.
-- **`Transition`** (`View::setTransition`) is how a view comes and goes. `automatic()`, the
-  default: a view in the flow of a row or a column that is collapsed, added or removed inside an
-  `animate` opens and closes along it, and its neighbours move with it; anything else — a view
-  hidden in its place, placed by hand, an overlay — fades. `fade()`; `move(offset)` — from, and
-  to, a place away from its own (from behind an edge of a superview that clips); `reveal(from,
-  to)` — uncovered by a clip that goes from one rectangle of the superview to another (the rows
-  a tree opens under a row); `none()`. `with(animation)` gives the transition an animation of
-  its own: the view comes and goes by it with no `animate` around it — a tooltip, a popup, a
-  dialog.
+  closed while it opens turns back from where it is. Colors add up with their alpha multiplied
+  in, so one that comes out of nothing keeps its hue.
+- **A value of a view's own** (`Core/Animated.hpp`). A view that draws from a number of its own
+  — the share of a bar, the angle of an arrow, the color of a mark — keeps it as
+  `Animated<T>` (a float, a `Point`, a `Size`, a `Rect`, a `Color`; the custom animatable
+  property of a `CALayer`, the `animatableData` of SwiftUI): a member made with its view
+  (`Animated<float> m_progress{*this, 0.f}`), set where a plain field was set, read by the logic
+  as `value()` and drawn from `presented()`. Its runs are runs of its view: what takes the view
+  out of its window, or away, ends them. `ProgressBar` keeps its share so, and a tree row and
+  the header of a section the turn of their arrow.
+- **`Transition`** (`View::setTransition`) is how a view comes and goes: what it differs by,
+  while it is away, from the view in its place. `automatic()`, the default: a view in the flow
+  of a row or a column that is collapsed, added or removed inside an `animate` opens and closes
+  along it, and its neighbours move with it; anything else — a view hidden in its place, placed
+  by hand, an overlay — fades. `fade()`; `move(offset)` — from, and to, a place away from its
+  own (from behind an edge of a superview that clips); `scale(factor)` — from, and to, that
+  many times its size, about the anchor of its transform; `reveal(from, to)` — uncovered by a
+  clip that goes from one rectangle of the superview to another (the rows a tree opens under a
+  row); `none()`. They add up — `fade().combined(scale(0.9f))` —, and the two ways may differ:
+  `asymmetric(coming, going)`. `with(animation)` gives the transition an animation of its own:
+  the view comes and goes by it with no `animate` around it — a tooltip, a popup, a dialog.
 - **What left is a picture.** The moment a view goes, what it looks like is recorded — its part
   of a draw list (`Animator::takePicture`, `UIRenderer::drawList`) — and the picture is drawn in
-  its place, under the clip, the shift and the opacity of its transition, until that ends. A
-  removed view may be destroyed at once: the picture belongs to its superview, of a layer to the
-  context. A hidden or collapsed view that is shown again before its picture is gone goes on
-  from it; a removed view added again comes as a new one while its picture leaves. A picture
-  holds the handles of its textures, not the textures: one destroyed in those tenths of a second
-  is drawn as a backend draws a handle that is gone.
+  its place, under the clip, the shift, the scale and the opacity of its transition, until that
+  ends. A removed view may be destroyed at once: the picture belongs to its superview, of a
+  layer to the context. A hidden or collapsed view that is shown again before its picture is
+  gone goes on from it; a removed view added again comes as a new one while its picture leaves.
+  A picture holds the handles of its textures, not the textures: one destroyed in those tenths
+  of a second is drawn as a backend draws a handle that is gone.
 - **The order of subviews** changes without taking a view out: `insertSubview(view, index)` puts
   a subview of the same view at another place, and it stays what it is — in the window, with its
   state. Inside `animate` the rows of a stack go to their new places by it.
 - **One animator per context** (`Animator`, owned by `Context`) holds every run and every
   picture and moves them on in `Context::update`, by the clock of the context; `update` answers
   true while something moves, and `Context::isAnimating()` says so between frames to a host that
-  draws only on events. It is the render server of Core Animation without what a system needs it
-  for: no thread and no process of its own — the UI thread makes every frame here anyway, so a
-  second owner of the tree would bring its locks and copies and buy nothing —, and no layers kept
-  on the GPU: while something moves the draw list of the window is made anew, which the editor
-  does in a fraction of a millisecond.
-- **The elements.** A `Toggle` moves its knob (`ToggleAppearance::animation`). A
-  `CollapsibleSection` opens and closes by `CollapsibleSectionAppearance::animation` when its
-  header is used; `setExpanded` from code is at once unless it is called inside an `animate`. A
-  `TreeView` opens and closes a row by `TreeViewAppearance::animation` — the arrow, the keys, a
-  branch with Alt —, and `setExpanded`, `setExpandedItems` and `reloadData` called inside an
-  `animate` are shown by it too: the rows follow their items, the rows of a branch are uncovered
-  and covered together under the row that opened it, and rows that come from outside the window
-  slide in. `Popup`, `Tooltip` and `Modal` fade in and out (`TooltipAppearance::fade`,
-  `ModalAppearance::fade`). A control animates what it changes itself and calls the application
-  outside of it: what a callback changes is at once unless the callback asks otherwise.
+  draws only on events. The `animate` calls being run and the completions that wait are of the
+  process: the UI is one thread. It is the render server of Core Animation without what a system
+  needs it for: no thread and no process of its own — the UI thread makes every frame here
+  anyway, so a second owner of the tree would bring its locks and copies and buy nothing —, and
+  no layers kept on the GPU: while something moves the draw list of the window is made anew,
+  which the editor does in a fraction of a millisecond.
+- **The elements.** A `Toggle` moves its knob and changes the color of its track with it
+  (`ToggleAppearance::animation`). A `CollapsibleSection` opens and closes by
+  `CollapsibleSectionAppearance::animation` when its header is used; `setExpanded` from code is
+  at once unless it is called inside an `animate`. A `TreeView` opens and closes a row by
+  `TreeViewAppearance::animation` — the arrow, the keys, a branch with Alt —, and `setExpanded`,
+  `setExpandedItems` and `reloadData` called inside an `animate` are shown by it too: the rows
+  follow their items, the rows of a branch are uncovered and covered together under the row
+  that opened it, and rows that come from outside the window slide in. The arrow of a row and of
+  a section turns. `ProgressBar::setProgress` inside an `animate` fills on its way. `Popup`,
+  `Tooltip` and `Modal` fade in and out (`TooltipAppearance::fade`, `ModalAppearance::fade`). A
+  control animates what it changes itself and calls the application outside of it: what a
+  callback changes is at once unless the callback asks otherwise.
 - **The switches** are of the process, like the theme: `setAnimationsEnabled(false)` makes every
   `animate` just its changes and every transition at once — for a program that reads the window,
   for a user who wants no motion; `setAnimationSpeed(0.1f)` runs every animation ten times
   slower, to look at it. The editor has a setting (Settings → Editor → Appearance → Animations),
   shows no motion in an unattended run, and takes `--animation-speed <factor>`
   (`context/architecture.md`, "Editor: the MCP server").
-- **What it does not do.** No scale and no rotation. No animation of a color or of a value of
-  one's own: a view that draws from a number of its own counts the time in its `update` and
-  asks `Animation::progress`. No callback at the end: a change is not waited for — what comes
-  after a motion is made in the same place with `Animation::delayed`, and what follows it in
-  the logic of the application does not wait for the picture. A view on its way is drawn between two layouts with its
-  content as the layout after the change made it (a text wrapped as at the end). Views that pass
-  each other keep the order of the subviews. The opacity of a view scales the alpha of every
-  primitive in it, so shapes that overlap show through each other while it fades (`Structure`,
-  above). `CollectionView` and `ListView` show a reload at once; the panes and the tabs of the
-  editor do not move. What changes by itself with time — the caret, the inertia of a scroll, a
-  progress bar without a value — is the state of its view in `update`, not an animation of a
-  change.
-- `PandaSmoke` ("an animated change") holds what no picture shows: the change is in the layout
+- **What it does not do.** No keyframes: a motion of several legs is a chain of completions, or
+  changes with `Animation::delayed`. A spring is not handed the speed of a finger, what is drawn
+  of a property cannot be read, and a motion cannot be stopped where it is — a drag that hands a
+  card over to a spring starts it at rest. No cross-fade of a content that changes (a text, an
+  image): two views and their transitions do it. A view on its way is drawn between two layouts
+  with its content as the layout after the change made it (a text wrapped as at the end). Views
+  that pass each other keep the order of the subviews. The opacity of a view scales the alpha
+  of every primitive in it, so shapes that overlap show through each other while it fades
+  (`Structure`, above). `CollectionView` and `ListView` show a reload at once; the panes and the
+  tabs of the editor do not move. What changes by itself with time — the caret, the inertia of
+  a scroll, a progress bar without a value — is the state of its view in `update`, not an
+  animation of a change.
+- `PandaSmoke` holds what no picture shows. "An animated change": the change is in the layout
   at once and drawn on its way, one turned back goes on from what is drawn, a removed view is
   drawn to the end of its transition and nothing of it is kept, and with the animations off the
-  same code shows its result at once. The UI tests of the editor run with the animations off;
-  they pass with them on, at any speed, because they read the model.
+  same code shows its result at once. "What comes after an animated change": the completion is
+  called once and only when nothing of the change is on its way — not while a run goes, not
+  while somebody keeps its `Transaction` —, by the next update with the animations off, never
+  when the window it waited for is destroyed first, and a change inside `withoutAnimation` is at
+  once. "A press on a view with a transform": such a view
+  is pressed where it is drawn, and is handed the press and the way of a drag in its own
+  coordinates. The UI tests of the editor run with the animations off; they pass with them on,
+  at any speed, because they read the model.
 
 ## Overlays: popup and modal
 
@@ -378,8 +463,9 @@ label, a value and the traits — and nothing of it costs a view that is not ask
   everything the context shows, the lowest layer first (`Context::layers`: the root, the
   overlays — popups, menus, modals — and the passive layers: the tooltip, the caption of a drag,
   of the roles "tooltip" and "dragGhost"). Plain containers are not in it: the elements
-  inside one stand in its place. An element carries its frame and the part of it a press can
-  reach (`visible`: what the frames of the views above leave — the rule of `View::hitTest`).
+  inside one stand in its place. An element carries its frame in the window — the box around it
+  when it is scaled or turned — and the part of it a press can reach (`visible`: what the frames
+  of the views above leave — the rule of `View::hitTest`).
   Hidden views are not elements. The tree is of the views as they are, not as they are drawn
   while an animation moves them: an element is where its view went, and a view that left is no
   element though it is still seen ("Animation").
@@ -442,7 +528,8 @@ engine otherwise gives it.
 - **What a backend is.** Four duties: feed a `Context` with the size of its window and the events
   of it; step it and draw its draw list when `Context::update` says there is a new one — two
   programs (textured triangles, and the rounded rectangle from its distance field), both with the
-  rounded mask of a command, straight alpha, no depth, a scissor per command; own the textures
+  rounded mask of a command (a rectangle, its radii and the transform that takes a fragment to
+  where it is straight), straight alpha, no depth, a scissor per command; own the textures
   behind the `TextureHandle`s (RGBA8, the top row first; a handle that was destroyed draws
   white); lend the cursor, the clipboard (`setClipboardHooks`) and, for more than one window, a
   `WindowHost`. The size, the scale and the safe area may be said every frame: the context takes
@@ -525,8 +612,12 @@ Animation ("Animation", above): layers kept on the GPU — a subtree that only m
 drawn from its own vertex range under a transform and an opacity of the draw command, as the
 rounded clip is (`DrawCommand::mask`), instead of a new draw list every frame; and with them the
 opacity of a group as one picture. Neither is built: a frame of a moving UI costs a fraction of a
-millisecond, and a measurement that says otherwise comes first. Scale and rotation, the
-animation of colors, and a reload of a `CollectionView` shown by its items.
+millisecond, and a measurement that says otherwise comes first. What "Animation" lists as not
+done, in the order it would be asked for: the speed of a finger handed to a spring, with a way
+to read what is drawn of a property and to stop it there; a reload of a `CollectionView` shown
+by its items; a cross-fade of a content that changes; keyframes; the corner radius, the border
+width and the shadow of a surface on their way; an exact clip for every one of several rounded
+clips under a rotation (a command has one mask).
 
 Anti-aliasing of fills and lines; scrolling of tall modal content (the content is squeezed into
 the window today); virtualization of `ListView`; clipboard and IME basics; accessibility for

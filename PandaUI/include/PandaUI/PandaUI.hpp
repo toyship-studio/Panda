@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PandaUI/Core/Accessibility.hpp"
+#include "PandaUI/Core/Animated.hpp"
 #include "PandaUI/Core/Animation.hpp"
 #include "PandaUI/Core/Base.hpp"
 #include "PandaUI/Core/Clipboard.hpp"

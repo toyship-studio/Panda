@@ -51,7 +51,7 @@ private:
     void draw(Rect frame) override;
     void themeChanged() override;
 
-    void updateFromPointer(Point windowPosition);
+    void updateFromPointer(Point position);
     void handleHexInput();
     void applyColorChanged(bool reformatHex, bool notify);
 

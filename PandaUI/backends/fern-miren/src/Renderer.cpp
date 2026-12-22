@@ -251,7 +251,8 @@ void Renderer::render(const DrawListView &drawList, Miren::ViewId view) {
 
         Miren::setState(MIREN_STATE_BLEND);
         Miren::addInputUniformBuffer("UBO", &drawList.viewProjection[0][0], sizeof(glm::mat4));
-        // The rounded clip of the command (zero when none): the shaders fade the pixels outside it.
+        // The mask of the command — its rounded or turned clip, unset when it has none: the
+        // shaders fade the pixels outside it.
         Miren::addInputUniformBuffer("MASK", &command.mask, sizeof(DrawCommand::Mask));
         if (!isSdf) { Miren::addInputTexture("u_texture", texture); }
         Miren::setVertexLayout(m_data->vertexLayout);

@@ -62,6 +62,8 @@ private:
         int maskRect = -1;
         int maskRadii = -1;
         int maskParams = -1;
+        int maskToLocal0 = -1;
+        int maskToLocal1 = -1;
         int texture = -1;
     };
     bool build(Program &program, const char *fragmentSource, const char *name);

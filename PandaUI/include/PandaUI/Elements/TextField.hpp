@@ -148,8 +148,8 @@ private:
     void setCaretIndex(size_t index, bool extendsSelection);
     void selectRange(SelectionRange range);
     void extendSelectionToRange(SelectionRange range);
-    void placeCaret(Point windowPosition, bool extendsSelection);
-    SelectionRange selectionRangeAt(Point windowPosition, int clickCount) const;
+    void placeCaret(Point position, bool extendsSelection);
+    SelectionRange selectionRangeAt(Point position, int clickCount) const;
     bool isSelectionPointer(const PointerEvent &event) const;
     void drawSelection(const FontAtlas &font, const TextLayoutResult &layout, Point textOrigin) const;
     size_t closestTextIndexAt(Point localContentPosition) const;

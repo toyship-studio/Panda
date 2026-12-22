@@ -38,12 +38,22 @@ namespace {
 
     // `reach` is what the views above leave for a press: a view outside the frame of its parent is
     // not hit (View::hitTest), whatever the parent draws. `focus` — the view of the element the
-    // keyboard focus is in.
-    void collect(View &view, const Rect &reach, bool enabled, const View *focus, std::vector<AccessibilityElement> &out) {
+    // keyboard focus is in. `above` — the scales and the rotations of the views above, as one
+    // transform: an element is where it is seen in the window, the rectangle around it when it is
+    // turned.
+    void collect(
+        View &view,
+        const Rect &reach,
+        const AffineTransform &above,
+        bool enabled,
+        const View *focus,
+        std::vector<AccessibilityElement> &out
+    ) {
         if (view.isHidden() || view.getOpacity() <= 0.f) { return; }
         Accessibility described;
         view.describeAccessibility(described);
-        const Rect frame = view.getWorldFrame();
+        const AffineTransform toWindow = above * view.getTransform();
+        const Rect frame = toWindow.isIdentity() ? view.getWorldFrame() : toWindow.boundsOf(view.getWorldFrame());
         const Rect visible = intersection(frame, reach);
         const bool viewEnabled = enabled && view.isEnabled();
         const std::string &id = view.getAccessibilityId();
@@ -66,7 +76,7 @@ namespace {
         }
         // `element` stays where it is: while its children are collected nothing is appended to `out`.
         for (const std::shared_ptr<View> &subview : view.getSubviews()) {
-            collect(*subview, visible, viewEnabled, focus, *children);
+            collect(*subview, visible, toWindow, viewEnabled, focus, *children);
         }
     }
 
@@ -166,7 +176,7 @@ std::vector<AccessibilityElement> accessibilityTree(Context &context) {
     std::vector<AccessibilityElement> tree;
     const Rect window(Point(0.f, 0.f), context.getViewportSize());
     const View *focus = elementAround(context.getFocusedView());
-    for (View *layer : context.layers()) { collect(*layer, window, true, focus, tree); }
+    for (View *layer : context.layers()) { collect(*layer, window, AffineTransform(), true, focus, tree); }
     return tree;
 }
 

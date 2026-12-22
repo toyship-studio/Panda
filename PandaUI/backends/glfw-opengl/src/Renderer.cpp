@@ -36,13 +36,16 @@ void main() {
 }
 )";
 
-    // The rounded clip of a command (DrawCommand::mask): the rect x, y, w, h in UI points, the
-    // radii of the corners (top left, top right, bottom right, bottom left), params.x 1 when a
-    // mask is set. The beginning of both fragment stages.
+    // The clip of a command the scissor cannot make (DrawCommand::mask), rounded or turned: the
+    // rect x, y, w, h in points of its own, the radii of the corners (top left, top right, bottom
+    // right, bottom left), params.x 1 when a mask is set, and the two rows of the transform that
+    // takes a position of the window to those points. The beginning of both fragment stages.
     const char *const MASK_SOURCE = R"(#version 330 core
 uniform vec4 u_maskRect;
 uniform vec4 u_maskRadii;
 uniform vec4 u_maskParams;
+uniform vec4 u_maskToLocal0;
+uniform vec4 u_maskToLocal1;
 
 in vec4 v_color;
 in vec2 v_texCoord;
@@ -60,13 +63,15 @@ float sdRoundedBoxCorners(vec2 p, vec2 b, vec4 r) {
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
 }
 
-// The coverage of the rounded clip at this pixel: 1 inside, an antialiased edge, 0 outside.
+// The coverage of the clip at this pixel: 1 inside, an antialiased edge, 0 outside.
 float maskCoverage(vec2 maskPos) {
     if (u_maskParams.x < 0.5) {
         return 1.0;
     }
+    vec3 windowPos = vec3(maskPos, 1.0);
+    vec2 localPos = vec2(dot(u_maskToLocal0.xyz, windowPos), dot(u_maskToLocal1.xyz, windowPos));
     vec2 center = u_maskRect.xy + u_maskRect.zw * 0.5;
-    float d = sdRoundedBoxCorners(maskPos - center, u_maskRect.zw * 0.5, u_maskRadii);
+    float d = sdRoundedBoxCorners(localPos - center, u_maskRect.zw * 0.5, u_maskRadii);
     float aa = max(fwidth(d), 1e-5);
     return clamp(0.5 - d / aa, 0.0, 1.0);
 }
@@ -217,6 +222,8 @@ bool Renderer::build(Program &program, const char *fragmentSource, const char *n
     program.maskRect = glGetUniformLocation(program.id, "u_maskRect");
     program.maskRadii = glGetUniformLocation(program.id, "u_maskRadii");
     program.maskParams = glGetUniformLocation(program.id, "u_maskParams");
+    program.maskToLocal0 = glGetUniformLocation(program.id, "u_maskToLocal0");
+    program.maskToLocal1 = glGetUniformLocation(program.id, "u_maskToLocal1");
     program.texture = glGetUniformLocation(program.id, "u_texture");
     return true;
 }
@@ -347,6 +354,8 @@ void Renderer::render(const DrawListView &drawList) {
         glUniform4fv(program.maskRect, 1, &command.mask.rect.x);
         glUniform4fv(program.maskRadii, 1, &command.mask.radii.x);
         glUniform4fv(program.maskParams, 1, &command.mask.params.x);
+        glUniform4fv(program.maskToLocal0, 1, &command.mask.toLocal0.x);
+        glUniform4fv(program.maskToLocal1, 1, &command.mask.toLocal1.x);
         if (!rounded) {
             // A handle that was destroyed draws white.
             const auto texture = m_textures.find(command.texture.id);
