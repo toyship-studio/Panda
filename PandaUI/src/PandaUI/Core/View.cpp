@@ -1,5 +1,6 @@
 #include "PandaUI/Core/View.hpp"
 #include "PandaUI/Core/Theme.hpp"
+#include "PandaUI/Runtime/Animator.hpp"
 #include "PandaUI/Runtime/Context.hpp"
 #include "PandaUI/Rendering/UIRenderer.hpp"
 #include "PandaUI/Core/ViewInternal.hpp"
@@ -56,6 +57,8 @@ View::View(Rect frame)
     , m_superview(nullptr)
     , m_context(nullptr)
     , m_needsLayout(true)
+    , m_laidOut(false)
+    , m_enteredNow(false)
     , m_isHidden(false)
     , m_isCollapsed(false)
     , m_isEnabled(true)
@@ -74,7 +77,13 @@ View::View(Rect frame)
 
 View::~View() {
     Context::forgetViewInAllContexts(this);
-    if (m_superview) { m_superview->removeSubview(this); }
+    if (m_presentation) {
+        // What still moved the view has nothing to move.
+        if (m_context) { m_context->m_animator->cancel(*m_presentation); }
+        m_presentation->view = nullptr;
+    }
+    if (m_superview) { m_superview->detachSubview(this, false); }
+    m_context = nullptr; // nothing of a view that is gone comes or goes by a transition
     removeAllSubviews();
     if (m_internal && m_internal->ref) {
         YGNodeFree(m_internal->ref);
@@ -110,6 +119,10 @@ void View::layoutSetInsetsFromParent(EdgeInsets insets) {
 }
 
 void View::addSubview(std::shared_ptr<View> view) {
+    insertSubview(std::move(view), m_subviews.size());
+}
+
+void View::insertSubview(std::shared_ptr<View> view, size_t index) {
     assert(view != nullptr && "INVALID NODE");
     assert(view.get() != this && "VIEW CANNOT BE ADDED TO ITSELF");
     // A measure-leaf cannot have children: a view with an intrinsic content size (Label/TextField, etc.)
@@ -121,19 +134,48 @@ void View::addSubview(std::shared_ptr<View> view) {
         !(m_internal && m_internal->usesIntrinsicContentSize) &&
         "VIEW WITH INTRINSIC CONTENT SIZE (measure-leaf: Label/TextField) CANNOT HAVE CHILDREN — wrap it in a container view"
     );
+    if (view->m_superview == this) {
+        // Its own subview: only the order changes. It was not taken out, so nothing of it is
+        // forgotten, and the layout moves it from where it is.
+        const auto it = std::find(m_subviews.begin(), m_subviews.end(), view);
+        const size_t from = static_cast<size_t>(it - m_subviews.begin());
+        index = std::min(index, m_subviews.size() - 1);
+        if (from == index) { return; }
+        m_subviews.erase(it);
+        m_subviews.insert(m_subviews.begin() + static_cast<std::ptrdiff_t>(index), view);
+        YGNodeRemoveChild(m_internal->ref, view->m_internal->ref);
+        YGNodeInsertChild(m_internal->ref, view->m_internal->ref, index);
+        if (m_presentation) {
+            Animator::subviewRemoved(*m_presentation, from);
+            Animator::subviewInserted(*m_presentation, index);
+        }
+        setNeedsLayout();
+        return;
+    }
     if (view->m_superview) { view->removeFromSuperview(); }
-    m_subviews.push_back(view);
+    index = std::min(index, m_subviews.size());
+    m_subviews.insert(m_subviews.begin() + static_cast<std::ptrdiff_t>(index), view);
     view->m_superview = this;
     view->setContext(m_context);
-    YGNodeRef thisYogaView = m_internal->ref;
-    YGNodeRef thatYogaView = view->m_internal->ref;
-    int subviewsCount = YGNodeGetChildCount(thisYogaView);
-    YGNodeInsertChild(thisYogaView, thatYogaView, subviewsCount);
+    YGNodeInsertChild(m_internal->ref, view->m_internal->ref, index);
+    if (m_presentation) { Animator::subviewInserted(*m_presentation, index); }
     setNeedsLayout();
+    if (m_context && !view->isHidden()) {
+        Animator &animator = *m_context->m_animator;
+        animator.appeared(*view, Animator::Change::Subview, animator.current());
+    }
 }
 
 void View::setContext(Context *context) {
     if (m_context == context) { return; }
+    // Out of its window nothing moves the view, and it comes back as a whole: no frame it had
+    // there is a place to move from.
+    if (m_presentation) {
+        if (m_context) { m_context->m_animator->cancel(*m_presentation); }
+        m_presentation.reset();
+    }
+    m_laidOut = false;
+    m_enteredNow = false;
     m_context = context;
     // The theme changed while this view was out of the tree (a hidden root, a replaced tab content):
     // it catches up now, before anyone sees it. Each subview checks itself in the recursion.
@@ -156,16 +198,27 @@ void View::removeSubview(std::shared_ptr<View> node) {
 
 void View::removeSubview(View *view) {
     assert(view != nullptr && "INVALID NODE");
+    detachSubview(view, true);
+}
+
+void View::detachSubview(View *view, bool animated) {
     auto it = std::find_if(m_subviews.begin(), m_subviews.end(), [view](const std::shared_ptr<View> &subview) {
         return subview.get() == view;
     });
     if (it == m_subviews.end()) { return; }
 
+    // While it can still be drawn: what it looks like goes by its transition in its place.
+    if (animated && m_context && !view->isHidden()) {
+        Animator &animator = *m_context->m_animator;
+        animator.disappearing(*view, Animator::Change::Subview, animator.current());
+    }
     Context::forgetViewInAllContexts(view);
     YGNodeRemoveChild(m_internal->ref, view->m_internal->ref);
     view->m_superview = nullptr;
     view->setContext(nullptr);
+    const size_t index = static_cast<size_t>(it - m_subviews.begin());
     m_subviews.erase(it);
+    if (m_presentation) { Animator::subviewRemoved(*m_presentation, index); }
     setNeedsLayout();
 }
 
@@ -180,6 +233,14 @@ void View::removeAllSubviews() {
         return;
     }
 
+    if (m_context) {
+        Animator &animator = *m_context->m_animator;
+        for (const auto &subview : m_subviews) {
+            if (subview && !subview->isHidden()) {
+                animator.disappearing(*subview, Animator::Change::Subview, animator.current());
+            }
+        }
+    }
     for (auto &subview : m_subviews) {
         if (subview) { Context::forgetViewInAllContexts(subview.get()); }
         if (subview && subview->m_internal && subview->m_internal->ref) {
@@ -191,6 +252,7 @@ void View::removeAllSubviews() {
         }
     }
     m_subviews.clear();
+    if (m_presentation) { Animator::subviewsRemoved(*m_presentation); }
     setNeedsLayout();
 }
 
@@ -199,20 +261,48 @@ void View::removeFromSuperview() {
     m_superview->removeSubview(this);
 }
 
-void View::calculateLayout() {
+void View::calculateLayout(const Animation *animation) {
     YGNodeCalculateLayout(m_internal->ref, YGUndefined, YGUndefined, YGDirectionLTR);
-    applyCalculatedLayout();
+    applyCalculatedLayout(animation, true);
 }
 
-void View::applyCalculatedLayout() {
+void View::applyCalculatedLayout(const Animation *animation, bool shown) {
     YGNodeRef thisYogaView = m_internal->ref;
+    const Rect before = m_frame;
     m_frame.origin.x = YGNodeLayoutGetLeft(thisYogaView);
     m_frame.origin.y = YGNodeLayoutGetTop(thisYogaView);
     m_frame.size.width = YGNodeLayoutGetWidth(thisYogaView);
     m_frame.size.height = YGNodeLayoutGetHeight(thisYogaView);
     m_needsLayout = false;
-    for (const auto &subview : m_subviews) {
-        subview->applyCalculatedLayout();
+
+    const bool wasLaidOut = m_laidOut;
+    m_laidOut = shown && !m_isCollapsed;
+    m_enteredNow = m_laidOut && !wasLaidOut;
+    // A view that was shown where it was goes to its frame by the animation; what is drawn in
+    // its place while it is on its way follows it with no animation as well.
+    const bool stays = wasLaidOut && m_laidOut;
+    if (stays && m_context && (animation != nullptr || m_presentation)) {
+        const bool moved = before.origin.x != m_frame.origin.x || before.origin.y != m_frame.origin.y ||
+                           before.size.width != m_frame.size.width || before.size.height != m_frame.size.height;
+        if (moved) { m_context->m_animator->frameChanged(*this, before, m_frame, animation); }
+    }
+    // What comes new comes as a whole: nothing in it moves from a frame it had before.
+    const Animation *inner = stays ? animation : nullptr;
+    if (m_presentation && m_presentation->membersPending && m_context) {
+        // Subviews came or went along this view: where each opens from and closes to is told by
+        // the frames the others had and have (Animator::placeMembers).
+        std::vector<Rect> framesBefore;
+        std::vector<bool> wereLaidOut;
+        framesBefore.reserve(m_subviews.size());
+        wereLaidOut.reserve(m_subviews.size());
+        for (const auto &subview : m_subviews) {
+            framesBefore.push_back(subview->m_frame);
+            wereLaidOut.push_back(subview->m_laidOut);
+        }
+        for (const auto &subview : m_subviews) { subview->applyCalculatedLayout(inner, m_laidOut); }
+        m_context->m_animator->placeMembers(*this, framesBefore, wereLaidOut);
+    } else {
+        for (const auto &subview : m_subviews) { subview->applyCalculatedLayout(inner, m_laidOut); }
     }
     viewDidCalculateLayout();
 }
@@ -248,16 +338,45 @@ void View::propagateSafeAreaInsetsChanged() {
 
 void View::setHidden(bool hidden) {
     if (m_isHidden == hidden) { return; }
+    Animator *animator = m_context ? m_context->m_animator.get() : nullptr;
+    // While it can still be drawn: what it looks like goes by its transition.
+    if (animator && hidden && !isHidden()) {
+        animator->disappearing(*this, Animator::Change::Hidden, animator->current());
+    }
     m_isHidden = hidden;
     if (m_isHidden) { Context::forgetViewInAllContexts(this); }
+    if (animator && !isHidden()) { animator->appeared(*this, Animator::Change::Hidden, animator->current()); }
     setNeedsDisplay();
 }
 
 void View::setCollapsed(bool collapsed) {
     if (m_isCollapsed == collapsed) { return; }
+    Animator *animator = m_context ? m_context->m_animator.get() : nullptr;
+    if (animator && collapsed && !isHidden()) {
+        animator->disappearing(*this, Animator::Change::Collapsed, animator->current());
+    }
     m_isCollapsed = collapsed;
     m_layout.setDisplay(collapsed ? Display::None : Display::Flex); // marks the layout dirty
     if (m_isCollapsed) { Context::forgetViewInAllContexts(this); }
+    if (animator && !isHidden()) { animator->appeared(*this, Animator::Change::Collapsed, animator->current()); }
+}
+
+void View::animate(const Animation &animation, const std::function<void()> &changes) {
+    if (m_context) {
+        m_context->animate(animation, changes);
+    } else if (changes) {
+        changes();
+    }
+}
+
+void View::setTransition(const Transition &transition) {
+    if (transition.kind == Transition::Kind::Automatic && !transition.hasAnimation) {
+        m_transition.reset();
+    } else if (m_transition) {
+        *m_transition = transition;
+    } else {
+        m_transition = std::make_unique<Transition>(transition);
+    }
 }
 
 void View::setFocusable(bool focusable) {
@@ -304,7 +423,14 @@ void View::configureYogaNode() {
 }
 
 void View::setOpacity(float opacity) {
+    const float before = m_surface.opacity();
     m_surface.setOpacity(opacity);
+    if (m_context && m_surface.opacity() != before) {
+        Animator &animator = *m_context->m_animator;
+        if (const Animation *animation = animator.current()) {
+            animator.opacityChanged(*this, before - m_surface.opacity(), *animation);
+        }
+    }
     if (m_surface.opacity() <= 0.f) { Context::forgetViewInAllContexts(this); }
 }
 
@@ -359,46 +485,107 @@ View *View::hitTest(Point windowPosition) {
     return m_passesPointerThrough ? nullptr : this;
 }
 
-void View::render(float offsetX, float offsetY) {
-    if (isHidden() || m_surface.opacity() <= 0.f) { return; }
-    Context *context = getContext();
-    if (!context) { return; }
+void View::render(Point parentOrigin) {
+    if (!m_context) { return; }
+    UIRenderer &renderer = m_context->getRenderer();
+    const Presentation *shown = m_presentation.get();
+    if (shown != nullptr && shown->picture) {
+        // It is not shown anymore and is still on its way out: what it looked like is drawn.
+        Animator::drawPicture(renderer, *shown, parentOrigin);
+        return;
+    }
+    if (isHidden()) { return; }
 
-    const Point origin(m_frame.origin.x + m_frameOffset.x, m_frame.origin.y + m_frameOffset.y);
-    const Point worldOrigin(offsetX + origin.x, offsetY + origin.y);
+    // The view is where the model has it; while it is on its way there, what the animations
+    // still owe is added (Presentation).
+    float opacity = m_surface.opacity();
+    Rect frame(
+        parentOrigin.x + m_frame.origin.x + m_frameOffset.x,
+        parentOrigin.y + m_frame.origin.y + m_frameOffset.y,
+        m_frame.size.width,
+        m_frame.size.height
+    );
+    bool clipped = false;
+    if (shown != nullptr) {
+        opacity = std::clamp(opacity + shown->opacity, 0.f, 1.f);
+        if (opacity <= 0.f) { return; }
+        frame.origin.x += shown->offset.x;
+        frame.origin.y += shown->offset.y;
+        if (shown->clips) {
+            // A view that comes or goes is uncovered and covered by a clip given in its superview.
+            Rect clip = shown->clipIsFrame ? frame : shown->clipRest;
+            if (!shown->clipIsFrame) {
+                clip.origin.x += parentOrigin.x;
+                clip.origin.y += parentOrigin.y;
+            }
+            clip.origin.x += shown->clip.origin.x;
+            clip.origin.y += shown->clip.origin.y;
+            clip.size.width = std::max(0.f, clip.size.width + shown->clip.size.width);
+            clip.size.height = std::max(0.f, clip.size.height + shown->clip.size.height);
+            renderer.pushClipRect(clip);
+            clipped = true;
+        }
+        frame.origin.x += shown->frame.origin.x;
+        frame.origin.y += shown->frame.origin.y;
+        frame.size.width = std::max(0.f, frame.size.width + shown->frame.size.width);
+        frame.size.height = std::max(0.f, frame.size.height + shown->frame.size.height);
+    } else if (opacity <= 0.f) {
+        return;
+    }
     // The opacity is of the whole view: its surface, what it draws and its subviews.
-    const bool pushedOpacity = m_surface.opacity() < 1.f;
-    if (pushedOpacity) { context->getRenderer().pushOpacity(m_surface.opacity()); }
+    const bool fades = opacity < 1.f;
+    if (fades) { renderer.pushOpacity(opacity); }
+    renderBody(frame);
+    if (fades) { renderer.popOpacity(); }
+    if (clipped) { renderer.popClipRect(); }
+}
+
+void View::renderBody(Rect frame) {
+    UIRenderer &renderer = m_context->getRenderer();
     bool pushedClip = false;
     if (m_surface.clipsToBounds()) {
-        Rect clipRect;
-        clipRect.origin = worldOrigin;
-        clipRect.size = m_frame.size;
         // Corner radii round the clip (masksToBounds), each corner its own.
         const CornerRadii radii = m_surface.cornerRadii();
         if (!radii.isZero()) {
-            context->getRenderer().pushClipRoundedRect(clipRect, radii);
+            renderer.pushClipRoundedRect(frame, radii);
         } else {
-            context->getRenderer().pushClipRect(clipRect);
+            renderer.pushClipRect(frame);
         }
         pushedClip = true;
     }
 
-    const Rect worldFrame(worldOrigin, m_frame.size);
-    m_surface.draw(context->getRenderer(), worldFrame);
+    m_surface.draw(renderer, frame);
 
-    draw(worldFrame);
+    draw(frame);
 
-    for (const auto &subview : m_subviews) {
-        subview->render(worldOrigin.x, worldOrigin.y);
+    const Presentation *shown = m_presentation.get();
+    if (shown == nullptr || shown->orphans.empty()) {
+        for (const auto &subview : m_subviews) { subview->render(frame.origin); }
+    } else {
+        // What the subviews that were removed looked like lies where they were among the rest.
+        const size_t count = m_subviews.size();
+        for (size_t index = 0; index <= count; ++index) {
+            for (const Presentation::Orphan &orphan : shown->orphans) {
+                if (index < count ? orphan.index == index : orphan.index >= count) {
+                    Animator::drawPicture(renderer, *orphan.presentation, frame.origin);
+                }
+            }
+            if (index < count) { m_subviews[index]->render(frame.origin); }
+        }
     }
-    if (pushedClip) { context->getRenderer().popClipRect(); }
-    if (pushedOpacity) { context->getRenderer().popOpacity(); }
+    if (pushedClip) { renderer.popClipRect(); }
 }
 
 void View::setFrameOffset(Point offset) {
     if (m_frameOffset.x == offset.x && m_frameOffset.y == offset.y) { return; }
+    const Point before = m_frameOffset;
     m_frameOffset = offset;
+    if (m_context) {
+        Animator &animator = *m_context->m_animator;
+        if (const Animation *animation = animator.current()) {
+            animator.offsetChanged(*this, Point(before.x - offset.x, before.y - offset.y), *animation);
+        }
+    }
     setNeedsDisplay();
 }
 

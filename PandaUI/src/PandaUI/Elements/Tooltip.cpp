@@ -24,6 +24,7 @@ Tooltip::Tooltip(std::string text, Rect anchor)
     const TooltipAppearance &a = defaultAppearance();
     setUserInteractionEnabled(false); // passive: does not catch hover/clicks, hit-test skips it
     setBackgroundColor(Color(0x00000000));
+    setTransition(Transition::fade().with(a.fade));
 
     m_bubble->setUserInteractionEnabled(false);
     applyElevation(*m_bubble, Elevation::Popover);

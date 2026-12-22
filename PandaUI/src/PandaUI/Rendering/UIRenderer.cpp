@@ -45,10 +45,6 @@ namespace {
         return result;
     }
 
-    float clampCornerRadius(Size size, float cornerRadius) {
-        return std::clamp(cornerRadius, 0.f, std::min(size.width, size.height) * 0.5f);
-    }
-
     int segmentsForRadius(float radius) {
         if (radius <= 0.f) { return 1; }
         return std::clamp(static_cast<int>(std::ceil(radius / 4.f)), 4, MAX_CORNER_SEGMENTS);
@@ -605,6 +601,54 @@ void UIRenderer::drawLine(Point a, Point b, float thickness, Color color) {
     // Round caps (they also smooth the joint between segments at the corners of a polyline).
     fillCircle(a, radius, color, 0);
     fillCircle(b, radius, color, 0);
+}
+
+void UIRenderer::drawList(const DrawList &list, Point offset) {
+    if (m_currentClipIsEmpty || list.commands.empty() || list.vertices.empty()) { return; }
+    if (m_drawList.vertices.size() + list.vertices.size() > MAX_VERTICES_COUNT ||
+        m_drawList.indices.size() + list.indices.size() > MAX_INDICES_COUNT) {
+        return; // the frame has no room left for it
+    }
+    flush(); // what was being drawn is a command of its own: the list brings its commands
+
+    const uint32_t base = static_cast<uint32_t>(m_drawList.vertices.size());
+    for (DrawVertex vertex : list.vertices) {
+        vertex.position.x += offset.x;
+        vertex.position.y += offset.y;
+        vertex.color.a *= m_currentOpacity;
+        m_drawList.vertices.push_back(vertex);
+    }
+
+    for (const DrawCommand &source : list.commands) {
+        if (source.indexCount == 0 || source.indexOffset + source.indexCount > list.indices.size()) { continue; }
+        DrawCommand command = source;
+        command.clipRect.origin.x += offset.x;
+        command.clipRect.origin.y += offset.y;
+        if (m_hasCurrentClip) {
+            command.clipRect = source.hasClip ? intersectRects(command.clipRect, m_currentClipRect) : m_currentClipRect;
+            command.hasClip = true;
+        }
+        if (command.hasClip && !hasArea(command.clipRect)) { continue; }
+        // The innermost rounded clip is the mask: the one the list was drawn in, else the one in force.
+        if (source.hasMask()) {
+            command.mask.rect.x += offset.x;
+            command.mask.rect.y += offset.y;
+        } else if (m_hasCurrentClip && m_currentHasMask) {
+            const Rect &mask = m_currentMaskRect;
+            const CornerRadii &radii = m_currentMaskRadii;
+            command.mask.rect = glm::vec4(mask.origin.x, mask.origin.y, mask.size.width, mask.size.height);
+            command.mask.radii = glm::vec4(radii.topLeft, radii.topRight, radii.bottomRight, radii.bottomLeft);
+            command.mask.params = glm::vec4(1.f, 0.f, 0.f, 0.f);
+        }
+        command.indexOffset = static_cast<uint32_t>(m_drawList.indices.size());
+        for (uint32_t index = 0; index < source.indexCount; ++index) {
+            m_drawList.indices.push_back(base + list.indices[source.indexOffset + index]);
+        }
+        m_drawList.commands.push_back(command);
+        m_stats.drawCalls += 1;
+    }
+    m_currentCommandIndexOffset = static_cast<uint32_t>(m_drawList.indices.size());
+    m_currentCommandIndexCount = 0;
 }
 
 UIRenderer::Statistics UIRenderer::getStats() {

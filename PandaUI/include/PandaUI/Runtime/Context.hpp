@@ -18,6 +18,7 @@
 
 namespace PandaUI {
 
+class Animator;
 class UIRenderer;
 class DragSession;
 class ModalManager;
@@ -38,6 +39,16 @@ public:
     void updateViewportSize(Size size, Size dpiScale = Size(1.f, 1.f));
     void setSafeAreaInsets(EdgeInsets insets);
     void layoutIfNeeded();
+    // Makes the changes and shows them by the animation — View::animate, for the views of this
+    // window (Core/Animation.hpp).
+    void animate(const Animation &animation, const std::function<void()> &changes);
+    // The animation of the animate() being run; null outside one. A control that does its work
+    // later (a tree rebuilds its rows in its update) keeps it and runs that work in an animate()
+    // of its own.
+    const Animation *currentAnimation() const;
+    // Something is still on its way: a host that draws its window only when something happens
+    // goes on drawing it.
+    bool isAnimating() const;
     // Number of layout passes actually performed over the lifetime of the context: the per-frame delta
     // in the statistics catches "someone dirties the layout every frame" bugs.
     uint64_t layoutPassCount() const {
@@ -218,6 +229,13 @@ private:
         std::function<void()> onFocusOut;
     };
 
+    // An overlay to be removed at the next update, with the animate() the removal was asked in.
+    struct OverlayRemoval {
+        View *overlay = nullptr;
+        bool animated = false;
+        Animation animation;
+    };
+
     // Focus at the moment the overlay is shown: restored when the overlay is removed, unless the popup
     // has handed the focus outside by itself (previousFocus is nulled in forgetView when the view dies).
     struct OverlayFocusRestore {
@@ -269,6 +287,8 @@ private:
     std::unique_ptr<UIRenderer> m_renderer;
     std::unique_ptr<ModalManager> m_modals;
     std::unique_ptr<DragSession> m_drag; // drag and drop (Runtime/DragSession.hpp)
+    std::unique_ptr<Animator> m_animator;  // everything that moves (Runtime/Animator.hpp)
+    UIRenderer *m_pictureTarget = nullptr; // while a view that leaves is drawn into a list of its own
     UICamera m_camera;
     // Fonts by family id, each with its three weights (the FontWeight values index the array).
     static constexpr int kFontWeightCount = 3; // Regular, Medium, Bold
@@ -287,9 +307,12 @@ private:
     std::unordered_map<int, PointerState> m_touchPointers;
     bool m_needsRedraw = true;
     bool m_revealsCaret = false;
+    bool m_isLayingOut = false;
+    bool m_isRendering = false;
+    bool m_hoverIsStale = false; // a layout was made since the hover was last looked for
     uint64_t m_layoutPassCount = 0;
     std::vector<std::shared_ptr<View>> m_overlays;
-    std::vector<View *> m_overlaysToRemove;
+    std::vector<OverlayRemoval> m_overlaysToRemove;
     std::vector<OverlayFocusRestore> m_overlayFocusRestore; // focus before each overlay was shown
     std::vector<std::function<void()>> m_deferredTasks; // one-shot tick-start tasks (postDeferred)
     std::vector<FocusScope> m_focusScopes;                          // focus scopes of the open popups
@@ -317,6 +340,7 @@ private:
 
     friend class View;
     friend class DragSession;
+    friend class Animator;
 };
 
 } // namespace PandaUI

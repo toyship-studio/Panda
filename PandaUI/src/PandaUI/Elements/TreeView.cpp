@@ -32,6 +32,9 @@ public:
         , m_content(std::move(content)) {
         setCursor(Cursor::PointingHand);
         setFocusable(false); // keys are handled by the tree itself, not by the row
+        // A row comes and goes at once — while it scrolls in and out, whatever is animated around
+        // it. The tree gives it a transition where it opens and closes rows (rebuildRowsAnimated).
+        setTransition(Transition::none());
         layout().setPositionType(PositionType::Absolute);
         layout().setPosition(Edge::Left, Length::points(0.f));
         layout().setWidth(Length::percent(100.f));
@@ -221,7 +224,17 @@ void TreeView::setDataSource(TreeDataSource dataSource) {
 }
 
 void TreeView::reloadData() {
+    requestRebuild();
+}
+
+void TreeView::requestRebuild() {
     m_needsRebuild = true;
+    if (const Context *context = getContext()) {
+        if (const Animation *animation = context->currentAnimation()) {
+            m_rebuildAnimated = true;
+            m_rebuildAnimation = *animation;
+        }
+    }
     setNeedsDisplay();
 }
 
@@ -258,8 +271,7 @@ void TreeView::setExpanded(TreeItem item, bool expanded) {
     } else {
         m_expanded.erase(item);
     }
-    m_needsRebuild = true;
-    setNeedsDisplay();
+    requestRebuild();
 }
 
 bool TreeView::isExpanded(TreeItem item) const {
@@ -277,8 +289,7 @@ void TreeView::setExpandedItems(const std::vector<TreeItem> &items) {
     }
     if (expanded == m_expanded) { return; }
     m_expanded = std::move(expanded);
-    m_needsRebuild = true;
-    setNeedsDisplay();
+    requestRebuild();
 }
 
 void TreeView::setSelectionMode(TreeSelectionMode mode) {
@@ -393,15 +404,21 @@ void TreeView::update(double deltaTime) {
             TreeItem item = m_springItem;
             m_springItem = nullptr;
             m_springElapsed = 0.0;
-            setExpanded(item, true);
+            animate(m_appearance.animation, [this, item] { setExpanded(item, true); });
         }
     }
 
     // Structural rebuild (reload / expansion): rebuild the flat list and rebind the rows.
     if (m_needsRebuild) {
         m_needsRebuild = false;
-        rebuildFlat();
-        updateVisibleRows(true);
+        const bool animated = m_rebuildAnimated;
+        m_rebuildAnimated = false;
+        if (animated) {
+            animate(m_rebuildAnimation, [this] { rebuildRowsAnimated(); });
+        } else {
+            rebuildFlat();
+            updateVisibleRows(true);
+        }
     }
 
     // A reveal waits for the rows to be rebuilt and for the tree to have a height (the first frame
@@ -491,17 +508,142 @@ void TreeView::updateVisibleRows(bool forceRebind) {
     // Realize the missing ones within the range.
     for (int i = first; i <= last; ++i) {
         if (m_visibleRows.find(i) != m_visibleRows.end()) { continue; }
-        const FlatItem &fi = m_flat[i];
         std::shared_ptr<TreeRow> row = acquireRow();
-        row->configure(
-            fi.item, fi.depth, fi.expandable, isExpanded(fi.item), showsSelected(fi.item),
-            isFocused() || (m_flashOn && fi.item == m_flashItem), i == m_dropHighlightIndex
-        );
-        m_dataSource.configureCell(row->content(), fi.item, fi.depth);
-        row->setTop(static_cast<float>(i) * m_rowHeight);
+        bindRow(*row, i);
         addContentSubview(row);
         m_visibleRows[i] = row;
     }
+}
+
+void TreeView::bindRow(TreeRow &row, int flatIndex) {
+    const FlatItem &fi = m_flat[static_cast<size_t>(flatIndex)];
+    row.configure(
+        fi.item,
+        fi.depth,
+        fi.expandable,
+        isExpanded(fi.item),
+        showsSelected(fi.item),
+        isFocused() || (m_flashOn && fi.item == m_flashItem),
+        flatIndex == m_dropHighlightIndex
+    );
+    m_dataSource.configureCell(row.content(), fi.item, fi.depth);
+    row.setTop(static_cast<float>(flatIndex) * m_rowHeight);
+}
+
+void TreeView::rebuildRowsAnimated() {
+    // Where every item was in the list, and where it is in the list made now.
+    std::unordered_map<TreeItem, int> indexBefore;
+    indexBefore.reserve(m_flat.size());
+    for (size_t i = 0; i < m_flat.size(); ++i) { indexBefore.emplace(m_flat[i].item, static_cast<int>(i)); }
+    const std::vector<FlatItem> flatBefore = std::move(m_flat);
+    rebuildFlat();
+
+    const Size viewport = getFrame().size;
+    if (viewport.height <= 0.f || !m_dataSource.configureCell) {
+        updateVisibleRows(true); // not laid out, nothing to show: as without an animation
+        return;
+    }
+    std::unordered_map<TreeItem, int> indexNow;
+    indexNow.reserve(m_flat.size());
+    for (size_t i = 0; i < m_flat.size(); ++i) { indexNow.emplace(m_flat[i].item, static_cast<int>(i)); }
+    const auto isGone = [&](int index) {
+        return indexNow.find(flatBefore[static_cast<size_t>(index)].item) == indexNow.end();
+    };
+    const auto isNew = [&](int index) {
+        return indexBefore.find(m_flat[static_cast<size_t>(index)].item) == indexBefore.end();
+    };
+
+    const float height = m_rowHeight;
+    const auto topOf = [height](int index) { return static_cast<float>(index) * height; };
+    setContentSize(Size(viewport.width, topOf(static_cast<int>(m_flat.size()))));
+    m_lastViewport = viewport;
+    m_lastOffsetY = getContentOffset().y;
+    const int countBefore = static_cast<int>(flatBefore.size());
+    const int count = static_cast<int>(m_flat.size());
+    const int first = std::max(0, static_cast<int>(std::floor((m_lastOffsetY - OVERSCAN) / height)));
+    const int last =
+        std::min(count - 1, static_cast<int>(std::floor((m_lastOffsetY + viewport.height + OVERSCAN) / height)));
+
+    // The rows that exist, the top one first: the run of rows that go together is found once.
+    std::vector<std::pair<int, std::shared_ptr<TreeRow>>> rowsBefore(m_visibleRows.begin(), m_visibleRows.end());
+    std::sort(rowsBefore.begin(), rowsBefore.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+    m_visibleRows.clear();
+
+    std::unordered_map<int, std::shared_ptr<TreeRow>> rows;
+    int goneFrom = 0;
+    int goneTo = -1;
+    Transition goneTransition;
+    for (const auto &[indexWas, row] : rowsBefore) {
+        const auto now = indexNow.find(row->item());
+        if (now != indexNow.end() && now->second >= first && now->second <= last) {
+            // Its item stays in sight: the row goes to its new place with the layout.
+            bindRow(*row, now->second);
+            rows[now->second] = row;
+            continue;
+        }
+        if (now != indexNow.end()) {
+            // Its item stays in the tree, out of the rows that exist: the row leaves for its place.
+            row->setTransition(Transition::move(Point(0.f, topOf(now->second) - topOf(indexWas))));
+        } else {
+            // Its item is gone with a run of rows — the ones a row above has closed over. They are
+            // covered together, from below, as the rows after them come up; a run goes with the
+            // row before it when that one moves.
+            if (indexWas < goneFrom || indexWas > goneTo) {
+                goneFrom = indexWas;
+                goneTo = indexWas;
+                while (goneFrom > 0 && isGone(goneFrom - 1)) { --goneFrom; }
+                while (goneTo + 1 < countBefore && isGone(goneTo + 1)) { ++goneTo; }
+                const int above = goneFrom > 0 ? indexNow.at(flatBefore[static_cast<size_t>(goneFrom - 1)].item) : -1;
+                goneTransition = Transition::reveal(
+                    Rect(0.f, topOf(goneFrom), viewport.width, topOf(goneTo + 1) - topOf(goneFrom)),
+                    Rect(0.f, topOf(above + 1), viewport.width, 0.f),
+                    Point(0.f, topOf(above + 1) - topOf(goneFrom))
+                );
+            }
+            row->setTransition(goneTransition);
+        }
+        recycle(row);
+        row->setTransition(Transition::none());
+    }
+
+    int newFrom = 0;
+    int newTo = -1;
+    Transition newTransition;
+    for (int index = first; index <= last; ++index) {
+        if (const auto kept = rows.find(index); kept != rows.end()) {
+            // The rows stand in the order of the list, as a rebuild without an animation leaves
+            // them: what reads the tree reads the same either way.
+            addContentSubview(kept->second);
+            continue;
+        }
+        std::shared_ptr<TreeRow> row = acquireRow();
+        bindRow(*row, index);
+        const auto was = indexBefore.find(m_flat[static_cast<size_t>(index)].item);
+        if (was != indexBefore.end()) {
+            // Its item was in the tree, out of the rows that existed: the row comes from its place.
+            row->setTransition(Transition::move(Point(0.f, topOf(was->second) - topOf(index))));
+        } else {
+            // Its item came with a run of rows — the ones a row above has opened: uncovered
+            // together, from the top, as the rows after them go down.
+            if (index < newFrom || index > newTo) {
+                newFrom = index;
+                newTo = index;
+                while (newFrom > 0 && isNew(newFrom - 1)) { --newFrom; }
+                while (newTo + 1 < count && isNew(newTo + 1)) { ++newTo; }
+                const int above = newFrom > 0 ? indexBefore.at(m_flat[static_cast<size_t>(newFrom - 1)].item) : -1;
+                newTransition = Transition::reveal(
+                    Rect(0.f, topOf(above + 1), viewport.width, 0.f),
+                    Rect(0.f, topOf(newFrom), viewport.width, topOf(newTo + 1) - topOf(newFrom)),
+                    Point(0.f, topOf(above + 1) - topOf(newFrom))
+                );
+            }
+            row->setTransition(newTransition);
+        }
+        addContentSubview(row);
+        row->setTransition(Transition::none());
+        rows[index] = row;
+    }
+    m_visibleRows = std::move(rows);
 }
 
 std::shared_ptr<TreeView::TreeRow> TreeView::acquireRow() {
@@ -564,11 +706,13 @@ void TreeView::handleRowClicked(TreeItem item, bool additive, bool range) {
 }
 
 void TreeView::handleDisclosureClicked(TreeItem item, bool wholeBranch) {
-    if (wholeBranch) {
-        setBranchExpanded(item, !isExpanded(item));
-    } else {
-        setExpanded(item, !isExpanded(item));
-    }
+    animate(m_appearance.animation, [this, item, wholeBranch] {
+        if (wholeBranch) {
+            setBranchExpanded(item, !isExpanded(item));
+        } else {
+            setExpanded(item, !isExpanded(item));
+        }
+    });
 }
 
 void TreeView::setBranchExpanded(TreeItem item, bool expanded) {
@@ -701,7 +845,7 @@ void TreeView::collapseOrMoveToParent() {
     const int idx = flatIndexOf(item);
     if (idx < 0) { return; }
     if (m_flat[idx].expandable && isExpanded(item)) {
-        setExpanded(item, false); // expanded → collapse
+        animate(m_appearance.animation, [this, item] { setExpanded(item, false); }); // expanded → collapse
         return;
     }
     // otherwise — go to the parent: the nearest previous row of a smaller depth
@@ -719,7 +863,7 @@ void TreeView::expandOrMoveToChild() {
     const int idx = flatIndexOf(item);
     if (idx < 0) { return; }
     if (m_flat[idx].expandable && !isExpanded(item)) {
-        setExpanded(item, true); // collapsed → expand
+        animate(m_appearance.animation, [this, item] { setExpanded(item, true); }); // collapsed → expand
         return;
     }
     // otherwise — go to the first child (the next row of a greater depth)
@@ -748,14 +892,14 @@ bool TreeView::keyDown(KeyEvent &event) {
         // Alt (Option): the whole branch under the row opens or closes, as in the Finder.
         case Key::Left:
             if (event.isAltDown) {
-                setBranchExpanded(currentItem(), false);
+                animate(m_appearance.animation, [this] { setBranchExpanded(currentItem(), false); });
             } else {
                 collapseOrMoveToParent();
             }
             return true;
         case Key::Right:
             if (event.isAltDown) {
-                setBranchExpanded(currentItem(), true);
+                animate(m_appearance.animation, [this] { setBranchExpanded(currentItem(), true); });
             } else {
                 expandOrMoveToChild();
             }

@@ -2,7 +2,7 @@
 
 #include "PandaUI/Core/Appearance.hpp"
 
-#include "PandaUI/Core/Animation.hpp"
+#include "PandaUI/Core/Style.hpp"
 #include "PandaUI/Core/View.hpp"
 
 #include <functional>
@@ -16,10 +16,11 @@ namespace PandaUI {
 // not bound to an anchor and is not closed by an outside click unless explicitly allowed.
 // Showing and removing go only through ModalManager (Context::modals()): it holds the stack and
 // the ownership.
-// The look of the modal layer: the scrim over the window and its fade-in.
+// The look of the modal layer: the scrim over the window, and how the layer comes and goes with
+// what it shows.
 struct ModalAppearance {
     ThemeColor scrim = Color(0.f, 0.f, 0.f, 0.55f);
-    float fadeDuration = 0.12f;
+    Animation fade = Motion::quick;
     float windowMargin = 24.f; // the content does not stick to the window edges
 };
 
@@ -74,14 +75,12 @@ private:
 
     bool pointerDown(PointerEvent &event) override;
     void contextAttached() override;
-    void update(double deltaTime) override;
     void notifyDismissed(); // called by ModalManager exactly once
 
     ModalAppearance m_appearance;
     std::shared_ptr<View> m_content;
     std::function<void()> m_onDismiss;
     View *m_initialFocus = nullptr;
-    Animation m_fade; // fade-in of the dimming and content
     bool m_dismissesOnOutsideClick = false;
     bool m_dismissesOnEscape = true;
     bool m_dismissed = false;

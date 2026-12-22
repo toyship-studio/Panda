@@ -16,7 +16,8 @@ ModalAppearance &Modal::defaultAppearance() {
 Modal::Modal(std::shared_ptr<View> content)
     : m_appearance(defaultAppearance())
     , m_content(std::move(content)) {
-    setBackgroundColor(Color(0.f, 0.f, 0.f, 0.f)); // the scrim is faded in by m_fade
+    setBackgroundColor(m_appearance.scrim);
+    setTransition(Transition::fade().with(m_appearance.fade)); // the scrim and the content, in and out
     layout().setJustifyContent(Justify::Center);
     layout().setAlignItems(Align::Center);
     layout().setPadding(m_appearance.windowMargin);
@@ -28,6 +29,8 @@ Modal::Modal(std::shared_ptr<View> content)
 
 void Modal::setAppearance(const ModalAppearance &appearance) {
     m_appearance = appearance;
+    setBackgroundColor(m_appearance.scrim);
+    setTransition(Transition::fade().with(m_appearance.fade));
     layout().setPadding(m_appearance.windowMargin);
     setNeedsDisplay();
 }
@@ -65,15 +68,7 @@ bool Modal::keyDown(KeyEvent &event) {
 void Modal::contextAttached() {
     Context *context = getContext();
     if (!context) { return; }
-    m_fade.start(0.f, 1.f, m_appearance.fadeDuration);
     context->setFocusedView(m_initialFocus ? m_initialFocus : this);
-}
-
-void Modal::update(double deltaTime) {
-    if (!m_fade.advance(deltaTime)) { return; }
-    Color scrim = m_appearance.scrim.resolve();
-    scrim.a *= m_fade.value();
-    setBackgroundColor(scrim);
 }
 
 } // namespace PandaUI

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PandaUI/Core/Appearance.hpp"
-
+#include "PandaUI/Core/Style.hpp"
 #include "PandaUI/Core/View.hpp"
 
 #include <memory>
@@ -23,6 +23,7 @@ struct TooltipAppearance {
     float paddingY = Spacing::sm;
     float maxWidth = 280.f;
     float anchorGap = 6.f;
+    Animation fade = Motion::quick; // how the bubble comes and goes
 };
 
 class Tooltip : public View {

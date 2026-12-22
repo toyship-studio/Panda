@@ -41,6 +41,7 @@ struct EditorLaunch final {
     path_t project;              // --project <path>: this project instead of the one of the last session
     int mcpPort = 0;             // --mcp <port>: the MCP server listens on it whatever is open; 0 — the project decides
     bool unattended = false;     // --unattended: nobody is at the screen (SystemTools::UNATTENDED_ARGUMENT)
+    float animationSpeed = 0.f;  // --animation-speed <factor>: the UI animations at this speed; 0 — as they are
 };
 
 // The editor as an application: it owns the parts of the editor, starts and stops them, gives
@@ -306,6 +307,7 @@ private:
     // library, panels with contribution sections are rebuilt.
     void loadEditorParts();
     void applyEditorSettings();
+    void applyAnimations(); // the motion of the UI: the setting, off in an unattended editor, the speed of the launch
 
     // ---- The commands of the application (UI/Commands.hpp) and what they do. The layer registers
     // ---- what belongs to the application and the project, the controller what belongs to the workspace.

@@ -1175,6 +1175,147 @@ int main(int argc, const char **argv) {
         );
     }
 
+    // An animated change (View::animate, PandaUI::Animation). The change is made at once — the
+    // layout, and with it the input, has the views where they go — and only what is drawn is on
+    // its way; a change made while another is on its way goes on from what is drawn; what left
+    // is drawn until its transition ends and then nothing of it is kept; with the animations off
+    // the same code shows its result at once. A picture shows one frame of this, and the frames
+    // of the views are not what the user sees.
+    std::printf("an animated change\n");
+    {
+        using namespace PandaUI;
+        // What the UI draws in a color: the top of it and how much of its height its clip leaves.
+        struct Drawn {
+            bool any = false;
+            float top = 0.f;
+            float height = 0.f;
+        };
+        const auto drawnIn = [](const Context &context, const Color &color) {
+            const DrawList &list = context.getDrawList();
+            Drawn drawn;
+            float top = 0.f, bottom = 0.f;
+            for (const DrawCommand &command : list.commands) {
+                for (uint32_t index = 0; index < command.indexCount; index++) {
+                    const DrawVertex &vertex = list.vertices[list.indices[command.indexOffset + index]];
+                    if (std::abs(vertex.color.r - color.r) > 0.01f || std::abs(vertex.color.g - color.g) > 0.01f ||
+                        std::abs(vertex.color.b - color.b) > 0.01f) {
+                        continue;
+                    }
+                    float y = vertex.position.y;
+                    if (command.hasClip) {
+                        y = std::clamp(
+                            y, command.clipRect.origin.y, command.clipRect.origin.y + command.clipRect.size.height
+                        );
+                    }
+                    top = drawn.any ? std::min(top, y) : y;
+                    bottom = drawn.any ? std::max(bottom, y) : y;
+                    drawn.any = true;
+                }
+            }
+            drawn.top = top;
+            drawn.height = bottom - top;
+            return drawn;
+        };
+        const auto near = [](float value, float expected) { return std::abs(value - expected) < 1.5f; };
+
+        const Color red(1.f, 0.f, 0.f, 1.f), green(0.f, 1.f, 0.f, 1.f), blue(0.f, 0.f, 1.f, 1.f);
+        Context context;
+        auto root = std::make_shared<View>();
+        root->layout().setFlexDirection(FlexDirection::Column);
+        const auto box = [&root](const Color &color) {
+            auto view = std::make_shared<View>();
+            view->layout().setSize(Size(100.f, 40.f));
+            view->setBackgroundColor(color);
+            root->addSubview(view);
+            return view;
+        };
+        auto first = box(red);
+        auto middle = box(green);
+        auto last = box(blue);
+        context.setRootView(root);
+        context.updateViewportSize(Size(200.f, 200.f));
+        context.update(0.0);
+        const Animation second = Animation::linear(1.f);
+
+        // The middle box closes: the last one is under the first at once, and is drawn on its way
+        // there; what the middle one looked like is covered as it comes.
+        root->animate(second, [&] { middle->setCollapsed(true); });
+        const bool there = last->getFrame().origin.y == 40.f && context.isAnimating();
+        context.update(0.0); // the frame the change starts from
+        const Drawn from = drawnIn(context, blue);
+        context.update(0.5);
+        const Drawn halfway = drawnIn(context, blue);
+        const Drawn closing = drawnIn(context, green);
+        if (!there || !near(from.top, 80.f) || !near(halfway.top, 60.f) || !closing.any ||
+            !near(closing.height, 20.f)) {
+            std::printf(
+                "    the frame of the last box at %.1f; drawn at %.1f, then at %.1f; the closing one %.1f high\n",
+                last->getFrame().origin.y,
+                from.top,
+                halfway.top,
+                closing.any ? closing.height : -1.f
+            );
+        }
+        report(
+            "an animated change is made at once and drawn on its way",
+            there && near(from.top, 80.f) && near(halfway.top, 60.f) && closing.any && near(closing.height, 20.f)
+        );
+
+        // Opened again halfway: both go on from where they are drawn, and arrive.
+        root->animate(second, [&] { middle->setCollapsed(false); });
+        context.update(0.0);
+        const Drawn turned = drawnIn(context, blue);
+        const Drawn opening = drawnIn(context, green);
+        context.update(2.0);
+        const Drawn back = drawnIn(context, blue);
+        const Drawn open = drawnIn(context, green);
+        const bool goesOn = near(turned.top, 60.f) && opening.any && near(opening.height, 20.f);
+        const bool arrives = near(back.top, 80.f) && near(open.height, 40.f) && !context.isAnimating();
+        if (!goesOn || !arrives) {
+            std::printf(
+                "    turned back: the last box drawn at %.1f, the middle one %.1f high; at the end at %.1f and %.1f "
+                "high\n",
+                turned.top,
+                opening.any ? opening.height : -1.f,
+                back.top,
+                open.height
+            );
+        }
+        report("a change turned back on its way goes on from what is drawn", goesOn && arrives);
+
+        // Removed and destroyed: what it looked like is drawn to the end of its transition, and
+        // then nothing is left of it.
+        root->animate(second, [&] { root->removeSubview(middle); });
+        const std::weak_ptr<View> removed = middle;
+        middle.reset();
+        context.update(0.0);
+        context.update(0.5);
+        const Drawn leaving = drawnIn(context, green);
+        context.update(0.6);
+        const Drawn left = drawnIn(context, green);
+        const bool gone =
+            removed.expired() && leaving.any && near(leaving.height, 20.f) && !left.any && !context.isAnimating();
+        if (!gone) {
+            std::printf(
+                "    the removed view %s; halfway %.1f high, at the end %s, the context %s\n",
+                removed.expired() ? "is destroyed" : "is kept",
+                leaving.any ? leaving.height : -1.f,
+                left.any ? "still drawn" : "not drawn",
+                context.isAnimating() ? "still animates" : "is at rest"
+            );
+        }
+        report("a removed view is drawn until its transition ends, and nothing of it is kept", gone);
+
+        // With the animations off the same code shows its result at once.
+        setAnimationsEnabled(false);
+        root->animate(second, [&] { first->setCollapsed(true); });
+        const bool rests = !context.isAnimating();
+        context.update(0.0);
+        const bool atOnce = rests && near(drawnIn(context, blue).top, 0.f) && !drawnIn(context, red).any;
+        setAnimationsEnabled(true);
+        report("with the animations off a change is shown at once", atOnce);
+    }
+
     // Static tag (an empty entt component): an entity duplicate, a world copy (Play) and .world
     // carry it over; removing it takes it away.
     std::printf("static tag\n");

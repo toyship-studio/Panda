@@ -1,7 +1,7 @@
 #pragma once
 
-#include "PandaUI/Core/Animation.hpp"
 #include "PandaUI/Core/Appearance.hpp"
+#include "PandaUI/Core/Style.hpp"
 #include "PandaUI/Elements/Control.hpp"
 #include "PandaUI/Elements/Panel.hpp"
 
@@ -29,7 +29,7 @@ struct ToggleAppearance {
     float knobSize = 16.f;
     float knobInset = 2.f;
     float borderWidth = 1.f;
-    float animationDuration = 0.16f;
+    Animation animation = Motion::quick; // the knob going to its side
 };
 
 class Toggle : public Control {
@@ -58,7 +58,6 @@ public:
     }
 
 private:
-    void update(double deltaTime) override;
     void performPrimaryAction() override;
     void controlStateChanged(ControlState previousState, ControlState currentState) override;
     void themeChanged() override;
@@ -67,7 +66,6 @@ private:
     float knobSlide() const; // the knob offset off → on
 
     std::shared_ptr<Panel> m_thumbView;
-    Animation m_thumbAnim;
     ValueChangedCallback m_onValueChanged;
     ToggleAppearance m_appearance;
 };

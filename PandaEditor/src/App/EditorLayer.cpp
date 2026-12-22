@@ -100,6 +100,7 @@ EditorLayer::EditorLayer(Fern::Window *window, EditorLaunch launch)
     , m_appearance(m_editorUI, m_pluginStore, m_documents) {
     m_launch = std::move(launch);
     if (m_launch.unattended) { m_unattended = std::make_unique<SystemTools::Unattended>(); }
+    applyAnimations(); // before the first window: the settings apply it again when they are read
     registerCommands();
     m_commands.addKeymapListener([this] { m_menuBar.rebuild(); }); // the menu shows the keys
 }
@@ -1060,6 +1061,17 @@ void EditorLayer::applyEditorSettings() {
     m_updater.setAutoUpdate(m_documents.editorSettings().updates.autoUpdate);
     m_pluginStore.setAutoUpdate(m_documents.editorSettings().updates.autoUpdate);
     m_editorUI.applyFonts(m_appearance.fonts()); // a changed font or size: the atlases reload and the texts re-measure
+    applyAnimations();
+}
+
+void EditorLayer::applyAnimations() {
+    // The setting is the word of the user. An editor nobody is at shows every change at once all
+    // the same: what reads its window (a UI test) reads it as it ends up — unless a speed was
+    // given at the start, which is a look at the animations themselves.
+    const bool hasSpeed = m_launch.animationSpeed > 0.f;
+    if (hasSpeed) { PandaUI::setAnimationSpeed(m_launch.animationSpeed); }
+    const bool watched = !m_launch.unattended || hasSpeed;
+    PandaUI::setAnimationsEnabled(watched && m_documents.editorSettings().appearance.animations);
 }
 
 void EditorLayer::editorSettingsChanged() {
@@ -1253,6 +1265,10 @@ void EditorLayer::restartEditor() {
             arguments.push_back(SystemTools::userDataDirectory().string());
         }
         if (m_launch.unattended) { arguments.push_back(SystemTools::UNATTENDED_ARGUMENT); }
+        if (m_launch.animationSpeed > 0.f) {
+            arguments.push_back(SystemTools::ANIMATION_SPEED_ARGUMENT);
+            arguments.push_back(std::to_string(m_launch.animationSpeed));
+        }
         SystemTools::setRelaunchOnExit(true, std::move(arguments));
         closeApp();
     });

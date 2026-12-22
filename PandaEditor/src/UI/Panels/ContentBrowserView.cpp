@@ -919,7 +919,11 @@ void ContentBrowserView::activate(Entry *entry) {
     if (entry->isFolder) {
         Folder *folder = static_cast<Folder *>(entry);
         if (m_mode == Mode::List && !m_dataSource.isSearching()) {
-            m_list->setExpanded(toItem(folder), !m_list->isExpanded(toItem(folder)));
+            // Opened by the user: with the motion the arrow of the row gives.
+            const bool expanded = !m_list->isExpanded(toItem(folder));
+            m_list->animate(Motion::standard, [this, folder, expanded] {
+                m_list->setExpanded(toItem(folder), expanded);
+            });
             return;
         }
         // A found folder, or one of the grid: its content is what was asked for.

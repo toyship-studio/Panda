@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PandaUI/Core/Appearance.hpp"
+#include "PandaUI/Core/Style.hpp"
 
 #include "PandaUI/Elements/Panel.hpp"
 #include "PandaUI/Rendering/Font.hpp"
@@ -13,10 +14,12 @@ namespace PandaUI {
 
 class View;
 
-// Collapsible group: a clickable header with an arrow + a body with arbitrary content.
-// Expanding/collapsing is instant (the clip has height:auto when expanded, 0 when collapsed).
+// Collapsible group: a clickable header with an arrow + a body with arbitrary content. A closed
+// section has no body in the layout (View::setCollapsed). A click on the header opens and closes
+// it by the animation of the appearance; setExpanded does it at once — or by the animate() it is
+// called in.
 // The look of a collapsible section: the header plate per state, the title, the disclosure chevron,
-// the paddings of the body.
+// the paddings of the body, how the body opens.
 struct CollapsibleSectionAppearance {
     float headerHeight = 30.f; // a list header of GPUI is 28; the bold 18 px title gets 2 more
     float headerPadLeft = 8.f;
@@ -36,6 +39,7 @@ struct CollapsibleSectionAppearance {
     float chevronThickness = 1.6f;
     EdgeInsets bodyPadding = EdgeInsets(6.f, 8.f, 8.f, 8.f); // the gap after the header, the sides, the bottom
     float bodyGap = 6.f;
+    Animation animation = Motion::standard; // the body opening and closing on a click of the header
 };
 
 class CollapsibleSection : public Panel {
@@ -86,11 +90,12 @@ public:
 private:
     class Header;
     void applyAppearance();
+    void applyExpanded(bool expanded);
+    void toggleByClick();
 
     CollapsibleSectionAppearance m_appearance;
     std::shared_ptr<Header> m_header;
-    std::shared_ptr<View> m_clip;  // clips the body; height auto (expanded) or 0 (collapsed)
-    std::shared_ptr<Panel> m_body; // content; flexShrink 0 — does not shrink, overflow is clipped
+    std::shared_ptr<Panel> m_body; // the content; collapsed while the section is closed
     std::function<void(CollapsibleSection &)> m_onToggled;
     bool m_expanded = true;
     std::string m_title;

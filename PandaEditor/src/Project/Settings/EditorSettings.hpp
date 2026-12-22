@@ -230,6 +230,8 @@ struct EditorAppearanceSettings final : public Rain::Codable {
     // The memory, the CPU and the GPU of the editor at the right of the visibility strip; off —
     // nothing is sampled for it (EditorStatistics::updateStatus).
     bool showSystemStatus = true;
+    // Sections, rows and menus open and close with a motion; off — every change is shown at once.
+    bool animations = true;
 
     RAIN_FIELDS_BEGIN(EditorAppearanceSettings)
     RAIN_FIELD(theme)
@@ -237,6 +239,7 @@ struct EditorAppearanceSettings final : public Rain::Codable {
     RAIN_FIELD(monoFont)
     RAIN_FIELD(uiFontSize)
     RAIN_FIELD(showSystemStatus)
+    RAIN_FIELD(animations)
     RAIN_FIELDS_END
 };
 

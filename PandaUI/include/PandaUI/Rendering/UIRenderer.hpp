@@ -99,6 +99,10 @@ public:
         const FontAtlas &font, std::string_view text, Point position, Color color, float fontSize = 0.f,
         float letterSpacing = 0.f, bool italic = false
     );
+    // Draws a list that was made before, moved by `offset` — the picture of views that are no
+    // longer there (a view on its way out is drawn from what it looked like). It is cut by the
+    // clips in force and made see-through by the opacity in force, like anything drawn now.
+    void drawList(const DrawList &list, Point offset);
     void end();
     void pushClipRect(Rect rect);
     // A clip with rounded corners: the scissor of the rect plus a mask the shaders apply (the

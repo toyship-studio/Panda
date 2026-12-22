@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PandaUI/Core/Appearance.hpp"
+#include "PandaUI/Core/Style.hpp"
 
 #include "PandaUI/Elements/ScrollView.hpp"
 
@@ -49,8 +50,11 @@ enum class TreeSelectionMode {
 // uniform height, and only the rows within the window (+buffer) actually exist — the rest are in the pool.
 // Drag-and-drop reparent is handed to the application as an intent (canMove/onMove): TreeView mutates
 // nothing itself; the application changes the model and calls reloadData().
+// A click on an arrow and the arrow keys open and close a row by the animation of the appearance:
+// the rows under it are uncovered and covered, the rows below move. setExpanded and reloadData
+// change the rows at once — or by the animate() they are called in.
 // The look of a tree: the indents and the disclosure chevron, the selection and hover plates, the
-// drop target border. The row height is setRowHeight.
+// drop target border, how the rows open. The row height is setRowHeight.
 struct TreeViewAppearance {
     float basePadLeft = 8.f;
     float indent = 16.f;
@@ -68,6 +72,7 @@ struct TreeViewAppearance {
     SurfaceImage selectionImage;
     ThemeColor dropBorder = ThemeColor::accent; // "drop into this node"
     float dropBorderWidth = 1.5f;
+    Animation animation = Motion::standard; // the rows opening and closing under a row
 };
 
 class TreeView : public ScrollView {
@@ -197,6 +202,12 @@ private:
     void rebuildFlat();                  // rebuild m_flat from the data source + m_expanded (O(visible))
     void flatten(TreeItem item, int depth);
     void updateVisibleRows(bool forceRebind); // virtualization: realize only the visible rows
+    // The list is rebuilt in the next update — by the animation of the animate() this is asked in.
+    void requestRebuild();
+    // The rebuild inside an animate(): the rows of the items that stay keep their views and go to
+    // their new places, the rows that go are covered, the rows that come are uncovered.
+    void rebuildRowsAnimated();
+    void bindRow(TreeRow &row, int flatIndex); // the row shows the item at the index, at its place
     std::shared_ptr<TreeRow> acquireRow();
     void recycle(const std::shared_ptr<TreeRow> &row);
     bool viewportChanged() const;
@@ -247,6 +258,8 @@ private:
     MoveCallback m_onMove;
 
     bool m_needsRebuild = true; // rebuild the flat list and rebind
+    bool m_rebuildAnimated = false; // the rebuild was asked for inside an animate()
+    Animation m_rebuildAnimation;
     float m_lastOffsetY = -1.f;
     Size m_lastViewport = Size(-1.f, -1.f);
     float m_rowHeight = 30.f; // row height (uniform); changed through setRowHeight

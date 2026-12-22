@@ -105,6 +105,10 @@ public:
     // size whatever the display and the last session, a native dialog is never shown (Unattended
     // below), the editor does not look for updates.
     static constexpr const char *UNATTENDED_ARGUMENT = "--unattended";
+    // `--animation-speed <factor>`: the animations of the UI run this many times as fast — 0.1
+    // shows every transition ten times slower, to look at it. An unattended editor, which shows
+    // no motion otherwise, runs them then; the setting of the user turns them off all the same.
+    static constexpr const char *ANIMATION_SPEED_ARGUMENT = "--animation-speed";
     // Starts a program without waiting for it or wiring its pipes (the update helper, the new
     // editor after an update).
     static bool startDetached(const path_t &executable, const std::vector<std::string> &args);

@@ -1,6 +1,7 @@
 #include "PandaUI/Elements/Popup.hpp"
 
 #include "PandaUI/Core/KeyboardEvent.hpp"
+#include "PandaUI/Core/Style.hpp"
 #include "PandaUI/Runtime/Context.hpp"
 
 #include <algorithm>
@@ -20,6 +21,7 @@ Popup::Popup(std::shared_ptr<View> content, Rect anchor)
     , m_appliedLeft(-1.e9f)
     , m_appliedTop(-1.e9f) {
     setBackgroundColor(Color(0x00000000)); // transparent, but catches clicks (opacity = 1)
+    setTransition(Transition::fade().with(Motion::quick)); // what it shows comes and goes softly
 
     if (m_content) {
         m_content->layout().setPositionType(PositionType::Absolute);

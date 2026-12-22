@@ -74,7 +74,7 @@ public:
 
 protected:
     void performPrimaryAction() override {
-        m_owner->toggle();
+        m_owner->toggleByClick();
     }
     void controlStateChanged(ControlState, ControlState) override {
         applyStyle();
@@ -150,18 +150,12 @@ CollapsibleSection::CollapsibleSection(std::string title)
     m_header = std::make_shared<Header>(this, std::move(title));
     addSubview(m_header);
 
-    m_clip = std::make_shared<View>();
-    m_clip->setBackgroundColor(Color(0x00000000));
-    m_clip->setClipsToBounds(true);
-    m_clip->layout().setWidth(Length::percent(100.f));
-    addSubview(m_clip);
-
     m_body = std::make_shared<Panel>();
     m_body->setBackgroundColor(Color(0x00000000));
     m_body->layout().setFlexDirection(FlexDirection::Column);
-    m_body->layout().setFlexShrink(0.f); // do not shrink while the clip height is animated
+    m_body->layout().setFlexShrink(0.f);
     m_body->layout().setWidth(Length::percent(100.f));
-    m_clip->addSubview(m_body);
+    addSubview(m_body);
     applyAppearance();
 }
 
@@ -213,10 +207,23 @@ void CollapsibleSection::addContent(std::shared_ptr<View> view) {
 
 void CollapsibleSection::setExpanded(bool expanded) {
     if (m_expanded == expanded) { return; }
+    applyExpanded(expanded);
+    if (m_onToggled) { m_onToggled(*this); }
+}
+
+void CollapsibleSection::applyExpanded(bool expanded) {
     m_expanded = expanded;
     m_header->setExpandedVisual(expanded);
-    // Instant, no animation: expanded → auto height (set by the body itself), collapsed → 0 (the clip hides it).
-    m_clip->layout().setHeight(expanded ? Length::autoValue() : Length::points(0.f));
+    // The body leaves the layout and comes back to it: in an animate() it closes and opens under
+    // the header, and what lies below the section moves with it.
+    m_body->setCollapsed(!expanded);
+}
+
+void CollapsibleSection::toggleByClick() {
+    // Only the section itself opens by the animation: what its owner does on the toggle is no
+    // part of it.
+    const bool expanded = !m_expanded;
+    animate(m_appearance.animation, [this, expanded] { applyExpanded(expanded); });
     if (m_onToggled) { m_onToggled(*this); }
 }
 

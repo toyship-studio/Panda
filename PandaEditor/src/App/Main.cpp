@@ -44,6 +44,7 @@ int main(int argc, const char **argv) {
     // `--mcp <port>`: the MCP server listens from the start, with or without a project.
     // `--user-data <dir>`: the settings, the session and the plugins of this instance live there.
     // `--unattended`: nobody is at the screen (SystemTools::UNATTENDED_ARGUMENT).
+    // `--animation-speed <factor>`: the animations of the UI, slowed down or sped up.
     Panda::EditorLaunch launch;
     for (int i = 1; i < argc; i++) {
         const std::string_view argument(argv[i]);
@@ -57,6 +58,8 @@ int main(int argc, const char **argv) {
             Panda::SystemTools::setUserDataDirectory(std::filesystem::absolute(Panda::path_t(argv[++i])).lexically_normal());
         } else if (argument == Panda::SystemTools::UNATTENDED_ARGUMENT) {
             launch.unattended = true;
+        } else if (argument == Panda::SystemTools::ANIMATION_SPEED_ARGUMENT && i + 1 < argc) {
+            launch.animationSpeed = static_cast<float>(std::atof(argv[++i]));
         }
     }
     application->pushLayer(new Panda::EditorLayer(window, std::move(launch)));

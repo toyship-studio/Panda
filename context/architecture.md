@@ -1949,8 +1949,15 @@ second way to do what a text file already does. The user-facing page is
   input events of the machine and file drops never reach the event queue; what a test sends
   goes into the UI context directly), so a hand on the machine cannot reach a test; the window
   has one size whatever the display and the last session; a native dialog is never
-  shown (an `Unattended` scope for the life of the layer); it does not look for updates. A
-  restart carries the flag over.
+  shown (an `Unattended` scope for the life of the layer); it does not look for updates; the UI
+  shows every change at once (`PandaUI::setAnimationsEnabled`), so what reads the window reads
+  it as it ends up. A restart carries the flag over.
+- `--animation-speed <factor>` (`EditorLaunch::animationSpeed`) runs the animations of the UI
+  that many times as fast — 0.05 shows a transition twenty times slower, so that a `screenshot`
+  catches it on its way — and lets them run in an unattended editor; the setting of the user
+  (Settings → Editor → Appearance → Animations) turns them off all the same. A restart carries
+  it over. A UI test holds at any speed: the elements are of the views as they are, not as they
+  are drawn (`context/pandaui.md`, "Animation").
 
 ## Open items
 

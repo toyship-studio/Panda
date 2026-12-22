@@ -6,6 +6,7 @@
 #include "PandaUI/Elements/ScrollView.hpp"
 #include "PandaUI/Elements/Tooltip.hpp"
 #include "PandaUI/Rendering/UIRenderer.hpp"
+#include "PandaUI/Runtime/Animator.hpp"
 #include "PandaUI/Runtime/DragSession.hpp"
 #include "PandaUI/Runtime/ModalManager.hpp"
 
@@ -84,6 +85,7 @@ Context::Context()
     , m_renderer(std::make_unique<UIRenderer>())
     , m_modals(std::make_unique<ModalManager>(*this))
     , m_drag(std::make_unique<DragSession>(*this))
+    , m_animator(std::make_unique<Animator>(*this))
     , m_viewportSize()
     , m_dpiScale(1.f, 1.f)
     , m_safeAreaInsets()
@@ -218,21 +220,30 @@ bool Context::update(double deltaTime) {
 
     // The content may have moved under a still cursor (scroll/virtualization/list expansion) —
     // recompute the hover from the last mouse position after the layout, otherwise the hover "sticks"
-    // to the row that has left, and the one that has arrived is not highlighted. Only when the layout
-    // has actually changed.
-    if ((needsLayout || caretRevealed) && !m_mouseCaptureView && !m_drag->isActive()) {
+    // to the row that has left, and the one that has arrived is not highlighted. Only when a layout
+    // was made — in this update or since the last one (an animate() lays out where it is called).
+    if ((m_hoverIsStale || caretRevealed) && !m_mouseCaptureView && !m_drag->isActive()) {
         updateHoveredView(m_mousePosition);
     }
+    m_hoverIsStale = false;
+
+    // What is on its way moves on to this frame: the views are where they go, what is drawn of
+    // them follows (Animator).
+    if (m_animator->step(m_clock)) { shouldRedraw = true; }
 
     if (shouldRedraw) {
+        m_isRendering = true;
         m_renderer->begin();
         {
             PANDA_UI_PROFILE_SCOPE_N("PandaUI::View::render root");
-            m_rootView->render(0, 0);
-            for (const auto &overlay : m_overlays) { overlay->render(0, 0); }
-            for (const auto &layer : m_passiveLayers) { layer->render(0, 0); }
+            m_rootView->render(Point());
+            for (const auto &overlay : m_overlays) { overlay->render(Point()); }
+            m_animator->drawLayerPictures(*m_renderer, Animator::Change::Overlay);
+            for (const auto &layer : m_passiveLayers) { layer->render(Point()); }
+            m_animator->drawLayerPictures(*m_renderer, Animator::Change::Passive);
         }
         m_renderer->end();
+        m_isRendering = false;
     }
 
     s_current = previous;
@@ -252,15 +263,51 @@ void Context::layoutIfNeeded() {
     PANDA_UI_PROFILE_SCOPE_N("PandaUI::Context::layoutIfNeeded");
     Context *previous = s_current;
     s_current = this;
-    if (rootNeeds) { m_rootView->calculateLayout(); }
+    // Inside an animate() the views that were shown go to their new frames by its animation.
+    const Animation *animation = m_animator->current();
+    const bool wasLayingOut = m_isLayingOut;
+    m_isLayingOut = true;
+    if (rootNeeds) { m_rootView->calculateLayout(animation); }
     for (const auto &overlay : m_overlays) {
-        if (overlay->needsLayout()) { overlay->calculateLayout(); }
+        if (overlay->needsLayout()) { overlay->calculateLayout(animation); }
     }
     for (const auto &layer : m_passiveLayers) {
-        if (layer->needsLayout()) { layer->calculateLayout(); }
+        if (layer->needsLayout()) { layer->calculateLayout(animation); }
     }
+    m_isLayingOut = wasLayingOut;
+    m_hoverIsStale = true;
     s_current = previous;
     if (caretWasInSight && m_focusedView && !caretInSight()) { revealCaret(); }
+}
+
+void Context::animate(const Animation &animation, const std::function<void()> &changes) {
+    if (!changes) { return; }
+    // While the frames are being made or drawn, and with the animations off, the changes are
+    // just made.
+    if (!animationsEnabled() || animation.duration() <= 0.f || m_isLayingOut || m_isRendering) {
+        changes();
+        return;
+    }
+    layoutIfNeeded(); // what was changed before is no part of it
+    struct Scope {
+        Animator &animator;
+        ~Scope() {
+            animator.pop();
+        }
+    };
+    m_animator->push(animation);
+    const Scope scope{*m_animator};
+    changes();
+    // The frames the changes lead to, made now: the views go there from where they are drawn.
+    layoutIfNeeded();
+}
+
+const Animation *Context::currentAnimation() const {
+    return m_animator->current();
+}
+
+bool Context::isAnimating() const {
+    return m_animator->isAnimating();
 }
 
 bool Context::caretInSight() const {
@@ -359,7 +406,7 @@ void Context::setRootView(std::shared_ptr<View> view) {
 }
 
 UIRenderer &Context::getRenderer() {
-    return *m_renderer;
+    return m_pictureTarget != nullptr ? *m_pictureTarget : *m_renderer;
 }
 
 const DrawList &Context::getDrawList() const {
@@ -798,14 +845,23 @@ void Context::addOverlay(std::shared_ptr<View> overlay) {
     overlay->setContext(this);
     overlay->layoutSetSize(m_viewportSize);
     overlay->setNeedsLayout();
+    View &added = *overlay;
     m_overlays.push_back(std::move(overlay));
+    m_animator->appeared(added, Animator::Change::Overlay, m_animator->current());
     setNeedsRedraw();
 }
 
 void Context::requestRemoveOverlay(View *overlay) {
     if (!overlay) { return; }
-    if (std::find(m_overlaysToRemove.begin(), m_overlaysToRemove.end(), overlay) == m_overlaysToRemove.end()) {
-        m_overlaysToRemove.push_back(overlay);
+    const auto asked = [overlay](const OverlayRemoval &removal) { return removal.overlay == overlay; };
+    if (std::none_of(m_overlaysToRemove.begin(), m_overlaysToRemove.end(), asked)) {
+        OverlayRemoval removal;
+        removal.overlay = overlay;
+        if (const Animation *animation = m_animator->current()) {
+            removal.animated = true;
+            removal.animation = *animation;
+        }
+        m_overlaysToRemove.push_back(removal);
     }
     setNeedsRedraw();
 }
@@ -825,7 +881,8 @@ std::vector<View *> Context::layers() const {
     if (m_rootView) { result.push_back(m_rootView.get()); }
     for (const auto &overlay : m_overlays) {
         // An overlay on its way out is no longer part of the window: it goes at the next update.
-        if (std::find(m_overlaysToRemove.begin(), m_overlaysToRemove.end(), overlay.get()) == m_overlaysToRemove.end()) {
+        const auto asked = [&overlay](const OverlayRemoval &removal) { return removal.overlay == overlay.get(); };
+        if (std::none_of(m_overlaysToRemove.begin(), m_overlaysToRemove.end(), asked)) {
             result.push_back(overlay.get());
         }
     }
@@ -840,10 +897,21 @@ void Context::postDeferred(std::function<void()> task) {
 
 void Context::flushOverlayRemovals() {
     if (m_overlaysToRemove.empty()) { return; }
-    for (View *overlay : m_overlaysToRemove) {
+    // Taken first: what loses or gets the focus below may ask for more removals.
+    std::vector<OverlayRemoval> removals;
+    removals.swap(m_overlaysToRemove);
+    for (const OverlayRemoval &removal : removals) {
+        View *overlay = removal.overlay;
+        auto it = std::find_if(m_overlays.begin(), m_overlays.end(), [overlay](const std::shared_ptr<View> &candidate) {
+            return candidate.get() == overlay;
+        });
+        // While it can still be drawn: what it looks like goes by its transition.
+        if (it != m_overlays.end()) {
+            m_animator->disappearing(**it, Animator::Change::Overlay, removal.animated ? &removal.animation : nullptr);
+        }
         const bool focusWasInside = isViewOrDescendantOf(m_focusedView, overlay);
         forgetView(overlay);
-        auto it = std::find_if(m_overlays.begin(), m_overlays.end(), [overlay](const std::shared_ptr<View> &candidate) {
+        it = std::find_if(m_overlays.begin(), m_overlays.end(), [overlay](const std::shared_ptr<View> &candidate) {
             return candidate.get() == overlay;
         });
         if (it != m_overlays.end()) {
@@ -863,7 +931,6 @@ void Context::flushOverlayRemovals() {
             if ((focusWasInside || !m_focusedView) && previousFocus) { setFocusedView(previousFocus); }
         }
     }
-    m_overlaysToRemove.clear();
 }
 
 void Context::removeAllOverlays() {
@@ -916,7 +983,9 @@ void Context::addPassiveLayer(std::shared_ptr<View> layer) {
     layer->setContext(this);
     layer->layoutSetSize(m_viewportSize);
     layer->setNeedsLayout();
+    View &added = *layer;
     m_passiveLayers.push_back(std::move(layer));
+    m_animator->appeared(added, Animator::Change::Passive, m_animator->current());
     setNeedsRedraw();
 }
 
@@ -926,6 +995,7 @@ void Context::removePassiveLayer(View *layer) {
             return candidate.get() == layer;
         });
     if (it == m_passiveLayers.end()) { return; }
+    m_animator->disappearing(**it, Animator::Change::Passive, m_animator->current());
     (*it)->setContext(nullptr);
     m_passiveLayers.erase(it);
     setNeedsRedraw();

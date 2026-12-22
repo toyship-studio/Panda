@@ -1,6 +1,7 @@
 #include "Demo/GalleryView.hpp"
 
 #include "Demo/DemoStyle.hpp"
+#include "Sections/AnimationSection.hpp"
 #include "Sections/ButtonsSection.hpp"
 #include "Sections/CollapsiblesSection.hpp"
 #include "Sections/CollectionViewSection.hpp"
@@ -93,6 +94,7 @@ void GalleryView::buildSections() {
     m_sections.push_back({"Collection", [] { return std::make_shared<CollectionViewSection>(); }});
     m_sections.push_back({"Tree", [] { return std::make_shared<TreeViewSection>(); }});
     m_sections.push_back({"Collapsible", [] { return std::make_shared<CollapsiblesSection>(); }});
+    m_sections.push_back({"Animation", [] { return std::make_shared<AnimationSection>(); }});
     m_sections.push_back({"Property Row", [] { return std::make_shared<PropertyRowSection>(); }});
     m_sections.push_back({"Menu", [] { return std::make_shared<MenuSection>(); }});
     m_sections.push_back({"Modal", [] { return std::make_shared<ModalSection>(); }});

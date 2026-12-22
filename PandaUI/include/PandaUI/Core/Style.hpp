@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PandaUI/Core/Animation.hpp"
 #include "PandaUI/Core/Base.hpp"
 
 namespace PandaUI {
@@ -27,6 +28,16 @@ namespace Spacing {
     inline constexpr float xl = 16.f; // the padding of a dialog or a card
     inline constexpr float xxl = 24.f; // the padding of a page
 } // namespace Spacing
+
+// The motion scale: how long a change takes on the screen and how it gets there. What the library
+// animates goes by one of these, so the controls move as one family; an appearance may name another
+// (ToggleAppearance::animation), and a view animates its own changes by any (View::animate).
+namespace Motion {
+    // A small thing answering a press or the pointer: a knob, a tooltip, a menu.
+    inline constexpr Animation quick = Animation::easeOut(0.12f);
+    // A part of the window opening, closing or moving: a section, the rows of a tree, a dialog.
+    inline constexpr Animation standard = Animation::spring(0.28f);
+} // namespace Motion
 
 struct ShadowStyle {
     Color color;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PandaUI/Core/Accessibility.hpp"
+#include "PandaUI/Core/Animation.hpp"
 #include "PandaUI/Core/Base.hpp"
 #include "PandaUI/Core/Cursor.hpp"
 #include "PandaUI/Core/DragAndDrop.hpp"
@@ -16,7 +17,9 @@
 
 namespace PandaUI {
 
+class Animator;
 class Context;
+struct Presentation;
 struct ViewInternal;
 
 class View : public std::enable_shared_from_this<View> {
@@ -33,6 +36,11 @@ public:
     // children (Yoga limitation; caught by an assert in addSubview). Accessories/icons go into a
     // wrapper container.
     void addSubview(std::shared_ptr<View> view);
+    // The view at this place among the subviews (the end, when there are fewer). A subview of
+    // this view goes to the place and stays what it is — in the window, with its state and with
+    // what moves it: a list is put in another order by this, and inside animate() its rows go
+    // to their new places.
+    void insertSubview(std::shared_ptr<View> view, size_t index);
     void removeSubview(std::shared_ptr<View> view);
     void removeSubview(View *view);
     void removeAllSubviews();
@@ -59,7 +67,8 @@ public:
     void layoutSetInsetsFromParent(EdgeInsets insets);
     void setNeedsLayout();
     void setNeedsDisplay();
-    // Draw offset relative to the layout position, without relayout (for animations/scroll).
+    // Where the view is, away from the place the layout gave it — with no layout pass: the
+    // content of a scroll view, the knob of a toggle. Inside animate() it is drawn on its way.
     void setFrameOffset(Point offset);
     bool needsLayout() const {
         return m_needsLayout;
@@ -67,6 +76,23 @@ public:
     virtual Size intrinsicContentSize(Size availableSize = {}) const {
         return {};
     }
+
+    /* ------------------------------ Animation ------------------------------ */
+    // Makes the changes and shows them by the animation (Core/Animation.hpp; the UIView.animate
+    // of UIKit):
+    //
+    //     section->animate(Motion::standard, [&] { body->setCollapsed(true); });
+    //
+    // The changes are made at once, as without it: the views are where they go, are laid out and
+    // take input there. What is drawn follows them: a view the layout moved or resized goes from
+    // its old frame to the new one, a frame offset and an opacity set inside go from the old
+    // value, and a view that was added, removed, shown, hidden or collapsed inside comes or goes
+    // by its transition. A change made while another still moves starts from what is on the
+    // screen. Outside a window (no context) and with the animations off it is just the changes.
+    void animate(const Animation &animation, const std::function<void()> &changes);
+    // How the view comes and goes (Transition): Transition::automatic() unless set.
+    void setTransition(const Transition &transition);
+
     /* ------------------------------ Properties ------------------------------ */
     Surface &surface() {
         return m_surface;
@@ -169,7 +195,8 @@ public:
         return m_surface.clipsToBounds();
     }
     // How much of the view is there, 0..1 — with everything in it: its text or picture and its
-    // subviews fade with it. At 0 the view is not drawn and takes no input.
+    // subviews fade with it. At 0 the view is not drawn and takes no input. Inside animate() it
+    // is drawn on its way there.
     void setOpacity(float opacity);
     float getOpacity() const {
         return m_surface.opacity();
@@ -290,18 +317,33 @@ private:
     void restyle(); // themeChanged(), stamped with the current theme generation
     void updateHierarchy(double deltaTime);
     void propagateSafeAreaInsetsChanged();
-    void calculateLayout();
-    void applyCalculatedLayout();
+    // The frames of the layout, for the view and all it holds. With an animation the views that
+    // were shown before go to their frames by it (View::animate).
+    void calculateLayout(const Animation *animation);
+    void applyCalculatedLayout(const Animation *animation, bool shown);
     void configureYogaNode();
     void setFocused(bool focused);
+    void detachSubview(View *view, bool animated);
+    // Draws the view inside its superview, which is drawn at `parentOrigin`: where and how the
+    // running animations show it, or what it looked like while it leaves.
+    void render(Point parentOrigin);
+    // The view as it is, in `frame` of the window: its surface, what it draws, its subviews.
+    void renderBody(Rect frame);
     Rect m_frame;
     Point m_frameOffset;
     Layout m_layout;
     Surface m_surface;
     std::unique_ptr<ViewInternal> m_internal;
+    // What is drawn of the view while it is on its way (Runtime/Animator.hpp); none when it is not.
+    std::shared_ptr<Presentation> m_presentation;
+    std::unique_ptr<Transition> m_transition; // none — automatic
     View *m_superview;
     Context *m_context;
     bool m_needsLayout;
+    // The view has a frame from a layout it was shown in. One that was away — out of the window,
+    // collapsed, or inside what was — comes as a whole: nothing in it moves from an old frame.
+    bool m_laidOut;
+    bool m_enteredNow; // and it got that frame in the last layout
     bool m_isHidden;
     bool m_isCollapsed;
     bool m_isEnabled;
@@ -314,9 +356,9 @@ private:
     std::string m_tooltip;
     std::string m_accessibilityId;
     uint64_t m_themeGeneration; // the theme this view was last styled under
-    void render(float offsetX, float offsetY);
     friend class Layout;
     friend class Context;
+    friend class Animator;
 };
 
 } // namespace PandaUI

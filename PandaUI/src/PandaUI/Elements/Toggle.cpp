@@ -48,9 +48,7 @@ void Toggle::applyAppearance() {
     } else {
         m_thumbView->surface().clearBackgroundImage();
     }
-    const float target = isOn() ? knobSlide() : 0.f;
-    m_thumbAnim.reset(target);
-    m_thumbView->setFrameOffset(Point(target, 0.f));
+    m_thumbView->setFrameOffset(Point(isOn() ? knobSlide() : 0.f, 0.f));
 
     updateAppearance();
 }
@@ -75,15 +73,9 @@ void Toggle::controlStateChanged(ControlState previousState, ControlState curren
     // The knob position depends only on on/off, so it is moved (which in turn pokes the layout)
     // only on an actual change of Selected, not on hover/focus/highlight.
     if (contains(previousState, ControlState::Selected) != contains(currentState, ControlState::Selected)) {
-        const float target = isOn() ? knobSlide() : 0.f;
-        if (getContext()) {
-            // attached to a context → a user toggle: animate
-            m_thumbAnim.start(m_thumbAnim.value(), target, m_appearance.animationDuration);
-        } else {
-            // initial/programmatic setup before being shown → instantly
-            m_thumbAnim.reset(target);
-            m_thumbView->setFrameOffset(Point(target, 0.f));
-        }
+        // The knob slides to its side; in a toggle that is not shown yet it is just there.
+        const Point target(isOn() ? knobSlide() : 0.f, 0.f);
+        animate(m_appearance.animation, [this, target] { m_thumbView->setFrameOffset(target); });
     }
 }
 
@@ -116,12 +108,6 @@ void Toggle::updateAppearance() {
         surface().clearBackgroundImage();
     }
     m_thumbView->setBackgroundColor(knob);
-}
-
-void Toggle::update(double deltaTime) {
-    if (m_thumbAnim.advance(deltaTime)) {
-        m_thumbView->setFrameOffset(Point(m_thumbAnim.value(), 0.f));
-    }
 }
 
 } // namespace PandaUI

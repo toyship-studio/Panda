@@ -542,6 +542,11 @@ namespace {
                 settings.appearance.showSystemStatus = on;
             });
         })->setHelp("Memory, CPU and GPU at the bottom right of the window");
+        addToggleRow(section, "Animations", appearance.animations, [](bool on) {
+            editSettings<Panda::EditorSettings>(SettingsScope::Editor, [on](Panda::EditorSettings &settings) {
+                settings.appearance.animations = on;
+            });
+        })->setHelp("Sections, rows and menus open with a motion");
     }
 
     /* ------------------------------ Project scope ------------------------------ */
