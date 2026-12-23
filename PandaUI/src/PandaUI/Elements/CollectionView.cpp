@@ -424,7 +424,7 @@ bool CollectionView::beginCellDrag(int index, DragPayload &payload) {
 
 int CollectionView::indexAt(Point position) const {
     for (const auto &[index, cell] : m_visibleCells) {
-        if (cell && !cell->isHidden() && cell->getWorldFrame().contains(position)) { return index; }
+        if (cell && cell->isShown() && cell->getWorldFrame().contains(position)) { return index; }
     }
     return -1;
 }
@@ -440,7 +440,7 @@ void CollectionView::setDropHighlightIndex(int index) {
 
 Rect CollectionView::frameOfIndex(int index) const {
     const auto it = m_visibleCells.find(index);
-    if (it == m_visibleCells.end() || !it->second || it->second->isHidden()) { return Rect(); }
+    if (it == m_visibleCells.end() || !it->second || !it->second->isShown()) { return Rect(); }
     return it->second->convertToWindow(it->second->getWorldFrame());
 }
 

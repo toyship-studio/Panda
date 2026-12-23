@@ -313,8 +313,8 @@ bool ProjectLoader::isScriptsBuildBehind() {
     };
     if (newer(root / "CMakeLists.txt")) { return true; }
     // The files a build compiles: another file there (a note) would ask for a build that links
-    // nothing new, at every Play.
-    static const char *const SOURCES[] = {".cpp", ".cc", ".cxx", ".c", ".hpp", ".hh", ".hxx", ".h", ".inl"};
+    // nothing new, at every Play. A project is written in C++ or in another language of the SDK.
+    static const char *const SOURCES[] = {".cpp", ".cc", ".cxx", ".c", ".hpp", ".hh", ".hxx", ".h", ".inl", ".swift"};
     for (std::filesystem::recursive_directory_iterator it(root / "src", errorCode), end; !errorCode && it != end;
          it.increment(errorCode)) {
         const std::string extension = it->path().extension().string();

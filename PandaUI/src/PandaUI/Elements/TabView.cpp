@@ -20,7 +20,7 @@ namespace {
 
     // The first view of the subtree that takes the focus; a text field only when it is asked for.
     View *firstFocusable(View *view, bool textInputs) {
-        if (!view || view->isHidden()) { return nullptr; }
+        if (!view || !view->isShown()) { return nullptr; }
         if (view->canBecomeFocused() && (textInputs || dynamic_cast<TextInput *>(view) == nullptr)) { return view; }
         for (const std::shared_ptr<View> &sub : view->getSubviews()) {
             if (View *found = firstFocusable(sub.get(), textInputs)) { return found; }
@@ -31,7 +31,7 @@ namespace {
     // The view is in the subtree of root, and nothing from it up to root is hidden.
     bool isShownInside(const View *view, const View *root) {
         for (; view != nullptr; view = view->getSuperview()) {
-            if (view->isHidden()) { return false; }
+            if (!view->isShown()) { return false; }
             if (view == root) { return true; }
         }
         return false;

@@ -1478,9 +1478,23 @@ void EditorLayer::openInExternalEditor(const std::filesystem::path &path, int li
     const std::string &command = m_documents.editorSettings().externalTools.editor;
     // The text form of the file: a text document opens as it is; a binary asset (a texture, a
     // model) is described by its sidecar. A shader is a pair of files: both open.
-    static const char *TEXT_EXTENSIONS[] = {".world", ".mat",  ".json", ".hlsl", ".hlsli", ".txt",
-                                            ".md",    ".cpp",  ".hpp",  ".h",    ".c",     ".cmake",
-                                            ".gltf",  ".pmeta"};
+    static const char *TEXT_EXTENSIONS[] = {
+        ".world",
+        ".mat",
+        ".json",
+        ".hlsl",
+        ".hlsli",
+        ".txt",
+        ".md",
+        ".cpp",
+        ".hpp",
+        ".h",
+        ".c",
+        ".cmake",
+        ".gltf",
+        ".pmeta",
+        ".swift"
+    };
     const std::string extension = path.extension().string();
     bool text = false;
     for (const char *known : TEXT_EXTENSIONS) {

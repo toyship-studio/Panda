@@ -57,7 +57,7 @@ namespace {
     // of its dock is hidden by the TabView) and it belongs to a window.
     bool isViewOnScreen(const PandaUI::View *view) {
         for (const PandaUI::View *current = view; current != nullptr; current = current->getSuperview()) {
-            if (current->isHidden()) { return false; }
+            if (!current->isShown()) { return false; }
             if (current->getSuperview() == nullptr) { return current->getContext() != nullptr; }
         }
         return false;

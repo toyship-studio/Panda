@@ -141,6 +141,69 @@ export(PACKAGE PandaSDK)
 panda_bundled_cmake_copy_commands(PANDA_SDK_BUNDLED_CMAKE_COPY_COMMANDS "${PANDA_SDK_PACKAGE_TOOLS_DIR}")
 panda_bundled_slang_copy_commands(PANDA_SDK_BUNDLED_SLANG_COPY_COMMANDS "${PANDA_SDK_PACKAGE_TOOLS_DIR}")
 
+# ---- Other languages (context/bindings.md) ----
+# A project is written in C++ or in another language. The functions a project in another language
+# is built with are files of cmake/languages, one per language: always in the package, and asking
+# for what they need only when a project calls them. What they need is what PandaUI built with
+# -DPANDAUI_BINDINGS=… (PandaUI/bindings): the C ABI of PandaUI — its header, its module map and
+# the description of the API both were made from — and, per language, what that language is
+# compiled from. A tree configured without the bindings packages none of it, and takes out what an
+# earlier package had: a header and a library of another build of PandaUI are not left to be
+# linked. The parts of the package the platforms share are the desktop tree's to take out — the
+# phone trees of the SDK scripts package after it, without the bindings, and leave them.
+set(PANDA_SDK_BINDINGS_DIR ${PANDA_SDK_PACKAGE_DIR}/bindings)
+set(PANDA_SDK_LANGUAGES_CMAKE_DIR ${PANDA_SDK_PACKAGE_CMAKE_DIR}/languages)
+set(PANDA_SDK_BINDINGS_COMMANDS "")
+set(PANDA_SDK_BINDINGS_DEPENDS "")
+if (DESKTOP OR TARGET CPandaUI)
+    list(APPEND PANDA_SDK_BINDINGS_COMMANDS
+            COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_BINDINGS_DIR}
+            COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/CPandaUI
+            COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_LANGUAGES_CMAKE_DIR}
+            COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SOURCE_DIR}/cmake/languages ${PANDA_SDK_LANGUAGES_CMAKE_DIR}
+    )
+endif ()
+if (TARGET CPandaUI)
+    get_target_property(_CPANDAUI_TYPE CPandaUI TYPE)
+    if (NOT _CPANDAUI_TYPE STREQUAL "STATIC_LIBRARY")
+        message(FATAL_ERROR "The SDK packages CPandaUI as a static library: configure without PANDAUI_BINDINGS_SHARED.")
+    endif ()
+    get_target_property(_CPANDAUI_DESCRIPTION CPandaUI PANDAUI_API_DESCRIPTION_FILE)
+    get_target_property(_CPANDAUI_HEADER CPandaUI CPANDAUI_HEADER)
+    get_target_property(_CPANDAUI_MODULEMAP CPandaUI CPANDAUI_MODULEMAP)
+    get_target_property(_CPANDAUI_HOST_HEADER CPandaUI CPANDAUI_HOST_HEADER)
+    list(APPEND PANDA_SDK_BINDINGS_COMMANDS
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${PANDA_SDK_BINDINGS_DIR} ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/CPandaUI
+            COMMAND ${CMAKE_COMMAND} -E copy ${_CPANDAUI_DESCRIPTION} ${PANDA_SDK_BINDINGS_DIR}/
+            COMMAND ${CMAKE_COMMAND} -E copy ${_CPANDAUI_HEADER} ${_CPANDAUI_MODULEMAP} ${_CPANDAUI_HOST_HEADER}
+                    ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/CPandaUI/
+    )
+    # The targets build the files; the files make the package anew when they change.
+    list(APPEND PANDA_SDK_BINDINGS_DEPENDS
+            PandaUIApiDescription CPandaUI
+            ${_CPANDAUI_DESCRIPTION} ${_CPANDAUI_HEADER} ${_CPANDAUI_MODULEMAP} ${_CPANDAUI_HOST_HEADER}
+    )
+    # Swift: the sources of the module PandaUI — a compiled Swift module is of one compiler
+    # version, so a project compiles them with its own — and the functions that do it.
+    if (TARGET PandaUISwiftSources)
+        get_target_property(_PANDAUI_SWIFT_SOURCES PandaUISwiftSources PANDAUI_SWIFT_SOURCES)
+        list(APPEND PANDA_SDK_BINDINGS_COMMANDS
+                COMMAND ${CMAKE_COMMAND} -E make_directory ${PANDA_SDK_BINDINGS_DIR}/swift/PandaUI
+                COMMAND ${CMAKE_COMMAND} -E copy ${_PANDAUI_SWIFT_SOURCES} ${PANDA_SDK_BINDINGS_DIR}/swift/PandaUI/
+                COMMAND ${CMAKE_COMMAND} -E copy ${PANDA_UI_DIRECTORY}/bindings/swift/PandaUISwift.cmake
+                        ${PANDA_SDK_LANGUAGES_CMAKE_DIR}/swift/
+        )
+        list(APPEND PANDA_SDK_BINDINGS_DEPENDS
+                PandaUISwiftSources ${_PANDAUI_SWIFT_SOURCES} ${PANDA_UI_DIRECTORY}/bindings/swift/PandaUISwift.cmake
+        )
+        # Where the tree builds the module itself (swiftc is there), it is built before the
+        # sources are packaged: a package does not carry Swift sources that do not compile.
+        if (TARGET PandaUISwift_swiftmodule)
+            list(APPEND PANDA_SDK_BINDINGS_DEPENDS PandaUISwift_swiftmodule)
+        endif ()
+    endif ()
+endif ()
+
 # ---- Package everything into PandaSDK ----
 # Not POST_BUILD: the package lives in bin/ and gets wiped (bin is cleaned as a whole), while
 # POST_BUILD is not rerun on an up-to-date target — a wiped package would not be restored until the
@@ -157,6 +220,7 @@ set(PANDA_SDK_PACKAGED_FILE_GLOBS
         ${PANDA_ROOT_DIRECTORY}/LICENSE.txt
         ${PANDA_ROOT_DIRECTORY}/THIRD_PARTY_NOTICES.txt
         ${PROJECT_SOURCE_DIR}/cmake/PandaPackage.cmake
+        ${PROJECT_SOURCE_DIR}/cmake/languages/*
         ${PANDA_UI_DIRECTORY}/include/PandaUI/*
         ${PANDA_UI_DIRECTORY}/backends/fern-miren/include/PandaUIFernMiren/*
         ${PANDA_ASYNC_DIRECTORY}/include/PandaAsync/*
@@ -246,6 +310,7 @@ add_custom_command(OUTPUT ${PANDA_SDK_PACKAGE_DIR}/.package.stamp
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 ${PROJECT_SOURCE_DIR}/cmake/PandaPackage.cmake
                 ${PANDA_SDK_PACKAGE_CMAKE_DIR}/PandaPackage.cmake
+        ${PANDA_SDK_BINDINGS_COMMANDS}
         ${PANDA_SDK_BUNDLED_CMAKE_COPY_COMMANDS}
         ${PANDA_SDK_BUNDLED_SLANG_COPY_COMMANDS}
 
@@ -273,7 +338,7 @@ add_custom_command(OUTPUT ${PANDA_SDK_PACKAGE_DIR}/.package.stamp
                 ${PANDA_SDK_SHADER_RESOURCES_DIR}/panda-ui
         ${PANDA_SDK_MODULE_RESOURCE_COPY_COMMANDS}
         COMMAND ${CMAKE_COMMAND} -E touch ${PANDA_SDK_PACKAGE_DIR}/.package.stamp
-        DEPENDS PandaSDK ${PANDA_SHADER_BAKE_TARGET} ${PANDA_SDK_PACKAGED_FILES}
+        DEPENDS PandaSDK ${PANDA_SHADER_BAKE_TARGET} ${PANDA_SDK_PACKAGED_FILES} ${PANDA_SDK_BINDINGS_DEPENDS}
                 "${PANDA_ROOT_DIRECTORY}/cmake/copy_if_different_resolved.cmake"
         VERBATIM
 )

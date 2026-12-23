@@ -1034,7 +1034,7 @@ View *Context::focusTargetFor(View *target) const {
 }
 
 void Context::collectFocusableViews(View *view, std::vector<View *> &views) const {
-    if (!view || view->isHidden() || !view->isEnabled() || !view->isUserInteractionEnabled() ||
+    if (!view || !view->isShown() || !view->isEnabled() || !view->isUserInteractionEnabled() ||
         view->getOpacity() <= 0.f) {
         return;
     }

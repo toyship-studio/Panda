@@ -111,7 +111,7 @@ void Popup::viewDidCalculateLayout() {
     // adjusted for the menu padding (the first item is opposite the anchor), clamped to the window.
     constexpr float SUBMENU_ALIGN_INSET = 6.f;
     for (SubmenuEntry &entry : m_submenus) {
-        if (entry.view->isHidden()) { continue; }
+        if (!entry.view->isShown()) { continue; }
         const Size size = entry.view->getFrame().size;
         if (size.width <= 0.f) { continue; }
 

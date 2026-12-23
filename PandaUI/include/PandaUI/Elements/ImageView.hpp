@@ -21,6 +21,7 @@ public:
     // at compile time (otherwise Yoga crashes at runtime). Accessories/icons go into a wrapper
     // container.
     void addSubview(std::shared_ptr<View>) = delete;
+    void insertSubview(std::shared_ptr<View>, size_t) = delete;
 
     void setTexture(TextureHandle texture);
     TextureHandle getTexture() const {

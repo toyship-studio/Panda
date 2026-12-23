@@ -93,6 +93,13 @@ _panda_sdk_add_static_library(PandaSDK::stb_image stb_image)
 _panda_sdk_add_static_library(PandaSDK::bc7decomp bc7decomp)
 _panda_sdk_add_static_library(PandaSDK::yogacore yogacore)
 
+# The C ABI of PandaUI (CPandaUI/CPandaUI.h; CPandaUI/Host.hpp for the host of an interface): in
+# a package built with the bindings of PandaUI, for a project in another language than C++.
+if(EXISTS "${_PANDA_SDK_PLATFORM_LIB_DIR}/@CMAKE_STATIC_LIBRARY_PREFIX@CPandaUI@CMAKE_STATIC_LIBRARY_SUFFIX@")
+    _panda_sdk_add_static_library(PandaSDK::CPandaUI CPandaUI)
+    set_property(TARGET PandaSDK::CPandaUI APPEND PROPERTY INTERFACE_LINK_LIBRARIES PandaSDK::PandaUI)
+endif()
+
 # The loader of the desktop OpenGL: a phone takes OpenGL ES from its SDK.
 if(NOT IOS AND NOT ANDROID)
     _panda_sdk_add_static_library(PandaSDK::glad glad)

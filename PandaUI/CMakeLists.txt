@@ -81,7 +81,21 @@ if (PANDAUI_BUILD_FERN_MIREN)
     add_subdirectory(backends/fern-miren)
 endif ()
 
-# The example applications: the gallery in a window of its own.
+# Bindings for other languages (bindings/, and its README.md): the description of
+# the API, the C ABI made from it (CPandaUI) and a module per language over that. Nothing of it
+# is read, looked for or run unless asked for: -DPANDAUI_BINDINGS=c builds the C ABI alone,
+# -DPANDAUI_BINDINGS=swift the Swift module with it.
+set(PANDAUI_BINDINGS "" CACHE STRING
+    "The bindings of PandaUI to build: a list of `c` and of the languages of bindings/ (swift); empty — none")
+if (PANDAUI_BINDINGS)
+    add_subdirectory(bindings)
+endif ()
+
+# The example applications: the gallery in a window of its own, and a screen written in Swift
+# where the Swift module and the backend it is shown on are both built.
 if (PANDAUI_BUILD_EXAMPLES)
     add_subdirectory(examples/gallery-glfw-opengl)
+endif ()
+if (TARGET PandaUISwift AND TARGET PandaUIGlfwOpenGL)
+    add_subdirectory(examples/hello-swift)
 endif ()

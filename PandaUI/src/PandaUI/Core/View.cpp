@@ -92,7 +92,7 @@ View::~View() {
 }
 
 void View::updateHierarchy(double deltaTime) {
-    if (isHidden()) { return; }
+    if (!isShown()) { return; }
     update(deltaTime);
     // By index, holding the child: an update() may add or remove siblings, or remove itself.
     for (size_t i = 0; i < m_subviews.size(); ++i) {
@@ -160,7 +160,7 @@ void View::insertSubview(std::shared_ptr<View> view, size_t index) {
     YGNodeInsertChild(m_internal->ref, view->m_internal->ref, index);
     if (m_presentation) { Animator::subviewInserted(*m_presentation, index); }
     setNeedsLayout();
-    if (m_context && !view->isHidden()) {
+    if (m_context && view->isShown()) {
         m_context->m_animator->appeared(*view, Animator::Change::Subview, Animator::current());
     }
 }
@@ -207,7 +207,7 @@ void View::detachSubview(View *view, bool animated) {
     if (it == m_subviews.end()) { return; }
 
     // While it can still be drawn: what it looks like goes by its transition in its place.
-    if (animated && m_context && !view->isHidden()) {
+    if (animated && m_context && view->isShown()) {
         m_context->m_animator->disappearing(*view, Animator::Change::Subview, Animator::current());
     }
     Context::forgetViewInAllContexts(view);
@@ -234,7 +234,7 @@ void View::removeAllSubviews() {
     if (m_context) {
         Animator &animator = *m_context->m_animator;
         for (const auto &subview : m_subviews) {
-            if (subview && !subview->isHidden()) {
+            if (subview && subview->isShown()) {
                 animator.disappearing(*subview, Animator::Change::Subview, Animator::current());
             }
         }
@@ -339,25 +339,25 @@ void View::setHidden(bool hidden) {
     if (m_isHidden == hidden) { return; }
     Animator *animator = m_context ? m_context->m_animator.get() : nullptr;
     // While it can still be drawn: what it looks like goes by its transition.
-    if (animator && hidden && !isHidden()) {
+    if (animator && hidden && isShown()) {
         animator->disappearing(*this, Animator::Change::Hidden, Animator::current());
     }
     m_isHidden = hidden;
     if (m_isHidden) { Context::forgetViewInAllContexts(this); }
-    if (animator && !isHidden()) { animator->appeared(*this, Animator::Change::Hidden, Animator::current()); }
+    if (animator && isShown()) { animator->appeared(*this, Animator::Change::Hidden, Animator::current()); }
     setNeedsDisplay();
 }
 
 void View::setCollapsed(bool collapsed) {
     if (m_isCollapsed == collapsed) { return; }
     Animator *animator = m_context ? m_context->m_animator.get() : nullptr;
-    if (animator && collapsed && !isHidden()) {
+    if (animator && collapsed && isShown()) {
         animator->disappearing(*this, Animator::Change::Collapsed, Animator::current());
     }
     m_isCollapsed = collapsed;
     m_layout.setDisplay(collapsed ? Display::None : Display::Flex); // marks the layout dirty
     if (m_isCollapsed) { Context::forgetViewInAllContexts(this); }
-    if (animator && !isHidden()) { animator->appeared(*this, Animator::Change::Collapsed, Animator::current()); }
+    if (animator && isShown()) { animator->appeared(*this, Animator::Change::Collapsed, Animator::current()); }
 }
 
 void View::setTransition(const Transition &transition) {
@@ -448,7 +448,7 @@ void View::setEnabled(bool enabled) {
 }
 
 bool View::canBecomeFocused() const {
-    return m_isFocusable && m_isEnabled && !isHidden() && m_isUserInteractionEnabled && m_surface.opacity() > 0.f;
+    return m_isFocusable && m_isEnabled && isShown() && m_isUserInteractionEnabled && m_surface.opacity() > 0.f;
 }
 
 void View::setFocused(bool focused) {
@@ -580,7 +580,7 @@ bool View::pointInside(Point position) const {
 }
 
 View *View::hitTest(Point position) {
-    if (isHidden() || !m_isUserInteractionEnabled || m_surface.opacity() <= 0.f) { return nullptr; }
+    if (!isShown() || !m_isUserInteractionEnabled || m_surface.opacity() <= 0.f) { return nullptr; }
     if (isTransformed()) {
         // The point is where the view is seen: taken back to where the view works.
         const AffineTransform own = getTransform();
@@ -608,7 +608,7 @@ void View::render(Point parentOrigin) {
         Animator::drawPicture(renderer, *shown, parentOrigin);
         return;
     }
-    if (isHidden()) { return; }
+    if (!isShown()) { return; }
 
     // The view is where the model has it; while it is on its way there, what the animations
     // still owe is added (Presentation).

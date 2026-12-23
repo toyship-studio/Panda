@@ -49,7 +49,7 @@ namespace {
         const View *focus,
         std::vector<AccessibilityElement> &out
     ) {
-        if (view.isHidden() || view.getOpacity() <= 0.f) { return; }
+        if (!view.isShown() || view.getOpacity() <= 0.f) { return; }
         Accessibility described;
         view.describeAccessibility(described);
         const AffineTransform toWindow = above * view.getTransform();

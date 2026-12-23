@@ -173,7 +173,7 @@ void CMakePanelView::updateActions() {
 
 void CMakePanelView::showOutput() {
     const bool empty = m_log->lineCount() == 0;
-    if (m_help->isHidden() == !empty) { return; }
+    if (m_help->isCollapsed() == !empty) { return; }
     m_help->setCollapsed(!empty);
     setNeedsLayout();
 }

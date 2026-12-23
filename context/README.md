@@ -46,6 +46,10 @@ contract moves.
 - `audio.md`: the Audio module: clips as assets, the mixer of the application on miniaudio
   (voices, buses, the listener), the application systems registry of the core, the editor part;
   what the world stage adds.
+- `bindings.md`: other languages: where the mechanism lives (`PandaUI/bindings` and its README:
+  the description of the API, the C ABI, the Swift module), one language per project, what the
+  SDK packages and when, a project in Swift and its screens, the limits of the first stage and
+  what is ahead.
 
 ## Plans
 

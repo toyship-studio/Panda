@@ -354,7 +354,7 @@ Rect Animator::takeOver(const Presentation *target, const AnimatedState *value, 
 bool Animator::canShow(const View &view) const {
     if (!animationsEnabled() || m_takingPicture || m_context.m_isRendering || m_context.m_isLayingOut) { return false; }
     for (const View *above = view.m_superview; above != nullptr; above = above->m_superview) {
-        if (above->isHidden() || !above->m_laidOut) { return false; }
+        if (!above->isShown() || !above->m_laidOut) { return false; }
     }
     return true;
 }
@@ -365,7 +365,7 @@ bool Animator::shows(const View &view, const TransactionRef &transaction) const 
     if (!view.m_laidOut || (view.m_enteredNow && m_context.m_isLayingOut)) { return false; }
     // Nor is one that is not seen: it is where it goes when it is shown.
     for (const View *shown = &view; shown != nullptr; shown = shown->m_superview) {
-        if (shown->isHidden()) { return false; }
+        if (!shown->isShown()) { return false; }
     }
     return true;
 }

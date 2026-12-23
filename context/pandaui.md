@@ -216,9 +216,9 @@ are applications on a backend, and `PandaUI/Readme.md` is the front page of its 
   comma as a decimal point ("1,5") — and takes the value when the expression is whole
   (`NumberField::evaluate`; `PandaSmoke`, "arithmetic in a number field").
 - `View::setHidden` keeps the place of a view in the layout; `setCollapsed` takes it out. The
-  two are states of their own and neither undoes the other: `isHidden()` says the view is not
-  shown now, for either reason, and `isCollapsed()` which. A view shown or not with its place
-  given up is collapsed — not hidden with its display set by hand, and not taken out by the
+  two are states of their own and neither undoes the other: `isHidden()` and `isCollapsed()`
+  say what was set, each its own, and `isShown()` what they come to — the view is neither. A
+  view shown or not with its place given up is collapsed — not hidden with its display set by hand, and not taken out by the
   display of its layout alone (`layout().setDisplay`): the context would go on updating such a
   view, give it the focus by Tab and list it among the elements of the window.
 - The safe area of a window is said by its host (`Context::setSafeAreaInsets`). Every view of the
@@ -531,6 +531,13 @@ label, a value and the traits — and nothing of it costs a view that is not ask
   already packaged archive.
 - Editor panels follow MVC with explicit Input / Output; the contract is in
   `context/architecture.md`.
+- Other languages reach the library through `PandaUI/bindings`: a description of the public API
+  read from the headers, a C ABI made from it (`CPandaUI`) and a module per language over that
+  (Swift). Opt-in (`PANDAUI_BINDINGS`), and nothing of it is read by a build that does not ask.
+  The contract is `PandaUI/bindings/README.md`; what the SDK does with it is
+  `context/bindings.md`. A public member added to an exported class (`bindings/api/rules.json`)
+  needs a rule for its types or a line of the rules with a reason — a build with the bindings
+  stops otherwise, a build without them does not notice.
 
 ## Backends
 

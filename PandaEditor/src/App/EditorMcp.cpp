@@ -1122,7 +1122,7 @@ namespace {
     bool revealIn(PandaUI::View &view, const std::string &name) {
         bool revealed = view.revealAccessibilityElement(name);
         for (const std::shared_ptr<PandaUI::View> &subview : view.getSubviews()) {
-            if (!subview->isHidden() && revealIn(*subview, name)) { revealed = true; }
+            if (subview->isShown() && revealIn(*subview, name)) { revealed = true; }
         }
         return revealed;
     }

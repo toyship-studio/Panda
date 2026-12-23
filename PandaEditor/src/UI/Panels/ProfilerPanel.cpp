@@ -105,7 +105,7 @@ void ProfilerPanelView::setupStyle() {
 void ProfilerPanelView::updateSnapshot() {
     // A hidden panel (inactive tab/closed) does not reset the texts — otherwise
     // Layout Passes / s fluctuates in the background even at rest.
-    if (isHidden()) { return; }
+    if (!isShown()) { return; }
     Foundation::Profiler::Entry entries[MAX_ROWS * 4];
     const size_t count = Foundation::Profiler::snapshot(entries, MAX_ROWS * 4);
 
@@ -148,11 +148,11 @@ void ProfilerPanelView::updateSnapshot() {
             );
             m_clipboardText += buffer;
         }
-        if (row.container->isHidden()) { row.container->setCollapsed(false); }
+        if (row.container->isCollapsed()) { row.container->setCollapsed(false); }
     }
     for (; rowIndex < MAX_ROWS; rowIndex++) {
         Row &row = m_rows[rowIndex];
-        if (!row.container->isHidden()) { row.container->setCollapsed(true); }
+        if (!row.container->isCollapsed()) { row.container->setCollapsed(true); }
     }
 }
 

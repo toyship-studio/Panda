@@ -117,6 +117,18 @@ if(PLATFORM_LINUX)
 endif()
 
 set(PANDA_RUNTIME_PACKAGE_COMMANDS "")
+# The C ABI of PandaUI, in a tree that builds the bindings (PandaUI/bindings; PandaSDK/CMakeLists
+# packages its headers): it is linked with the PandaUI of this list and goes with it. A tree
+# without the bindings takes out the library an earlier package left — one of another PandaUI.
+if(TARGET CPandaUI)
+    list(APPEND PANDA_RUNTIME_PACKAGE_TARGETS CPandaUI)
+    list(APPEND PANDA_RUNTIME_PACKAGE_LIB_NAMES CPandaUI)
+else()
+    list(APPEND PANDA_RUNTIME_PACKAGE_COMMANDS
+        COMMAND ${CMAKE_COMMAND} -E rm -f
+            "${PANDA_SDK_PLATFORM_LIB_DIR}/${CMAKE_STATIC_LIBRARY_PREFIX}CPandaUI${CMAKE_STATIC_LIBRARY_SUFFIX}"
+    )
+endif()
 list(LENGTH PANDA_RUNTIME_PACKAGE_TARGETS _PANDA_RUNTIME_PACKAGE_TARGET_COUNT)
 math(EXPR _PANDA_RUNTIME_PACKAGE_TARGET_LAST_INDEX "${_PANDA_RUNTIME_PACKAGE_TARGET_COUNT} - 1")
 foreach(_INDEX RANGE ${_PANDA_RUNTIME_PACKAGE_TARGET_LAST_INDEX})

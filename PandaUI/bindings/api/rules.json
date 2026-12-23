@@ -1,0 +1,94 @@
+{
+    "library": "PandaUI",
+    "namespace": "PandaUI",
+    "abi": {
+        "version": 1,
+        "prefix": "pandaui",
+        "typePrefix": "PU",
+        "module": "CPandaUI"
+    },
+    "headers": [
+        "PandaUI/Core/Animation.hpp",
+        "PandaUI/Core/Theme.hpp",
+        "PandaUI/Core/View.hpp",
+        "PandaUI/Elements/Control.hpp",
+        "PandaUI/Elements/Panel.hpp",
+        "PandaUI/Elements/Label.hpp",
+        "PandaUI/Elements/Button.hpp",
+        "PandaUI/Elements/StackView.hpp"
+    ],
+    "objects": ["View", "Control", "Panel", "Label", "Button", "StackView"],
+    "values": ["Animation", "Transition", "ThemeColor"],
+    "functions": [
+        "animate",
+        "withoutAnimation",
+        "setAnimationsEnabled",
+        "animationsEnabled",
+        "setAnimationSpeed",
+        "animationSpeed",
+        "fontFamily"
+    ],
+    "openEnums": ["FontFamily"],
+    "exclude": [
+        {
+            "member": "View::getContext",
+            "reason": "The context of a window belongs to the host: it sets the root view and feeds the events."
+        },
+        {
+            "member": "View::layout",
+            "reason": "A part of the view handed out by reference (Layout): it needs the rule for such parts."
+        },
+        {
+            "member": "View::surface",
+            "reason": "A part of the view handed out by reference (Surface): it needs the rule for such parts."
+        },
+        {
+            "member": "View::removeSubview(View *)",
+            "reason": "The same operation as removeSubview(std::shared_ptr<View>)."
+        },
+        {
+            "member": "View::getSubviews",
+            "reason": "A list of views: it needs the rule for collections."
+        },
+        {
+            "member": "Label::defaultAppearance",
+            "reason": "The appearance structures are not exported yet."
+        },
+        {
+            "member": "Label::setTextShadow",
+            "reason": "TextShadow holds a ThemeColor: a structure with a value of a class needs the rule for it."
+        },
+        {
+            "member": "Label::getTextShadow",
+            "reason": "TextShadow holds a ThemeColor: a structure with a value of a class needs the rule for it."
+        },
+        {
+            "member": "Label::setTextOutline",
+            "reason": "TextOutline holds a ThemeColor: a structure with a value of a class needs the rule for it."
+        },
+        {
+            "member": "Label::getTextOutline",
+            "reason": "TextOutline holds a ThemeColor: a structure with a value of a class needs the rule for it."
+        },
+        {
+            "member": "Button::defaultAppearance",
+            "reason": "The appearance structures are not exported yet."
+        },
+        {
+            "member": "Button::defaultMetrics",
+            "reason": "The appearance structures are not exported yet."
+        },
+        {
+            "member": "Button::setAppearance",
+            "reason": "The appearance structures are not exported yet."
+        },
+        {
+            "member": "Button::appearance",
+            "reason": "The appearance structures are not exported yet."
+        },
+        {
+            "member": "ThemeColor::ThemeColor(Color Theme::*)",
+            "reason": "A pointer to a member has no form in C: the colors of the theme are the constants of ThemeColor."
+        }
+    ]
+}

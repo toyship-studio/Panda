@@ -142,6 +142,9 @@ public:
     }
     // Not drawn and not hit, the place in the layout is kept.
     void setHidden(bool hidden);
+    bool isHidden() const {
+        return m_isHidden;
+    }
     // Not drawn, not hit and out of the layout: the view takes no place until it is brought back
     // (a row of a form that does not apply now, a banner with nothing to say). The two are set
     // apart and neither undoes the other: a view shows when it is neither hidden nor collapsed.
@@ -149,9 +152,10 @@ public:
     bool isCollapsed() const {
         return m_isCollapsed;
     }
-    // Not shown now, for either reason.
-    bool isHidden() const {
-        return m_isHidden || m_isCollapsed;
+    // What the two come to: the view is neither hidden nor collapsed. The views above it are not
+    // asked — a view shown inside a hidden one says true.
+    bool isShown() const {
+        return !m_isHidden && !m_isCollapsed;
     }
     // A disabled view takes no input — no press, no key, no scroll, no drop — and nothing in it
     // does, nor takes the focus. It is still what the pointer is over: its tooltip shows, and a

@@ -22,7 +22,7 @@ void GizmoOverlayView::setVisible(bool visible) {
 }
 
 void GizmoOverlayView::update(double) {
-    if (isHidden()) { return; }
+    if (!isShown()) { return; }
     // UI caches the draw list — redraw only when the engine has actually rebuilt the gizmo geometry.
     const uint64_t generation = Panda::Gizmo::getDrawData().generation;
     if (generation != m_lastGeneration) {

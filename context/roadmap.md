@@ -126,7 +126,11 @@ Large directions that are still ahead. Finished work is one line with a pointer 
 13. **Vulkan**: not implemented; on Apple use MoltenVK to check performance; do not block
     export or mobile on it (the GLES path exists).
 14. **Android**: do not name mobile logic iOS-specific; the GLES path suits Android too.
-15. **Swift scripting**: possible with a flat C ABI; not a priority, do not complicate ahead.
+15. **Other languages** (`context/bindings.md`): the first stage is built — a description of
+    the API of PandaUI that does not depend on a language, a C ABI made from it and a Swift
+    module over that; a project written in Swift shows its screens in the window of a game.
+    Ahead, each a decision first: a second language, language packages of the SDK, the editor
+    side, the game API (Bamboo).
 16. **Dev tools** (independent of each other): debug drawing (the engine has none: command
     buffers rendered under a dev flag, wanted in the script ABI), compound undo
     (`BeginCompound` / `EndCompound` in `CommandHistory`: multi-selection and "add component plus

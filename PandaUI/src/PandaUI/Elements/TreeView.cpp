@@ -251,7 +251,7 @@ void TreeView::requestRebuild() {
         if (!tree.m_needsRebuild) { return; }
         // A tree that is not shown rebuilds when it is, at once.
         for (const View *view = &tree; view != nullptr; view = view->getSuperview()) {
-            if (view->isHidden()) { return; }
+            if (!view->isShown()) { return; }
         }
         tree.m_needsRebuild = false;
         transaction.perform([&tree] { tree.rebuildRowsAnimated(); });
