@@ -53,6 +53,7 @@
 #endif
 
 #include <Rain/Value.hpp>
+#include <PandaUI/Elements/Label.hpp>
 #include <PandaUI/Elements/NumberField.hpp>
 #include <PandaUI/Elements/Slider.hpp>
 #include <PandaUI/Elements/Control.hpp>
@@ -998,6 +999,203 @@ int main(int argc, const char **argv) {
         list->layout().setSize(Size(300.f, 200.f));
         frames(1);
         report("a caret the user scrolled away from is left there", list->getContentOffset().y == 500.f);
+    }
+
+    // A no-break space in a text (PandaUI::FontAtlas, TextLayout, Label, TextField): the narrow
+    // one a system puts into the time and the date it formats — 10:41 AM, 2026 г. A face that has
+    // the character gives it its own advance, a face without it its own space, and neither draws
+    // anything in its place: not the '?' of a character nobody has. A line does not end at it.
+    // What measures a text and what draws it agree on it: a label draws the text after the space
+    // where it measured it, the caret of a field stands there, and a double click takes the word
+    // beside it. On the bundled faces: Inter has the character, JetBrains Mono has not.
+    std::printf("a no-break space in a text\n");
+    {
+        using namespace PandaUI;
+        const auto face = [](const char *path) {
+            Panda::FileData data = Panda::AssetImporterBase::loadBinaryData(path);
+            std::shared_ptr<FontAtlas> atlas = FontAtlas::createFromMemory(
+                data.memory.data,
+                data.size,
+                32.f,
+                [](void *, const FontAtlas::AtlasData &) { return TextureHandle{1, Size(1.f, 1.f)}; },
+                nullptr
+            );
+            data.memory.release();
+            return atlas;
+        };
+        const std::shared_ptr<FontAtlas> sans = face("default-fonts/Inter/InterDisplay-Regular.ttf");
+        const std::shared_ptr<FontAtlas> mono = face("default-fonts/JetBrainsMono/JetBrainsMono-Regular.ttf");
+        if (!sans || !mono) {
+            report("the bundled faces are read", false);
+        } else {
+            constexpr uint32_t narrow = 0x202F;
+            const std::string space = "\xE2\x80\xAF"; // U+202F
+            const std::string time = "10:41" + space + "AM";
+            const float size = 16.f;
+            const auto same = [](float value, float expected) { return std::abs(value - expected) < 0.01f; };
+
+            // The entry of the face itself, with nothing to draw.
+            const auto own = [](const std::shared_ptr<FontAtlas> &font) {
+                const FontAtlas::GlyphRef ref = font->resolveGlyph(narrow);
+                return ref.atlas == font.get() && ref.glyph && ref.glyph->x1 <= ref.glyph->x0;
+            };
+            const float sansNarrow = sans->advance(narrow, size), sansSpace = sans->advance(' ', size);
+            const float monoNarrow = mono->advance(narrow, size), monoSpace = mono->advance(' ', size);
+            const bool asTheFaceHasIt = own(sans) && sansNarrow > 0.f && sansNarrow < sansSpace;
+            const bool asItsSpace = own(mono) && monoSpace > 0.f && monoNarrow == monoSpace;
+            if (!asTheFaceHasIt || !asItsSpace) {
+                std::printf(
+                    "    Inter: %.3f of a space %.3f, its own %d; JetBrains Mono: %.3f of a space %.3f, its own %d\n",
+                    sansNarrow,
+                    sansSpace,
+                    own(sans) ? 1 : 0,
+                    monoNarrow,
+                    monoSpace,
+                    own(mono) ? 1 : 0
+                );
+            }
+            report(
+                "a face gives the narrow no-break space its own advance, a face without one its space",
+                asTheFaceHasIt && asItsSpace
+            );
+
+            // "year 2026 г." and "today 10:41 AM" in a width that takes the text up to its no-break
+            // space and not what stands after it: the date and the time go to the next line whole.
+            const auto secondLine = [&](const std::string &head, const std::string &tail) {
+                TextLayoutOptions options;
+                options.fontSize = size;
+                options.numberOfLines = 0;
+                options.maxWidth = sans->measureText(head, size).width + 0.5f;
+                const TextLayoutResult lines = TextLayout::layout(*sans, head + tail, options);
+                return lines.lines.size() == 2 ? lines.lines[1].start : std::string::npos;
+            };
+            const size_t dateLine = secondLine("year 2026" + space, "\xD0\xB3.");
+            const size_t timeLine = secondLine("today 10:41" + space, "AM");
+            if (dateLine != 5 || timeLine != 6) {
+                std::printf(
+                    "    the second line starts at byte %d of the date (5) and at %d of the time (6)\n",
+                    static_cast<int>(dateLine),
+                    static_cast<int>(timeLine)
+                );
+            }
+            report("a line does not end at a no-break space", dateLine == 5 && timeLine == 6);
+
+            const Color red(1.f, 0.f, 0.f, 1.f), green(0.f, 1.f, 0.f, 1.f), blue(0.f, 0.f, 1.f, 1.f);
+            Context context;
+            context.setFontAtlas(sans);
+            context.setFontAtlas(mono, FontWeight::Regular, FontFamily::Mono);
+            auto root = std::make_shared<View>();
+            root->layout().setFlexDirection(FlexDirection::Column);
+            root->layout().setAlignItems(Align::Start);
+            const auto label = [&](FontFamily family, const Color &color) {
+                auto view = std::make_shared<Label>(time);
+                view->setFont(Font(size, FontWeight::Regular, family));
+                view->setTextColor(color);
+                root->addSubview(view);
+                return view;
+            };
+            auto sansLabel = label(FontFamily::Sans, red);
+            auto monoLabel = label(FontFamily::Mono, green);
+            auto field = std::make_shared<TextField>(time);
+            TextFieldAppearance appearance = field->appearance();
+            appearance.text = blue;
+            field->setAppearance(appearance);
+            field->layout().setWidth(Length::points(200.f));
+            root->addSubview(field);
+            context.setRootView(root);
+            context.updateViewportSize(Size(300.f, 200.f));
+            context.update(0.0);
+
+            // The left edges of the glyphs drawn in a color, in the order of the text.
+            const auto glyphsIn = [&](const Color &color) {
+                std::vector<float> lefts;
+                int corner = 0;
+                for (const DrawVertex &vertex : context.getDrawList().vertices) {
+                    if (std::abs(vertex.color.r - color.r) > 0.01f || std::abs(vertex.color.g - color.g) > 0.01f ||
+                        std::abs(vertex.color.b - color.b) > 0.01f) {
+                        continue;
+                    }
+                    if (corner++ % 4 == 0) { lefts.push_back(vertex.position.x); }
+                }
+                return lefts;
+            };
+            // Where a face draws a glyph from its pen.
+            const auto bearing = [&](const FontAtlas &font, uint32_t codepoint) {
+                return font.resolveGlyph(codepoint).glyph->x0 * (size / font.getPixelSize());
+            };
+            // Seven glyphs, none for the space, and the M as far from the 1 as the label measured.
+            const auto drawnAsMeasured = [&](const Label &view, const FontAtlas &font, const Color &color) {
+                const std::vector<float> lefts = glyphsIn(color);
+                const float measured =
+                    view.measureText().width - font.advance('M', size) + bearing(font, 'M') - bearing(font, '1');
+                const bool ok = lefts.size() == 7 && same(lefts[6] - lefts[0], measured);
+                if (!ok) {
+                    std::printf(
+                        "    %d glyphs drawn (7), the last %.2f from the first (%.2f measured)\n",
+                        static_cast<int>(lefts.size()),
+                        lefts.empty() ? 0.f : lefts.back() - lefts.front(),
+                        measured
+                    );
+                }
+                return ok;
+            };
+            const bool sansDrawn = drawnAsMeasured(*sansLabel, *sans, red);
+            const bool monoDrawn = drawnAsMeasured(*monoLabel, *mono, green);
+            report("a label draws nothing for it, and the text after it where it measured it", sansDrawn && monoDrawn);
+
+            // The caret from the end of the field: two steps back it stands before the A, where the
+            // A is drawn; one more takes it over the space as over one character.
+            context.setFocusedView(field.get());
+            const auto step = [&] {
+                KeyEvent event;
+                event.key = Key::Left;
+                context.handleKeyDown(event);
+                context.update(0.0);
+            };
+            step();
+            step();
+            const std::vector<float> lefts = glyphsIn(blue);
+            const float beforeA = field->caretRect().origin.x;
+            const size_t indexBeforeA = field->getSelectionEnd();
+            step();
+            const float beforeSpace = field->caretRect().origin.x;
+            const bool caret = lefts.size() == 7 && indexBeforeA == 8 &&
+                               same(beforeA, lefts[5] - bearing(*sans, 'A')) && field->getSelectionEnd() == 5 &&
+                               same(beforeA - beforeSpace, sansNarrow);
+            if (!caret) {
+                std::printf(
+                    "    the caret at byte %d (8): %.2f, the A: %.2f; a step back to byte %d (5): %.2f (%.2f)\n",
+                    static_cast<int>(indexBeforeA),
+                    beforeA,
+                    lefts.size() == 7 ? lefts[5] - bearing(*sans, 'A') : 0.f,
+                    static_cast<int>(field->getSelectionEnd()),
+                    beforeA - beforeSpace,
+                    sansNarrow
+                );
+            }
+            report("the caret of a field stands where the text after it is drawn", caret);
+
+            PointerEvent mouse;
+            mouse.type = PointerType::Mouse;
+            mouse.button = PointerButton::Left;
+            // On the M.
+            mouse.position = Point(lefts.size() == 7 ? lefts[6] + 2.f : 0.f, field->caretRect().origin.y + 4.f);
+            for (int click = 0; click < 2; click++) {
+                context.handlePointerDown(mouse);
+                context.handlePointerUp(mouse);
+            }
+            if (field->getSelectionStart() != 8 || field->getSelectionEnd() != 10) {
+                std::printf(
+                    "    bytes %d to %d are taken (8 to 10)\n",
+                    static_cast<int>(field->getSelectionStart()),
+                    static_cast<int>(field->getSelectionEnd())
+                );
+            }
+            report(
+                "a double click takes the word beside it",
+                field->getSelectionStart() == 8 && field->getSelectionEnd() == 10
+            );
+        }
     }
 
     // What a press reaches (PandaUI::Context, View::setEnabled, View::contextMenu). A disabled view

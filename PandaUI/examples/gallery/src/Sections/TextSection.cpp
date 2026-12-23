@@ -63,6 +63,31 @@ void TextSection::addSubviews() {
         addSubview(example);
     }
     {
+        // The narrow no-break space (U+202F) a system puts into the time and the date it formats.
+        const std::string space = "\xE2\x80\xAF";
+        const std::string time = "10:41" + space + "AM";
+        const std::string date = "2026" + space + "\xD0\xB3."; // "2026 г."
+        auto example = std::make_shared<DemoExample>(
+            "No-break spaces",
+            "U+00A0 and U+202F: as wide as the face has them, the space of the face where it has none (Mono), and "
+            "never the end of a line."
+        );
+        example->addContent(makeText(time + "   " + date, Style::BodyFont, TextRole::Primary));
+        auto mono = makeText(time + "   " + date, Style::BodyFont, TextRole::Primary);
+        mono->setFont(mono->getFont().withFamily(FontFamily::Mono));
+        example->addContent(mono);
+        // The first line has room for the time up to its space: it goes to the next one whole.
+        auto box = std::make_shared<Panel>();
+        box->layout().setWidth(Length::points(84.f));
+        box->setBackgroundColor(Color(0x00000000));
+        auto wrapped = makeText("Updated " + time, Style::BodyFont, TextRole::Secondary);
+        wrapped->setNumberOfLines(0);
+        wrapped->layout().setFlexGrow(1.f);
+        box->addSubview(wrapped);
+        example->addContent(box);
+        addSubview(example);
+    }
+    {
         auto example = std::make_shared<DemoExample>("Ellipsis", "numberOfLines = 1 + TailEllipsis in a narrow block.");
         auto box = std::make_shared<Panel>();
         box->layout().setWidth(Length::points(220.f));

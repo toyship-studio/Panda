@@ -29,7 +29,8 @@ namespace {
     };
 
     CharacterClass characterClassFor(uint32_t codepoint) {
-        if (codepoint == ' ' || codepoint == '\t' || codepoint == '\n' || codepoint == '\r') {
+        if (codepoint == ' ' || codepoint == '\t' || codepoint == '\n' || codepoint == '\r' ||
+            Utf8::isNoBreakSpace(codepoint)) {
             return CharacterClass::Whitespace;
         }
         if ((codepoint >= 'a' && codepoint <= 'z') || (codepoint >= 'A' && codepoint <= 'Z')

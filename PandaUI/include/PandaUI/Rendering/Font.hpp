@@ -60,6 +60,9 @@ public:
 
     // Two-phase build for parallel loading: rasterizeFromMemory — pure CPU (thread-safe, no GPU),
     // createFromCpuAtlas — texture upload on the main thread. createFromMemory = the two glued together.
+    // The atlas holds what the face has of Latin, Cyrillic, the punctuation of U+2010–U+2027, the UI
+    // symbols and the narrow no-break space (U+202F). A no-break space the face has no glyph for is
+    // stored as the space of the face: it never comes from another face, and is never a '?'.
     static CpuAtlas rasterizeFromMemory(const void *data, uint32_t size, float pixelSize, int faceIndex = 0);
     static std::shared_ptr<FontAtlas>
     createFromCpuAtlas(CpuAtlas &&cpu, CreateAtlasTextureFn createTexture, void *userData);

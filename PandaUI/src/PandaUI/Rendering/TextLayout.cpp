@@ -32,8 +32,15 @@ namespace {
         return codepoint == '\n';
     }
 
+    // Where a line may end, the space staying on neither line. A no-break space is not one: the
+    // line goes on through it, and one a line ends with is kept.
     bool isWrappingWhitespace(uint32_t codepoint) {
         return codepoint == ' ' || codepoint == '\t';
+    }
+
+    // A space of either kind.
+    bool isSpace(uint32_t codepoint) {
+        return isWrappingWhitespace(codepoint) || Utf8::isNoBreakSpace(codepoint);
     }
 
     // A mark a line may end after, staying on it: the joints of a name or a path —
@@ -95,6 +102,12 @@ namespace {
         while (end > begin && isWrappingWhitespace(runs[end - 1].codepoint)) {
             --end;
         }
+        return end;
+    }
+
+    // Where a line is cut for the ellipsis: no space of either kind is left before the dots.
+    size_t trimTrailingSpaces(const std::vector<TextRun> &runs, size_t begin, size_t end) {
+        while (end > begin && isSpace(runs[end - 1].codepoint)) { --end; }
         return end;
     }
 
@@ -194,14 +207,14 @@ namespace {
         float letterSpacing
     ) {
         const size_t begin = slice.begin;
-        size_t end = trimTrailingWhitespace(runs, begin, slice.end);
+        size_t end = trimTrailingSpaces(runs, begin, slice.end);
         const float ellipsisWidth = widthOfText(font, ELLIPSIS, fontSize, letterSpacing);
 
         if (std::isfinite(maxWidth)) {
             const float availableWidth = std::max(0.f, maxWidth);
             while (end > begin && widthOfRuns(runs, begin, end) + ellipsisWidth > availableWidth) {
                 --end;
-                end = trimTrailingWhitespace(runs, begin, end);
+                end = trimTrailingSpaces(runs, begin, end);
             }
         }
 

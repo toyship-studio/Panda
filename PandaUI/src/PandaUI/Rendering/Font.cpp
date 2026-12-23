@@ -110,8 +110,11 @@ FontAtlas::CpuAtlas FontAtlas::rasterizeFromMemory(const void *data, uint32_t si
     std::vector<stbtt_packedchar> latinGlyphs(224);
     std::vector<stbtt_packedchar> cyrillicGlyphs(0x052F - 0x0400 + 1);
     std::vector<stbtt_packedchar> punctuationGlyphs(PUNCTUATION_LAST - PUNCTUATION_FIRST + 1);
-    std::vector<stbtt_packedchar> symbolGlyphs(UI_SYMBOLS.size());
-    std::vector<int> symbolCodepoints(UI_SYMBOLS.begin(), UI_SYMBOLS.end()); // stb takes a mutable list
+    // The characters packed one by one (stb takes a mutable list): the UI symbols, and the narrow
+    // no-break space, which stands outside the ranges too — the advance the face has for it.
+    std::vector<int> singleCodepoints(UI_SYMBOLS.begin(), UI_SYMBOLS.end());
+    singleCodepoints.push_back(static_cast<int>(Utf8::NARROW_NO_BREAK_SPACE));
+    std::vector<stbtt_packedchar> singleGlyphs(singleCodepoints.size());
 
     std::array<stbtt_pack_range, 4> ranges{};
     ranges[0].font_size = pixelSize;
@@ -127,9 +130,9 @@ FontAtlas::CpuAtlas FontAtlas::rasterizeFromMemory(const void *data, uint32_t si
     ranges[2].num_chars = static_cast<int>(punctuationGlyphs.size());
     ranges[2].chardata_for_range = punctuationGlyphs.data();
     ranges[3].font_size = pixelSize;
-    ranges[3].array_of_unicode_codepoints = symbolCodepoints.data(); // a sparse list instead of a range
-    ranges[3].num_chars = static_cast<int>(symbolGlyphs.size());
-    ranges[3].chardata_for_range = symbolGlyphs.data();
+    ranges[3].array_of_unicode_codepoints = singleCodepoints.data(); // a sparse list instead of a range
+    ranges[3].num_chars = static_cast<int>(singleGlyphs.size());
+    ranges[3].chardata_for_range = singleGlyphs.data();
 
     // The atlas is taken as small as is sufficient: with 1×1 oversampling the glyphs fit into 1024², which
     // saves 4× memory on the buffer/expansion/copy (the main cost of loading) compared to 2048².
@@ -168,9 +171,20 @@ FontAtlas::CpuAtlas FontAtlas::rasterizeFromMemory(const void *data, uint32_t si
         atlasDim, atlasDim
     );
     appendGlyphs(
-        cpu.glyphs, symbolGlyphs, [&](size_t i) { return static_cast<uint32_t>(symbolCodepoints[i]); }, fontInfo, atlasDim,
+        cpu.glyphs,
+        singleGlyphs,
+        [&](size_t i) { return static_cast<uint32_t>(singleCodepoints[i]); },
+        fontInfo,
+        atlasDim,
         atlasDim
     );
+    // A no-break space the face has no glyph for is the space of the face: its own gap and nothing
+    // drawn. Not the glyph of another face — a monospaced one keeps its columns (JetBrains Mono has
+    // no U+202F) — and not '?'. What measures a text and what draws it read this one entry.
+    if (const auto space = cpu.glyphs.find(' '); space != cpu.glyphs.end()) {
+        const Glyph glyph = space->second;
+        for (const uint32_t codepoint : Utf8::NO_BREAK_SPACES) { cpu.glyphs.try_emplace(codepoint, glyph); }
+    }
 
     cpu.rgbaPixels.resize(static_cast<size_t>(atlasDim) * atlasDim * 4);
     for (size_t i = 0; i < alphaPixels.size(); ++i) {

@@ -259,9 +259,10 @@ The reference implementation is `PandaEditor/src/UI/`. There are three layers:
   family installed on the machine (`Fern::Fonts`, the catalog of the system font folders), the
   bundled Inter Display and JetBrains Mono by default; a glyph the chosen face lacks is drawn from
   the bundled one (the fallback chain of `FontAtlas`: an atlas holds Latin, Cyrillic, general
-  punctuation and a list of UI symbols — arrows, key glyphs, ■ ▶ ●, ★ ☆, ✓ ✗ — and stores no glyph
-  for a codepoint the face does not have, so the chain is reached instead of a box), the size
-  scales every text through
+  punctuation, a list of UI symbols — arrows, key glyphs, ■ ▶ ●, ★ ☆, ✓ ✗ — and the narrow
+  no-break space, and stores no glyph for a codepoint the face does not have, so the chain is
+  reached instead of a box; a no-break space is the exception, a face without one keeps its own
+  space for it — `context/pandaui.md`, "Structure"), the size scales every text through
   `Context::textScale`, and a change re-measures the tree like a theme change
   (`Context::fontsChanged`). A font of the project is an asset (`FontAsset`): the font tab draws it
   with an atlas of its own (`EditorHost::assetFont`), games take it through `Bamboo::UI::font`

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -56,6 +57,18 @@ inline void append(std::string &text, uint32_t codepoint) {
         text.push_back(static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F)));
         text.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
     }
+}
+
+/// The spaces a line never ends at: the no-break space and the narrow one, which a system puts
+/// into the time and the date it formats (10:41 AM, 2026 г.). A space in every other way: as wide
+/// as the face has it — a face without the character gives it its own space (FontAtlas) —, nothing
+/// drawn, and the end of a word.
+constexpr uint32_t NO_BREAK_SPACE = 0x00A0;
+constexpr uint32_t NARROW_NO_BREAK_SPACE = 0x202F;
+constexpr std::array<uint32_t, 2> NO_BREAK_SPACES = {NO_BREAK_SPACE, NARROW_NO_BREAK_SPACE};
+
+inline bool isNoBreakSpace(uint32_t codepoint) {
+    return std::find(NO_BREAK_SPACES.begin(), NO_BREAK_SPACES.end(), codepoint) != NO_BREAK_SPACES.end();
 }
 
 /// A byte in the middle of a character: no character starts at it.

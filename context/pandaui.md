@@ -49,9 +49,22 @@ are applications on a backend, and `PandaUI/Readme.md` is the front page of its 
   one of the most important and complex parts of the library. A line ends at a space, or after a
   joint of a name or a path (`_`, `/`, `\`, a hyphen not before a digit, a point before a letter:
   `blocks_ | albedo.png`, `nightstand. | gltf`), the mark staying on the line; a word with no
-  such place is cut where the line is full. Every text is UTF-8 and an index into a text is an
-  index of a byte; one internal header reads and writes it (`src/PandaUI/Core/Utf8.hpp`), and a
-  byte that starts no character is drawn, and counted, as "?".
+  such place is cut where the line is full. A no-break space — U+00A0, and the narrow U+202F a
+  system puts into the time and the date it formats (`10:41 AM`, `2026 г.`) — is a space a line
+  never ends at. It is as wide as the face has it, and in a face without the character as wide
+  as the space of that face: its own gap, not the glyph of another face, so a monospaced face
+  keeps its columns (JetBrains Mono has no U+202F). Nothing is drawn for it, a line cut for its
+  ellipsis leaves no space of either kind before the dots, and a word of a field ends at it (a
+  double click). What measures a text and what draws it read one entry of the atlas
+  (`FontAtlas::resolveGlyph`), so the caret of a field stands where the text is drawn;
+  `PandaSmoke` ("a no-break space in a text") holds this on the two bundled faces. Every text is
+  UTF-8 and an index into a text is an index of a byte; one internal header reads and writes it
+  (`src/PandaUI/Core/Utf8.hpp`), and a byte that starts no character is drawn, and counted, as
+  "?". An atlas holds what `FontAtlas::rasterizeFromMemory` packs of a face: Latin
+  (U+0020–U+00FF), Cyrillic (U+0400–U+052F), the punctuation of U+2010–U+2027, the symbols of
+  hints and hotkeys, and U+202F. A character the face lacks comes from its fallback chain
+  (`FontAtlas::setFallback`); one outside those sets, or one nobody has, is drawn as the "?" of
+  the face.
 - Input: pointer events that know their type (mouse, touch, pen), hover, scroll, key, text input,
   focus, pointer capture. Hit testing is in the core (`View::hitTest`): the topmost view under
   the pointer takes it — where it is drawn, a scaled or turned view too ("the coordinates a

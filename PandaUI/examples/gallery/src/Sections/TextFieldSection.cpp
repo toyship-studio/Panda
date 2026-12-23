@@ -54,6 +54,26 @@ void TextFieldSection::addSubviews() {
         addSubview(example);
     }
     {
+        // A time and a date as a system formats them, with the narrow no-break space (U+202F).
+        const std::string space = "\xE2\x80\xAF";
+        const std::string text = "10:41" + space + "AM   2026" + space + "\xD0\xB3."; // "10:41 AM   2026 г."
+        auto example = std::make_shared<DemoExample>(
+            "No-break spaces",
+            "A formatted time and date: the caret passes U+202F as one character, a double click takes the word "
+            "beside it."
+        );
+        auto field = std::make_shared<TextField>(text);
+        field->setPlaceholder("Time and date");
+        field->layout().setWidth(Length::points(220.f));
+        example->addContent(field);
+        auto mono = std::make_shared<TextField>(text);
+        mono->setPlaceholder("Monospaced");
+        mono->setFont(Font::monospaced(Style::BodyFont));
+        mono->layout().setWidth(Length::points(220.f));
+        example->addContent(mono);
+        addSubview(example);
+    }
+    {
         auto example = std::make_shared<DemoExample>(
             "Features",
             "Selection: mouse drag, Shift+arrows, double/triple click, Cmd/Ctrl+A. "
