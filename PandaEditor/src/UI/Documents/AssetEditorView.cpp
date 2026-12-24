@@ -61,10 +61,10 @@ void AssetEditorView::addSubviews() {
     m_body = std::make_shared<ScrollView>();
     m_body->setScrollDirection(ScrollDirection::Vertical);
     m_body->layout().setFlexGrow(1.f);
-    m_body->getContentView()->layout().setFlexDirection(FlexDirection::Column);
-    m_body->getContentView()->layout().setAlignItems(Align::Center);
-    m_body->getContentView()->layout().setPadding(Edge::Horizontal, 12.f);
-    m_body->getContentView()->layout().setPadding(Edge::Vertical, 12.f);
+    m_body->layout().setFlexDirection(FlexDirection::Column);
+    m_body->layout().setAlignItems(Align::Center);
+    m_body->layout().setPadding(Edge::Horizontal, 12.f);
+    m_body->layout().setPadding(Edge::Vertical, 12.f);
     addSubview(m_body);
 
     // The form is a column of the width a form reads at, in the middle of a tab of any width (the
@@ -75,7 +75,7 @@ void AssetEditorView::addSubviews() {
     column->layout().setWidth(Length::percent(100.f));
     column->layout().setMaxWidth(Length::points(760.f));
     column->layout().setGap(6.f);
-    m_body->addContentSubview(column);
+    m_body->addSubview(column);
 
     m_name = std::make_shared<Label>("");
     m_name->setFont(Typo::Body.withWeight(FontWeight::Medium));

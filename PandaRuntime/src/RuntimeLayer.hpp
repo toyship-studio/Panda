@@ -29,6 +29,10 @@ public:
 
     // What the process answers with when the game has left: 0, or the verdict of a check run.
     static int exitCode();
+    // A game without its data has nothing to show: it leaves with the code of that (CheckRun) and
+    // says why first. The log is for who builds the game; who plays it gets a message of the
+    // system — not in a check run, where nobody is there to close it.
+    static void reportMissingData(const path_t &runtimeDataPath);
 
 private:
     void setupPersistentDataPath();

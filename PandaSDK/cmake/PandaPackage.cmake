@@ -109,6 +109,9 @@ function(panda_package)
         PANDA_PACKAGE_VERSION="${_PANDA_PACKAGE_VERSION}"
     )
     target_compile_features(${PANDA_PACKAGE_STATIC_TARGET} PRIVATE cxx_std_20)
+    # In the Xcode project of a game: Xcode warns of every conversion to a narrower number unless
+    # it is told not to, and the sources of a package are not the ones the game can change.
+    set_target_properties(${PANDA_PACKAGE_STATIC_TARGET} PROPERTIES XCODE_ATTRIBUTE_GCC_WARN_64_TO_32_BIT_CONVERSION NO)
     if (TARGET Panda)
         target_link_libraries(${PANDA_PACKAGE_STATIC_TARGET} PUBLIC Panda)
         set_property(GLOBAL APPEND PROPERTY PANDA_BUILTIN_MODULE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}) # to the SDK package

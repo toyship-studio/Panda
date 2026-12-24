@@ -299,8 +299,8 @@ D3D11: HLSL → [expand] → HLSL' is the cooked shader; D3DCompile at runtime (
   runtime. slangc is ALWAYS called with `-matrix-layout-column-major` (matrix parity with dxc;
   the flags are kept in sync between `cmake/shader_bake.cmake` and
   `MirenTools::compileHlslShaderToSpv`).
-- **slangc** comes as official Slang release binaries; assets are pinned for macOS (aarch64,
-  x86_64), Linux (x86_64) and Windows (x86_64). `scripts/fetch_shader_tools.sh` / `.ps1` download
+- **slangc** comes as official Slang release binaries; assets are pinned for macOS and Linux
+  (aarch64, x86_64) and Windows (x86_64). `scripts/fetch_shader_tools.sh` / `.ps1` download
   it into `Vendor/tools/slang/<platform>/<arch>/{bin,lib}` (the version and the sha256 are
   hardcoded; the folder is git-ignored). Symlink aliases are NOT copied: when bundling, the
   `copy_directory` command of CMake expanded them into full copies. The llvm library (~100 MB)

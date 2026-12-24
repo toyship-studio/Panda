@@ -1,0 +1,87 @@
+{
+    "library": "Bamboo",
+    "namespace": "Bamboo",
+    "abi": {
+        "version": 5,
+        "prefix": "bamboo",
+        "typePrefix": "BB",
+        "module": "CBamboo",
+        "handleMaker": "Internal::HandleAccess::make"
+    },
+    "imports": ["PandaUI"],
+    "adopt": [
+        {"namespace": "Fern::Net", "as": "Net", "reason": "Bamboo::Net is a thin layer over Fern::Net and uses its types as they are."},
+        {"namespace": "Foundation", "as": "", "reason": "The digest a download is checked with."},
+        {"namespace": "PandaAsync", "as": "Async", "reason": "Bamboo::Async names the types of the engine's scheduler as its own: the priority of a job, its context, its handle."}
+    ],
+    "headers": [
+        "Bamboo/Base.hpp",
+        "Bamboo/Script.hpp",
+        "Bamboo/ApplicationAPI.hpp",
+        "Bamboo/WorldAPI.hpp",
+        "Bamboo/EntityAPI.hpp",
+        "Bamboo/Key.hpp",
+        "Bamboo/Input.hpp",
+        "Bamboo/Logger.hpp",
+        "Bamboo/Math.hpp",
+        "Bamboo/Haptics.hpp",
+        "Bamboo/Components/TransformComponentAPI.hpp",
+        "Bamboo/Components/CameraComponentAPI.hpp",
+        "Bamboo/Components/DirectionalLightComponentAPI.hpp",
+        "Bamboo/Components/PointLightComponentAPI.hpp",
+        "Bamboo/Components/SkyComponentAPI.hpp",
+        "Bamboo/Components/SpriteRendererComponentAPI.hpp",
+        "Bamboo/Components/MeshComponentAPI.hpp",
+        "Bamboo/Assets/AssetManagerAPI.hpp",
+        "Bamboo/Assets/MaterialAPI.hpp",
+        "Bamboo/Assets/MeshAPI.hpp",
+        "Bamboo/Assets/TextureAPI.hpp",
+        "Bamboo/Assets/FontAPI.hpp",
+        "Bamboo/Net.hpp",
+        "Bamboo/UI/FontAPI.hpp",
+        "Bamboo/UI/TextureAPI.hpp",
+        "Bamboo/Async.hpp"
+    ],
+    "handles": ["EntityHandle", "TextureHandle", "MaterialHandle", "MeshHandle", "WorldHandle", "FontHandle"],
+    "values": [
+        "Net::RequestHandle",
+        "Net::Multipart",
+        "Net::TcpConnection",
+        "Net::TcpServer",
+        "Net::UdpSocket",
+        "Net::LocalAdvertisement",
+        "Net::LocalBrowser",
+        "Async::JobHandle",
+        "Async::Group"
+    ],
+    "borrowed": [
+        {"class": "Async::Context", "alive": "Async::Internal::isCurrentContext"}
+    ],
+    "worker": [
+        {"member": "Async::run", "parameter": "work", "reason": "The work of a job runs on a worker of the scheduler, not on the main thread."}
+    ],
+    "anyThread": [
+        {"namespace": "Math", "reason": "Arithmetic: nothing of the engine is touched."},
+        {"member": "Logger::log", "reason": "The log takes the lines of every thread."},
+        {"member": "Net::errorName", "reason": "A word for a number."},
+        {"member": "Async::isWorkerThread", "reason": "Asked on the thread it is asked about."}
+    ],
+    "protocols": ["Script"],
+    "exclude": [
+        {"header": "Bamboo/Bamboo.hpp", "reason": "The registration of script classes and of their fields in C++ (REGISTER_SCRIPT, PANDA_FIELD). A class of another language is registered through CBamboo/Scripts.h, by the module of its language."},
+        {"header": "Bamboo/ScriptRegistry/", "reason": "What the C++ registration of script classes is made of."},
+        {"header": "Bamboo/Allocator.hpp", "reason": "The shared pointers the C++ registration holds its scripts by, and the allocator behind them."},
+        {"header": "Bamboo/Internal/", "reason": "The guard of the main thread, for the code of the SDK itself."},
+        {"namespace": "Internal", "reason": "What the SDK calls by itself, not the code of a game."},
+        {"member": "EntityAPI::getScript", "reason": "A script of an entity by its C++ class. A language finds the scripts of its own classes by its module."},
+        {"member": "Logger::log(MessageType, const char *)", "reason": "The message as a C format with its arguments. A language formats the text by itself and logs it with log(type, message)."},
+        {"namespace": "Net::Internal", "reason": "What the SDK calls by itself, not the code of a game."},
+        {"member": "Net::bytesOf", "reason": "A view of the bytes of a C++ text. A language has the bytes of its own texts."},
+        {"member": "Net::textOf", "reason": "A C++ text of bytes. A language makes its own texts of bytes."},
+        {"namespace": "Async::Internal", "reason": "What the engine and the SDK call by themselves, not the code of a game."},
+        {"member": "Async::run(JobDesc, TWork, TComplete)", "reason": "The C++ form: the type of what work returns is deduced from a lambda. A language calls run(desc, work, complete) and carries the result in what its two functions share."},
+        {"member": "Async::run(TWork, TComplete)", "reason": "The C++ form: the type of what work returns is deduced from a lambda. A language calls run(desc, work, complete) and carries the result in what its two functions share."},
+        {"member": "Async::run(JobDesc, TWork)", "reason": "The C++ form: the type of what work returns is deduced from a lambda. A language calls run(desc, work, complete) and carries the result in what its two functions share."},
+        {"member": "Async::run(TWork)", "reason": "The C++ form: the type of what work returns is deduced from a lambda. A language calls run(desc, work, complete) and carries the result in what its two functions share."}
+    ]
+}

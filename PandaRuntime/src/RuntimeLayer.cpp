@@ -16,6 +16,7 @@
 
 #include <Foundation/GraphicsAPI.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -34,10 +35,29 @@ namespace Panda {
 
 namespace {
     int s_exitCode = 0;
-}
+
+    // The frames the process is asked to play as a check run; 0 — it is an ordinary one.
+    uint32_t checkRunFrames() {
+        const char *frames = std::getenv(CheckRun::FRAMES_VARIABLE);
+        return frames != nullptr ? static_cast<uint32_t>(std::max(std::atoi(frames), 0)) : 0;
+    }
+} // namespace
 
 int RuntimeLayer::exitCode() {
     return s_exitCode;
+}
+
+void RuntimeLayer::reportMissingData(const path_t &runtimeDataPath) {
+    const std::string where = runtimeDataPath.string();
+    LOG_ERROR("RUNTIME: The data of the game did not load from %s: the game leaves", where.c_str());
+    if (checkRunFrames() == 0) {
+        const std::string text =
+            "Its data did not load: the files of the game are missing or were made for another version of it. "
+            "Install the game again.\n\n" +
+            where;
+        Fern::showAlert("The game cannot start", text.c_str());
+    }
+    s_exitCode = CheckRun::EXIT_NO_DATA;
 }
 
 RuntimeLayer::RuntimeLayer(const path_t &runtimeDataPath)
@@ -86,19 +106,7 @@ void RuntimeLayer::onAttach() {
     beginCheckRun();
     m_projectLoader = F_NEW(Foundation::getAllocator(), RuntimeProjectLoader)();
     if (!m_projectLoader->load(m_runtimeDataPath, *m_assetHandler, *m_world)) {
-        // A game without its data has nothing to show: it leaves and says why, instead of
-        // staying as an empty window. The log is for who builds the game; who plays it gets a
-        // message of the system — not in a check run, where nobody is there to close it.
-        LOG_ERROR("RUNTIME: The data of the game did not load from %s: the game leaves", m_runtimeDataPath.string().c_str());
-        if (m_check.frames == 0) {
-            const std::string where = m_runtimeDataPath.string();
-            Fern::showAlert(
-                "The game cannot start",
-                ("Its data did not load: the files of the game are missing or were made for another version of it. "
-                 "Install the game again.\n\n" + where).c_str()
-            );
-        }
-        s_exitCode = CheckRun::EXIT_NO_DATA;
+        reportMissingData(m_runtimeDataPath);
         m_check.frames = 0;
         Application::get()->close();
         return;
@@ -153,9 +161,8 @@ void RuntimeLayer::onUpdate(double deltaTime) {
 /* ------------------------------ A check run ------------------------------ */
 
 void RuntimeLayer::beginCheckRun() {
-    const char *frames = std::getenv(CheckRun::FRAMES_VARIABLE);
-    if (frames == nullptr || std::atoi(frames) <= 0) { return; }
-    m_check.frames = static_cast<uint32_t>(std::atoi(frames));
+    m_check.frames = checkRunFrames();
+    if (m_check.frames == 0) { return; }
     if (const char *shot = std::getenv(CheckRun::SHOT_VARIABLE); shot != nullptr && shot[0] != '\0') {
         m_check.shotFile = shot;
     }

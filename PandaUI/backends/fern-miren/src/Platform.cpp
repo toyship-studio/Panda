@@ -90,6 +90,7 @@ bool translate(Fern::Event *event, Fern::Window &window, Point origin, Event &ou
         case Fern::EventType::MouseMoved: {
             const auto *mouse = static_cast<const Fern::MouseMovedEvent *>(event);
             out.type = EventType::PointerMove;
+            out.pointer.timestamp = event->time;
             out.pointer.type = PointerType::Mouse;
             out.pointer.position = local(static_cast<float>(mouse->x), static_cast<float>(mouse->y));
             out.pointer.delta = {static_cast<float>(mouse->dx), static_cast<float>(mouse->dy)};
@@ -101,6 +102,7 @@ bool translate(Fern::Event *event, Fern::Window &window, Point origin, Event &ou
             const auto *mouse = static_cast<const Fern::MouseKeyEvent *>(event);
             out.type =
                 event->type == Fern::EventType::MouseButtonPressed ? EventType::PointerDown : EventType::PointerUp;
+            out.pointer.timestamp = event->time;
             out.pointer.type = PointerType::Mouse;
             out.pointer.button = toPointerButton(mouse->button);
             out.pointer.position =
@@ -111,7 +113,9 @@ bool translate(Fern::Event *event, Fern::Window &window, Point origin, Event &ou
         case Fern::EventType::MouseScrolled: {
             const auto *scroll = static_cast<const Fern::MouseScrolledEvent *>(event);
             out.type = EventType::Scroll;
-            out.scroll.position = cursor();
+            out.scroll.timestamp = event->time;
+            out.scroll.position =
+                scroll->hasPosition ? local(static_cast<float>(scroll->x), static_cast<float>(scroll->y)) : cursor();
             out.scroll.delta = {static_cast<float>(scroll->xoffset), static_cast<float>(scroll->yoffset)};
             out.scroll.isTrackpad = scroll->isTrackpad;
             out.scroll.isMomentum = scroll->isMomentum;
@@ -123,6 +127,7 @@ bool translate(Fern::Event *event, Fern::Window &window, Point origin, Event &ou
         case Fern::EventType::TouchBegan: {
             const auto *touch = static_cast<const Fern::TouchBeganEvent *>(event);
             out.type = EventType::PointerDown;
+            out.pointer.timestamp = event->time;
             out.pointer.type = PointerType::Touch;
             out.pointer.pointerId = touch->id;
             out.pointer.position = local(touch->x, touch->y);
@@ -131,6 +136,7 @@ bool translate(Fern::Event *event, Fern::Window &window, Point origin, Event &ou
         case Fern::EventType::TouchMoved: {
             const auto *touch = static_cast<const Fern::TouchMovedEvent *>(event);
             out.type = EventType::PointerMove;
+            out.pointer.timestamp = event->time;
             out.pointer.type = PointerType::Touch;
             out.pointer.pointerId = touch->id;
             out.pointer.position = local(touch->x, touch->y);
@@ -139,6 +145,7 @@ bool translate(Fern::Event *event, Fern::Window &window, Point origin, Event &ou
         case Fern::EventType::TouchEnded: {
             const auto *touch = static_cast<const Fern::TouchEndedEvent *>(event);
             out.type = EventType::PointerUp;
+            out.pointer.timestamp = event->time;
             out.pointer.type = PointerType::Touch;
             out.pointer.pointerId = touch->id;
             return true;
@@ -237,7 +244,7 @@ void Platform::syncViewport() {
     const Fern::Size size = m_window->getSize();
     const Fern::Size dpi = m_window->getDpi();
     const Fern::EdgeInsets insets = m_window->getSafeAreaInsets();
-    m_context->setSafeAreaInsets({insets.top, insets.left, insets.right, insets.bottom});
+    m_context->setSafeAreaInsets({insets.top, insets.left, insets.bottom, insets.right});
     m_context->updateViewportSize(
         {static_cast<float>(size.width), static_cast<float>(size.height)},
         {static_cast<float>(dpi.width), static_cast<float>(dpi.height)}

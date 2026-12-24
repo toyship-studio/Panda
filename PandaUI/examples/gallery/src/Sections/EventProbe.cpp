@@ -41,20 +41,20 @@ void EventProbe::setupLayout() {
 
 void EventProbe::setupStyle() {
     const Theme &t = Theme::current();
-    surface().setCornerRadius(Style::CardRadius);
-    surface().setBorderWidth(1.f);
-    surface().setBorderColor(m_focused ? t.focusRing : t.border);
-    setBackgroundColor(hasControlState(ControlState::Hovered) ? t.controlHover : t.control);
+    layer().setCornerRadius(Style::CardRadius);
+    layer().setBorderWidth(1.f);
+    layer().setBorderColor(m_focused ? t.focusRing : t.border);
+    setBackgroundColor(hasState(ControlState::Hovered) ? t.controlHover : t.control);
     m_hint->setTextRole(TextRole::Secondary);
 }
 
 bool EventProbe::pointerDown(PointerEvent &event) {
-    if (m_onEvent) { m_onEvent("pointerDown " + point(event.position)); }
+    if (m_onEvent) { m_onEvent("pointerDown " + point(event.locationInView(this))); }
     return true;
 }
 
 bool EventProbe::pointerUp(PointerEvent &event) {
-    if (m_onEvent) { m_onEvent("pointerUp " + point(event.position)); }
+    if (m_onEvent) { m_onEvent("pointerUp " + point(event.locationInView(this))); }
     return true;
 }
 

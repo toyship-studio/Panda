@@ -67,13 +67,17 @@ public:
     bool isScriptsBuildBehind();
     // The file of the script library of the open project (it is there once the scripts were built).
     path_t scriptsLibraryPath();
-    // The source file a script class is registered in (REGISTER_SCRIPT(Name)), found in the
-    // Scripts folder of the project; empty — no file registers it. The sources are read once and
-    // again after the script build is loaded: the files may have moved by then.
+    // The source file a script class is declared in — found in the Scripts folder of the project
+    // the way its language says (REGISTER_SCRIPT(Name) in C++; "scriptClass" of the language.json);
+    // empty — no file declares it. The sources are read once and again after the script build is
+    // loaded: the files may have moved by then.
     path_t scriptSource(const std::string &className);
     void closeProject();
-    // A new project of the template, named `name`, in `path`, opened (false — see openProject).
-    bool createProject(const std::string &name, const path_t &path, std::string *problem = nullptr);
+    // A new project of the template, named `name`, in `path`, written in `language` (an id of
+    // ProjectLanguages), opened; false — `problem` says why (ProjectCreator, openProject).
+    bool createProject(
+        const std::string &name, const path_t &path, const std::string &language, std::string *problem = nullptr
+    );
     // The session of the open project (.Panda/session.json): the worlds are the documents' to
     // say when it is written; what the Export window is set to, the folder of the Content Browser
     // and the choice of the Play menu are kept here as they are chosen.

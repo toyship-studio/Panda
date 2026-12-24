@@ -26,6 +26,7 @@ $configureArgs = @(
     "-B", $buildDir,
     "-DCMAKE_BUILD_TYPE=Debug",
     "-DPANDA_EDITOR_API=OFF",
+    "-DPANDA_SDK_LANGUAGES=$($env:PANDA_SDK_LANGUAGES)",
     "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
 ) + $generatorInfo.Args
 

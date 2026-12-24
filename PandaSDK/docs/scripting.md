@@ -1,8 +1,10 @@
 # Scripting
 
-Scripts are C++ classes in `Scripts/<ProjectName>/src/`; they are built into a dynamic library
-and loaded by the editor/runtime. The entry points and the API are PandaSDK (the `Bamboo/*`
-headers).
+Scripts are the code of a game: classes in `Scripts/<ProjectName>/src/`, built into a dynamic
+library the editor loads and linked into an exported game. The API is PandaSDK (the `Bamboo/*`
+headers). This page writes them in C++, the language of a project unless the project says
+otherwise; a project in another language has the same scripts in other words
+([The language of a project](#the-language-of-a-project)).
 
 ## Script skeleton
 
@@ -159,6 +161,11 @@ of the script from the world, and a field the world does not list is written as 
 initializer in the class (`float speed = 2.f`) is therefore not a default — it only documents a
 sensible value.
 
+A value belongs to the name of its field. A field that was renamed, removed or given another type
+loses its value with the build that brings the change. Until that build nothing is lost: a world
+that came together with new scripts can be opened, edited and saved before they are built, and
+the inspector names the values that wait for the build.
+
 An edit in the inspector during Play is written into the running script at once, so a value read
 in `update` can be tuned while the game runs; a value used only in `start` has to be applied
 again by the script. Play runs on a copy of the world: Stop brings the values back, and Save
@@ -190,6 +197,59 @@ This is where an agent takes the exact `name`/`fieldId`/`type` for binding value
 (see world-format.md) — there is no need to compute `fieldId` by hand. A list field has
 `"list": true` next to the type of one of its values. The file does not exist until the scripts
 have been loaded in the editor at least once.
+
+## The language of a project
+
+A project is written in one language. It is chosen when the project is made (New Project,
+**Language**) and written in `.Panda/project.json` as `"language"`; a project without the line
+is in C++. The scripts, the screens of the game and everything else the project compiles are in
+that language: a project is not written in two.
+
+| `"language"` | A script is | Its fields | Page |
+| --- | --- | --- | --- |
+| `cpp` | a class that derives from `Bamboo::Script`, named by `REGISTER_SCRIPT` | `PANDA_FIELD` | this one |
+| `c` | a structure described with `PANDA_SCRIPT` | `PANDA_FIELD(member, KIND)` | [C](scripting-c.md) |
+| `swift` | a class that derives from `Script` | `@Field var` | [Swift](scripting-swift.md) |
+| `rust` | a structure that implements `Script` | `script!(Type { members })` | [Rust](scripting-rust.md) |
+| `zig` | a structure that `scripts` of `src/root.zig` lists | `pub const fields` | [Zig](scripting-zig.md) |
+
+What this page says of a script holds in every language: when each method is called, what a
+field may hold, that the world is the only source of its value, what the inspector does with
+it, the manifest and the build. The names are those of the C++ API in the case of the language
+— `Bamboo::WorldAPI::findByTag` is `WorldAPI.findByTag` in Swift, `WorldAPI::find_by_tag` in
+Rust, `bamboo_world_api_find_by_tag` in C and, as it reads the headers of C, in Zig — and the
+interface of a game is PandaUI in each of them ([The UI of a game](ui.md)).
+
+The editor offers the languages its PandaSDK is packaged with (the folders of `languages/` in
+the package; `PANDA_SDK_LANGUAGES` when the SDK is built from the sources of the engine), and
+the form says when the tool of a language is not on the machine: the Swift compiler, cargo,
+zig.
+C++ is always there, and a project in C++ meets nothing of the others.
+
+The languages besides C++ call the engine through its C form, written by the build of the SDK
+from a description of the C++ API. All of the API is there — the game API, the API of the
+modules and the interface: the build of the SDK stops at a function that has no form in C and
+no reason to be left out. What stays in C++ alone is what has no meaning outside it:
+
+- `EntityAPI::getScript` — the script of another entity by its C++ class. A script of another
+  entity is reached by what the language has: an object the scripts share, a list they keep;
+- the forms of `Async::run` that take the type of a result from a lambda, and `Logger::log` with
+  a C format: a language carries the result of a job in what its two functions share, and
+  formats a line of the log itself.
+
+A view of one's own — it draws by itself, takes the pointer and the keys itself, says its own
+size — and a button, a slider or any other widget with a behaviour of its own are written in
+every language (the page of the language, "A view of one's own"). Of the classes of the
+interface a project derives from, two are left to C++: the layout of a collection
+(`CollectionViewLayout`) and a view that takes typed text (`TextInput`).
+
+A project in any of the languages is built for every platform a game of the engine is built
+for — macOS, Windows, Linux, iOS — by the tool of the language for that platform: Swift 6.2 or
+newer (Xcode 26 on a Mac, a toolchain of [swift.org](https://www.swift.org/install/) on Linux and
+Windows), cargo with the standard library of the platform (`rustup target add <target>`, the
+message of the build names it), zig 0.17, which builds for any of them from any machine. The
+pages of the languages say what each needs. The builds for Windows are written by the rules of
+each toolchain and have not been run on a Windows machine yet.
 
 ## Build and reload
 

@@ -17,7 +17,7 @@ GameViewportView::GameViewportView() {
     // The frame fills the tab 1:1 (the surface is rendered at the panel size), does not intercept clicks.
     m_image = std::make_shared<ImageView>();
     m_image->setUserInteractionEnabled(false);
-    m_image->setContentMode(ImageContentMode::Stretch);
+    m_image->setContentMode(ImageContentMode::ScaleToFill);
     m_image->layout().setPositionType(PositionType::Absolute);
     m_image->layout().setPosition(Edge::Left, Length::points(0.f));
     m_image->layout().setPosition(Edge::Top, Length::points(0.f));
@@ -45,8 +45,8 @@ GameViewportView::GameViewportView() {
 }
 
 void GameViewportView::setTexture(TextureHandle texture, bool flipVertical) {
-    m_image->setTexture(texture);
-    m_image->setFlipVertical(flipVertical);
+    m_image->setImage(texture);
+    m_image->setFlippedVertical(flipVertical);
     m_image->setHidden(!texture.isValid());
 }
 

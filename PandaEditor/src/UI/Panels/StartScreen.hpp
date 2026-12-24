@@ -25,6 +25,16 @@ struct StartScreenRecentProject {
     }
 };
 
+// A language a new project may be written in: one of the SDK of the editor.
+struct StartScreenLanguage {
+    std::string title;
+    std::string notice; // what this machine lacks to build a project in it; empty — nothing
+
+    bool operator==(const StartScreenLanguage &other) const {
+        return title == other.title && notice == other.notice;
+    }
+};
+
 enum class StartScreenMode {
     RecentProjects,
     NewProject,
@@ -36,6 +46,9 @@ struct StartScreenModel {
     std::string statusText = "Select a project or create a new one.";
     std::string newProjectName = "UntitledGame";
     std::string newProjectLocation;
+    // The languages of the form of a new project, the default one first; the form asks for one
+    // where there is a choice.
+    std::vector<StartScreenLanguage> languages;
     UpdateIndicatorModel update; // the editor updater, shown in the sidebar
 };
 
@@ -48,7 +61,9 @@ public:
     virtual void startScreenDidRequestOpenProjectDialog() = 0;
     virtual void startScreenDidRequestOpenRecentProject(size_t index) = 0;
     virtual void startScreenDidRequestRemoveRecentProject(size_t index) = 0;
-    virtual void startScreenDidRequestCreateProject(const std::string &name, const std::string &location) = 0;
+    // `language` — an index of StartScreenModel::languages.
+    virtual void
+    startScreenDidRequestCreateProject(const std::string &name, const std::string &location, size_t language) = 0;
     virtual void startScreenDidCancelProjectCreation() = 0;
     virtual void startScreenDidRequestChooseProjectLocation() = 0;
     virtual void startScreenDidActivateUpdate() = 0;
@@ -75,6 +90,7 @@ private:
     void rebuildContent();
     void buildRecentProjects();
     void buildNewProjectForm();
+    void showLanguageNotice(); // of the language the form has chosen
 
     std::shared_ptr<PandaUI::Label> makeLabel(
         const std::string &text, float fontSize, PandaUI::FontWeight weight = PandaUI::FontWeight::Regular,
@@ -96,6 +112,9 @@ private:
     // picker) — see setModel.
     std::shared_ptr<PandaUI::TextField> m_nameField;
     std::shared_ptr<PandaUI::TextField> m_locationField;
+    std::shared_ptr<PandaUI::View> m_languageNotice;
+    std::shared_ptr<PandaUI::Label> m_languageNoticeLabel;
+    size_t m_language = 0; // the choice of the form: kept through a rebuild of the content
 };
 
 // CONTROLLER: owns the start screen model and implements the intents of the View. The start
@@ -121,7 +140,7 @@ public:
     void startScreenDidRequestOpenProjectDialog() override;
     void startScreenDidRequestOpenRecentProject(size_t index) override;
     void startScreenDidRequestRemoveRecentProject(size_t index) override;
-    void startScreenDidRequestCreateProject(const std::string &name, const std::string &location) override;
+    void startScreenDidRequestCreateProject(const std::string &name, const std::string &location, size_t language) override;
     void startScreenDidCancelProjectCreation() override;
     void startScreenDidRequestChooseProjectLocation() override;
     void startScreenDidActivateUpdate() override;

@@ -89,7 +89,7 @@ void ModalSection::addSubviews() {
             if (!context) { return; }
             auto card = std::make_shared<Panel>();
             card->setBackgroundColor(ThemeColor::surface);
-            card->surface().setCornerRadius(10.f);
+            card->layer().setCornerRadius(10.f);
             card->layout().setFlexDirection(FlexDirection::Row);
             card->layout().setPadding(16.f);
             card->layout().setGap(8.f);
@@ -99,7 +99,7 @@ void ModalSection::addSubviews() {
             for (const char *title : {"Alpha", "Beta", "Gamma"}) {
                 auto option = std::make_shared<Button>(title);
                 option->setOnClick([result, modalPtr](Button &picked) {
-                    result->setText("Result: " + picked.getText());
+                    result->setText("Result: " + picked.getCurrentTitle());
                     modalPtr->dismiss();
                 });
                 card->addSubview(option);

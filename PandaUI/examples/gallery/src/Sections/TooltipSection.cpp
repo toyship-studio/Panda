@@ -41,7 +41,7 @@ void TooltipSection::addSubviews() {
     }
     {
         auto example = std::make_shared<DemoExample>("On any element", "Any View has setTooltip.");
-        auto toggle = std::make_shared<Toggle>();
+        auto toggle = std::make_shared<Switch>();
         toggle->setTooltip("Mode switch");
         auto slider = std::make_shared<Slider>();
         slider->layout().setWidth(Length::points(160.f));

@@ -50,14 +50,14 @@ namespace {
             m_iconBox->layout().setSize({Ic::RowSize, Ic::RowSize});
             m_iconBox->layout().setFlexShrink(0.f);
             m_icon = std::make_shared<ImageView>();
-            m_icon->setContentMode(ImageContentMode::Fit);
+            m_icon->setContentMode(ImageContentMode::ScaleAspectFit);
             m_icon->setUserInteractionEnabled(false);
             m_icon->layout().setSize({Ic::RowSize, Ic::RowSize});
             m_iconBox->addSubview(m_icon);
             m_added = std::make_shared<ImageView>();
-            m_added->setContentMode(ImageContentMode::Fit);
+            m_added->setContentMode(ImageContentMode::ScaleAspectFit);
             m_added->setUserInteractionEnabled(false);
-            m_added->setTexture(icons().get(Ic::Plus));
+            m_added->setImage(icons().get(Ic::Plus));
             m_added->setTintColor(ThemeColor::accentText);
             m_added->layout().setPositionType(PositionType::Absolute);
             m_added->layout().setPosition(Edge::Right, Length::points(-4.f));
@@ -80,7 +80,7 @@ namespace {
             const bool hidden = name == nullptr;
             m_iconBox->setCollapsed(hidden);
             if (!hidden) {
-                m_icon->setTexture(icons().get(name));
+                m_icon->setImage(icons().get(name));
                 m_icon->setTintColor(placed ? ThemeColor::accentText : ThemeColor::textMuted);
             }
             if (placed) {

@@ -16,7 +16,7 @@ class Panel;
 // Context; it is usually not created manually.
 // The look of the hover tooltips (the context shows them; there is no instance to style).
 struct TooltipAppearance {
-    SurfaceStyle bubble{ThemeColor::surface, ThemeColor::border}; // the radius and the shadow are the popover elevation
+    LayerStyle bubble{ThemeColor::surface, ThemeColor::border}; // the radius and the shadow are the popover elevation
     Font font = Font(14.f);
     ThemeColor text = ThemeColor::textPrimary;
     float paddingX = Spacing::md;
@@ -35,9 +35,10 @@ public:
         accessibility.role = "tooltip";
     }
 
-private:
-    void viewDidCalculateLayout() override;
+protected:
+    void layoutSubviews() override;
 
+private:
     std::shared_ptr<Panel> m_bubble;
     float m_anchorGap;
     Rect m_anchor;

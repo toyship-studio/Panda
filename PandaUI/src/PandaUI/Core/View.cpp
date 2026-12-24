@@ -9,38 +9,34 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <memory>
+#include <stdexcept>
+#include <utility>
 
 namespace PandaUI {
 
 namespace {
 
-    float resolveMeasuredSize(float measured, float available, YGMeasureMode mode) {
-        switch (mode) {
-            case YGMeasureModeExactly:
-                return available;
-            case YGMeasureModeAtMost:
-                return std::min(measured, available);
-            case YGMeasureModeUndefined:
-                return measured;
-        }
-        return measured;
+    const TransactionRef &noTransaction() {
+        static const TransactionRef none;
+        return none;
     }
 
-    YGSize
-    measureView(YGNodeConstRef node, float width, YGMeasureMode widthMode, float height, YGMeasureMode heightMode) {
-        auto *view = static_cast<View *>(YGNodeGetContext(node));
-        if (!view) { return {0.f, 0.f}; }
-
-        Size availableSize;
-        availableSize.width = widthMode == YGMeasureModeUndefined ? 0.f : width;
-        availableSize.height = heightMode == YGMeasureModeUndefined ? 0.f : height;
-
-        const Size measuredSize = view->intrinsicContentSize(availableSize);
-        return {
-            resolveMeasuredSize(measuredSize.width, width, widthMode),
-            resolveMeasuredSize(measuredSize.height, height, heightMode),
+    // A frame on whole points, as the layout puts it there: each edge goes to the nearest one. Of a
+    // view that says its size (YGNodeTypeText) no part of a point is cut off.
+    Rect onWholePoints(Rect frame, bool isText) {
+        const auto place = [isText](float start, float size, float &from, float &length) {
+            const auto nearest = [](float value) { return std::floor(value + 0.5f); };
+            const float end = start + size;
+            from = isText ? std::floor(start) : nearest(start);
+            const float to = !isText ? nearest(end) : size == std::floor(size) ? std::floor(end) : std::ceil(end);
+            length = to - from;
         };
+        Rect placed;
+        place(frame.origin.x, frame.size.width, placed.origin.x, placed.size.width);
+        place(frame.origin.y, frame.size.height, placed.origin.y, placed.size.height);
+        return placed;
     }
 
 } // namespace
@@ -52,13 +48,12 @@ View::View(Rect frame)
     : m_frame(frame)
     , m_offset()
     , m_layout(this)
-    , m_surface(this)
+    , m_layer(this)
     , m_internal(std::make_unique<ViewInternal>())
     , m_superview(nullptr)
     , m_context(nullptr)
     , m_needsLayout(true)
     , m_laidOut(false)
-    , m_enteredNow(false)
     , m_isHidden(false)
     , m_isCollapsed(false)
     , m_isEnabled(true)
@@ -70,9 +65,9 @@ View::View(Rect frame)
     , m_cursor(Cursor::Inherit)
     , m_themeGeneration(themeGeneration()) { // built against the current theme
     m_internal->ref = YGNodeNew();
-    configureYogaNode();
-    if (frame.size.width != 0.f || frame.size.height != 0.f) { layoutSetSize(frame.size); }
-    if (frame.origin.x != 0.f || frame.origin.y != 0.f) { layoutSetOrigin(frame.origin); }
+    YGNodeSetContext(m_internal->ref, this);
+    updateMeasure();
+    if (!frame.isZero()) { setFrame(frame); }
 }
 
 View::~View() {
@@ -86,7 +81,9 @@ View::~View() {
     m_context = nullptr; // nothing of a view that is gone comes or goes by a transition
     removeAllSubviews();
     if (m_internal && m_internal->ref) {
+        if (m_internal->content) { YGNodeFree(m_internal->content); }
         YGNodeFree(m_internal->ref);
+        m_internal->content = nullptr;
         m_internal->ref = nullptr;
     }
 }
@@ -101,21 +98,52 @@ void View::updateHierarchy(double deltaTime) {
     }
 }
 
-void View::layoutSetSize(Size size) {
-    m_layout.setSize(size);
-}
-
-void View::layoutSetOrigin(Point point) {
-    m_layout.setPosition(Edge::Left, Length::points(point.x));
-    m_layout.setPosition(Edge::Top, Length::points(point.y));
-}
-
-void View::layoutSetAbsolute() {
+void View::setFrame(Rect frame) {
+    m_internal->centered = false;
     m_layout.setPositionType(PositionType::Absolute);
+    m_layout.setPosition(Edge::Left, frame.origin.x);
+    m_layout.setPosition(Edge::Top, frame.origin.y);
+    m_layout.setSize(frame.size);
+    takeFrame(onWholePoints(frame, YGNodeGetNodeType(m_internal->ref) == YGNodeTypeText));
 }
 
-void View::layoutSetInsetsFromParent(EdgeInsets insets) {
-    m_layout.setInsets(insets);
+void View::takeFrame(Rect frame) {
+    const Rect before = std::exchange(m_frame, frame);
+    if (m_laidOut) { frameChanged(before, enteredNow() ? noTransaction() : Animator::currentAnimated()); }
+}
+
+void View::frameChanged(Rect before, const TransactionRef &transaction) {
+    if (m_context == nullptr || (transaction == nullptr && m_presentation == nullptr)) { return; }
+    const bool moved = before.origin.x != m_frame.origin.x || before.origin.y != m_frame.origin.y ||
+                       before.size.width != m_frame.size.width || before.size.height != m_frame.size.height;
+    if (moved) { m_context->m_animator->frameChanged(*this, before, m_frame, transaction); }
+}
+
+void View::setCenter(Point center) {
+    m_layout.setPositionType(PositionType::Absolute);
+    // The layout is asked for the point itself, and the frame it gives is moved back by half of
+    // its size (applyCalculatedLayout): the size is whatever the layout makes it.
+    m_layout.setPosition(Edge::Left, center.x);
+    m_layout.setPosition(Edge::Top, center.y);
+    m_internal->centered = true;
+    m_internal->centerX = center.x;
+    m_internal->centerY = center.y;
+    setNeedsLayout();
+    takeFrame(Rect(m_internal->centeredOrigin(m_frame.size), m_frame.size));
+}
+
+Point ViewInternal::centeredOrigin(Size size) const {
+    return Point(std::round(centerX - size.width * 0.5f), std::round(centerY - size.height * 0.5f));
+}
+
+void View::layoutIfNeeded() {
+    if (m_context) {
+        m_context->layoutIfNeeded();
+        return;
+    }
+    View *top = this;
+    while (top->m_superview != nullptr) { top = top->m_superview; }
+    for (int pass = 0; pass < Context::LAYOUT_PASSES && top->m_needsLayout; ++pass) { top->calculateLayout(nullptr); }
 }
 
 void View::addSubview(std::shared_ptr<View> view) {
@@ -124,16 +152,10 @@ void View::addSubview(std::shared_ptr<View> view) {
 
 void View::insertSubview(std::shared_ptr<View> view, size_t index) {
     assert(view != nullptr && "INVALID NODE");
-    assert(view.get() != this && "VIEW CANNOT BE ADDED TO ITSELF");
-    // A measure-leaf cannot have children: a view with an intrinsic content size (Label/TextField, etc.)
-    // installs a Yoga measure function, and Yoga forbids children on such nodes. Without this assert the
-    // result is an obscure runtime crash std::logic_error("Nodes with measure functions cannot have children")
-    // when the child is inserted below (YGNodeInsertChild). Icons/accessories/chips go into a wrapper
-    // container, not into the field.
-    assert(
-        !(m_internal && m_internal->usesIntrinsicContentSize) &&
-        "VIEW WITH INTRINSIC CONTENT SIZE (measure-leaf: Label/TextField) CANNOT HAVE CHILDREN — wrap it in a container view"
-    );
+    // The tree would be a circle, which has no end: thrown in every build, as a UIView does.
+    if (isDescendantOf(*view)) {
+        throw std::invalid_argument("a view cannot be a subview of itself or of a view inside it");
+    }
     if (view->m_superview == this) {
         // Its own subview: only the order changes. It was not taken out, so nothing of it is
         // forgotten, and the layout moves it from where it is.
@@ -143,8 +165,8 @@ void View::insertSubview(std::shared_ptr<View> view, size_t index) {
         if (from == index) { return; }
         m_subviews.erase(it);
         m_subviews.insert(m_subviews.begin() + static_cast<std::ptrdiff_t>(index), view);
-        YGNodeRemoveChild(m_internal->ref, view->m_internal->ref);
-        YGNodeInsertChild(m_internal->ref, view->m_internal->ref, index);
+        YGNodeRemoveChild(m_internal->container(), view->m_internal->ref);
+        YGNodeInsertChild(m_internal->container(), view->m_internal->ref, index);
         if (m_presentation) {
             Animator::subviewRemoved(*m_presentation, from);
             Animator::subviewInserted(*m_presentation, index);
@@ -157,12 +179,76 @@ void View::insertSubview(std::shared_ptr<View> view, size_t index) {
     m_subviews.insert(m_subviews.begin() + static_cast<std::ptrdiff_t>(index), view);
     view->m_superview = this;
     view->setContext(m_context);
-    YGNodeInsertChild(m_internal->ref, view->m_internal->ref, index);
+    updateMeasure();
+    YGNodeInsertChild(m_internal->container(), view->m_internal->ref, index);
     if (m_presentation) { Animator::subviewInserted(*m_presentation, index); }
     setNeedsLayout();
     if (m_context && view->isShown()) {
         m_context->m_animator->appeared(*view, Animator::Change::Subview, Animator::current());
     }
+    view->didMoveToSuperview();
+}
+
+void View::insertSubviewAbove(std::shared_ptr<View> view, const View &sibling) {
+    const auto place = std::find_if(m_subviews.begin(), m_subviews.end(), [&sibling](const auto &subview) {
+        return subview.get() == &sibling;
+    });
+    if (place == m_subviews.end() || view.get() == &sibling) {
+        if (view.get() != &sibling) { addSubview(std::move(view)); }
+        return;
+    }
+    size_t index = static_cast<size_t>(place - m_subviews.begin()) + 1;
+    // A subview that lies below the sibling leaves its place first: the sibling moves down by one.
+    if (view->m_superview == this) {
+        const auto own = std::find(m_subviews.begin(), m_subviews.end(), view);
+        if (own < place) { index -= 1; }
+    }
+    insertSubview(std::move(view), index);
+}
+
+void View::insertSubviewBelow(std::shared_ptr<View> view, const View &sibling) {
+    const auto place = std::find_if(m_subviews.begin(), m_subviews.end(), [&sibling](const auto &subview) {
+        return subview.get() == &sibling;
+    });
+    if (place == m_subviews.end() || view.get() == &sibling) {
+        if (view.get() != &sibling) { addSubview(std::move(view)); }
+        return;
+    }
+    size_t index = static_cast<size_t>(place - m_subviews.begin());
+    if (view->m_superview == this) {
+        const auto own = std::find(m_subviews.begin(), m_subviews.end(), view);
+        if (own < place) { index -= 1; }
+    }
+    insertSubview(std::move(view), index);
+}
+
+void View::bringSubviewToFront(const View &view) {
+    const auto place = std::find_if(m_subviews.begin(), m_subviews.end(), [&view](const auto &subview) {
+        return subview.get() == &view;
+    });
+    if (place != m_subviews.end()) { insertSubview(*place, m_subviews.size()); }
+}
+
+void View::sendSubviewToBack(const View &view) {
+    const auto place = std::find_if(m_subviews.begin(), m_subviews.end(), [&view](const auto &subview) {
+        return subview.get() == &view;
+    });
+    if (place != m_subviews.end()) { insertSubview(*place, 0); }
+}
+
+bool View::isDescendantOf(const View &view) const {
+    for (const View *each = this; each != nullptr; each = each->m_superview) {
+        if (each == &view) { return true; }
+    }
+    return false;
+}
+
+std::shared_ptr<View> View::viewWithTag(int tag) {
+    if (m_tag == tag) { return shared_from_this(); }
+    for (const auto &subview : m_subviews) {
+        if (std::shared_ptr<View> found = subview->viewWithTag(tag)) { return found; }
+    }
+    return nullptr;
 }
 
 void View::setContext(Context *context) {
@@ -174,7 +260,6 @@ void View::setContext(Context *context) {
         m_presentation.reset();
     }
     m_laidOut = false;
-    m_enteredNow = false;
     m_context = context;
     // The theme changed while this view was out of the tree (a hidden root, a replaced tab content):
     // it catches up now, before anyone sees it. Each subview checks itself in the recursion.
@@ -182,7 +267,7 @@ void View::setContext(Context *context) {
     for (const auto &subview : m_subviews) {
         if (subview) { subview->setContext(context); }
     }
-    if (m_context) { contextAttached(); }
+    didMoveToWindow();
 }
 
 void View::restyle() {
@@ -211,47 +296,36 @@ void View::detachSubview(View *view, bool animated) {
         m_context->m_animator->disappearing(*view, Animator::Change::Subview, Animator::current());
     }
     Context::forgetViewInAllContexts(view);
-    YGNodeRemoveChild(m_internal->ref, view->m_internal->ref);
+    YGNodeRemoveChild(m_internal->container(), view->m_internal->ref);
     view->m_superview = nullptr;
     view->setContext(nullptr);
+    const std::shared_ptr<View> held = std::move(*it); // it hears of it while it is there
     const size_t index = static_cast<size_t>(it - m_subviews.begin());
     m_subviews.erase(it);
+    updateMeasure();
     if (m_presentation) { Animator::subviewRemoved(*m_presentation, index); }
     setNeedsLayout();
+    held->didMoveToSuperview();
 }
 
 void View::removeAllSubviews() {
-    if (!m_internal || !m_internal->ref) {
-        for (auto &subview : m_subviews) {
-            if (!subview) { continue; }
-            subview->m_superview = nullptr;
-            subview->setContext(nullptr);
-        }
-        m_subviews.clear();
-        return;
-    }
-
     if (m_context) {
         Animator &animator = *m_context->m_animator;
         for (const auto &subview : m_subviews) {
-            if (subview && subview->isShown()) {
-                animator.disappearing(*subview, Animator::Change::Subview, Animator::current());
-            }
+            if (subview->isShown()) { animator.disappearing(*subview, Animator::Change::Subview, Animator::current()); }
         }
     }
-    for (auto &subview : m_subviews) {
-        if (subview) { Context::forgetViewInAllContexts(subview.get()); }
-        if (subview && subview->m_internal && subview->m_internal->ref) {
-            YGNodeRemoveChild(m_internal->ref, subview->m_internal->ref);
-        }
-        if (subview) {
-            subview->m_superview = nullptr;
-            subview->setContext(nullptr);
-        }
+    for (const auto &subview : m_subviews) {
+        Context::forgetViewInAllContexts(subview.get());
+        YGNodeRemoveChild(m_internal->container(), subview->m_internal->ref);
+        subview->m_superview = nullptr;
+        subview->setContext(nullptr);
     }
-    m_subviews.clear();
+    const std::vector<std::shared_ptr<View>> removed = std::exchange(m_subviews, {});
+    updateMeasure();
     if (m_presentation) { Animator::subviewsRemoved(*m_presentation); }
     setNeedsLayout();
+    for (const auto &subview : removed) { subview->didMoveToSuperview(); }
 }
 
 void View::removeFromSuperview() {
@@ -260,6 +334,7 @@ void View::removeFromSuperview() {
 }
 
 void View::calculateLayout(const TransactionRef &transaction) {
+    askForSize();
     YGNodeCalculateLayout(m_internal->ref, YGUndefined, YGUndefined, YGDirectionLTR);
     applyCalculatedLayout(transaction, true);
 }
@@ -271,22 +346,18 @@ void View::applyCalculatedLayout(const TransactionRef &transaction, bool shown) 
     m_frame.origin.y = YGNodeLayoutGetTop(thisYogaView);
     m_frame.size.width = YGNodeLayoutGetWidth(thisYogaView);
     m_frame.size.height = YGNodeLayoutGetHeight(thisYogaView);
+    if (m_internal->centered) { m_frame.origin = m_internal->centeredOrigin(m_frame.size); }
+    if (m_internal->saysSize) { m_internal->contentSize(m_frame.size.width, m_frame.size.height); }
     m_needsLayout = false;
 
     const bool wasLaidOut = m_laidOut;
     m_laidOut = shown && !m_isCollapsed;
-    m_enteredNow = m_laidOut && !wasLaidOut;
-    // A view that was shown where it was goes to its frame by the animation; what is drawn in
-    // its place while it is on its way follows it with no animation as well.
-    const bool stays = wasLaidOut && m_laidOut;
-    if (stays && m_context && (transaction || m_presentation)) {
-        const bool moved = before.origin.x != m_frame.origin.x || before.origin.y != m_frame.origin.y ||
-                           before.size.width != m_frame.size.width || before.size.height != m_frame.size.height;
-        if (moved) { m_context->m_animator->frameChanged(*this, before, m_frame, transaction); }
-    }
-    // What comes new comes as a whole: nothing in it moves from a frame it had before.
-    static const TransactionRef none;
-    const TransactionRef &inner = stays ? transaction : none;
+    if (m_laidOut && !wasLaidOut) { m_enteredIn = m_context ? m_context->m_layoutNumber : 0; }
+    // A view that was shown where it was goes to its frame by the animation, and so does what is in
+    // it. What comes new comes as a whole: nothing of it moves from a frame it had before.
+    const TransactionRef &inner = wasLaidOut && m_laidOut && !enteredNow() ? transaction : noTransaction();
+    // What is drawn in the place of the view while it is on its way follows it in any case.
+    if (wasLaidOut && m_laidOut) { frameChanged(before, inner); }
     if (m_presentation && m_presentation->membersPending && m_context) {
         // Subviews came or went along this view: where each opens from and closes to is told by
         // the frames the others had and have (Animator::placeMembers).
@@ -303,7 +374,11 @@ void View::applyCalculatedLayout(const TransactionRef &transaction, bool shown) 
     } else {
         for (const auto &subview : m_subviews) { subview->applyCalculatedLayout(inner, m_laidOut); }
     }
-    viewDidCalculateLayout();
+    layoutSubviews();
+}
+
+bool View::enteredNow() const {
+    return m_context != nullptr && m_context->m_isLayingOut && m_enteredIn == m_context->m_layoutNumber;
 }
 
 void View::setNeedsLayout() {
@@ -327,11 +402,11 @@ void View::propagateThemeChanged() {
     }
 }
 
-void View::propagateSafeAreaInsetsChanged() {
-    safeAreaInsetsChanged();
+void View::propagateSafeAreaInsetsDidChange() {
+    safeAreaInsetsDidChange();
     for (size_t i = 0; i < m_subviews.size(); ++i) { // a handler may rebuild a subtree
         const std::shared_ptr<View> subview = m_subviews[i];
-        subview->propagateSafeAreaInsetsChanged();
+        subview->propagateSafeAreaInsetsDidChange();
     }
 }
 
@@ -388,35 +463,10 @@ void View::setPassesPointerThrough(bool passes) {
     if (m_passesPointerThrough) { Context::forgetViewInAllContexts(this); }
 }
 
-void View::setUsesIntrinsicContentSize(bool usesIntrinsicContentSize) {
-    if (!m_internal) { return; }
-    // The flip side of the same restriction: a node cannot be made a measure-leaf if it already has
-    // children (Yoga would install the measure function on a node with children → the same
-    // std::logic_error). A measure-leaf is a leaf.
-    assert(
-        !(usesIntrinsicContentSize && !m_subviews.empty()) &&
-        "VIEW WITH CHILDREN CANNOT BECOME A MEASURE-LEAF (intrinsic content size) — measure-leaf must stay a leaf"
-    );
-    m_internal->usesIntrinsicContentSize = usesIntrinsicContentSize;
-    configureYogaNode();
-    invalidateIntrinsicContentSize();
-}
-
-void View::invalidateIntrinsicContentSize() {
-    if (m_internal && m_internal->ref && YGNodeHasMeasureFunc(m_internal->ref)) { YGNodeMarkDirty(m_internal->ref); }
-    setNeedsLayout();
-}
-
-void View::configureYogaNode() {
-    if (!m_internal || !m_internal->ref) { return; }
-    YGNodeSetContext(m_internal->ref, this);
-    YGNodeSetMeasureFunc(m_internal->ref, m_internal->usesIntrinsicContentSize ? measureView : nullptr);
-}
-
-void View::setOpacity(float opacity) {
-    const float before = m_surface.opacity();
-    m_surface.setOpacity(opacity);
-    const float after = m_surface.opacity();
+void View::setAlpha(float alpha) {
+    const float before = m_layer.opacity();
+    m_layer.setOpacity(alpha);
+    const float after = m_layer.opacity();
     if (m_context && after != before) {
         m_context->m_animator->changed(*this, Animator::Channel::Opacity, Rect(before - after, 0.f, 0.f, 0.f));
     }
@@ -427,7 +477,7 @@ bool View::showsChanges() const {
     return m_context != nullptr && (m_presentation != nullptr || Animator::currentAnimated() != nullptr);
 }
 
-void View::surfaceColorChanged(bool border, Color before, Color after) {
+void View::layerColorChanged(bool border, Color before, Color after) {
     if (m_context == nullptr) { return; }
     // Counted with the alpha multiplied in: a color that comes out of nothing keeps its hue.
     const Rect delta(
@@ -442,13 +492,12 @@ void View::surfaceColorChanged(bool border, Color before, Color after) {
 void View::setEnabled(bool enabled) {
     if (m_isEnabled == enabled) { return; }
     m_isEnabled = enabled;
-    enabledChanged(enabled);
     if (!m_isEnabled) { Context::forgetViewInAllContexts(this); }
     setNeedsDisplay();
 }
 
 bool View::canBecomeFocused() const {
-    return m_isFocusable && m_isEnabled && isShown() && m_isUserInteractionEnabled && m_surface.opacity() > 0.f;
+    return m_isFocusable && m_isEnabled && isShown() && m_isUserInteractionEnabled && m_layer.opacity() > 0.f;
 }
 
 void View::setFocused(bool focused) {
@@ -458,17 +507,16 @@ void View::setFocused(bool focused) {
     setNeedsDisplay();
 }
 
-Rect View::getWorldFrame() const {
-    Rect result = m_frame;
-    result.origin.x += m_offset.x;
-    result.origin.y += m_offset.y;
-    const View *parent = m_superview;
-    while (parent) {
-        result.origin.x += parent->m_frame.origin.x + parent->m_offset.x;
-        result.origin.y += parent->m_frame.origin.y + parent->m_offset.y;
-        parent = parent->m_superview;
-    }
-    return result;
+bool View::becomeFirstResponder() {
+    if (m_context == nullptr || !canBecomeFocused()) { return false; }
+    m_context->setFocusedView(this);
+    return m_isFocused;
+}
+
+bool View::resignFirstResponder() {
+    if (m_context == nullptr || !m_isFocused) { return false; }
+    m_context->setFocusedView(nullptr);
+    return !m_isFocused;
 }
 
 /* ------------------------------ Transform ------------------------------ */
@@ -485,6 +533,18 @@ void View::setOffset(Point offset) {
     if (m_context) {
         m_context->m_animator->changed(
             *this, Animator::Channel::Offset, Rect(before.x - offset.x, before.y - offset.y, 0.f, 0.f)
+        );
+    }
+    setNeedsDisplay();
+}
+
+void View::setBoundsOrigin(Point origin) {
+    if (m_boundsOrigin.x == origin.x && m_boundsOrigin.y == origin.y) { return; }
+    const Point before = m_boundsOrigin;
+    m_boundsOrigin = origin;
+    if (m_context) {
+        m_context->m_animator->changed(
+            *this, Animator::Channel::Bounds, Rect(before.x - origin.x, before.y - origin.y, 0.f, 0.f)
         );
     }
     setNeedsDisplay();
@@ -537,60 +597,114 @@ Point View::getTransformAnchor() const {
     return m_transform ? m_transform->anchor : Point(0.5f, 0.5f);
 }
 
-AffineTransform View::getTransform() const {
-    if (!isTransformed()) { return {}; }
-    const Rect frame = getWorldFrame();
-    const Point about(
-        frame.origin.x + m_transform->anchor.x * frame.size.width,
-        frame.origin.y + m_transform->anchor.y * frame.size.height
-    );
-    return AffineTransform::make(m_transform->scale, m_transform->rotation, about);
+void View::setTransform(const AffineTransform &transform) {
+    // (a, b) is where the x axis went and (c, d) the y axis: the length of the first is the
+    // scale along x and its direction the rotation; what is left of the second across it is
+    // the scale along y, negative for a mirror.
+    const float scaleX = std::sqrt(transform.a * transform.a + transform.b * transform.b);
+    float degrees = 0.f;
+    float scaleY = 0.f;
+    if (scaleX > 0.f) {
+        degrees = std::atan2(transform.b, transform.a) * 57.29577951308232f;
+        scaleY = (transform.a * transform.d - transform.b * transform.c) / scaleX;
+    } else {
+        scaleY = std::sqrt(transform.c * transform.c + transform.d * transform.d);
+        if (scaleY > 0.f) { degrees = std::atan2(-transform.c, transform.d) * 57.29577951308232f; }
+    }
+    // A transform names a direction and no number of turns: of the rotations that give it, the
+    // one nearest to what the view has — a change is shown the short way round, as a UIView
+    // shows it (a quarter more four times over is a full turn, not three quarters back).
+    degrees += 360.f * std::round((getRotation() - degrees) / 360.f);
+    setScale(scaleX, scaleY);
+    setRotation(degrees);
+    setOffset(Point(transform.tx, transform.ty));
 }
 
-AffineTransform View::transformToWindow() const {
-    // Its own first, then that of every view above it, up to the window.
+AffineTransform View::getTransform() const {
     AffineTransform result;
-    for (const View *view = this; view != nullptr; view = view->m_superview) {
-        if (view->isTransformed()) { result = view->getTransform() * result; }
-    }
+    if (isTransformed()) { result = AffineTransform::make(m_transform->scale, m_transform->rotation, Point()); }
+    result.tx = m_offset.x;
+    result.ty = m_offset.y;
     return result;
 }
 
-Point View::convertToWindow(Point point) const {
-    return transformToWindow().apply(point);
+/* ------------------------------ Coordinates ------------------------------ */
+
+AffineTransform View::transformToSuperview() const {
+    // The corner of the view in the superview: where the layout put it, with its offset.
+    const Point corner(m_frame.origin.x + m_offset.x, m_frame.origin.y + m_offset.y);
+    const AffineTransform place =
+        AffineTransform::translation(Point(corner.x - m_boundsOrigin.x, corner.y - m_boundsOrigin.y));
+    if (!isTransformed()) { return place; }
+    const Point about(
+        corner.x + m_transform->anchor.x * m_frame.size.width, corner.y + m_transform->anchor.y * m_frame.size.height
+    );
+    return AffineTransform::make(m_transform->scale, m_transform->rotation, about) * place;
 }
 
-Rect View::convertToWindow(Rect rect) const {
-    const AffineTransform toWindow = transformToWindow();
-    return toWindow.isIdentity() ? rect : toWindow.boundsOf(rect);
+AffineTransform View::transformToView(const View *view) const {
+    AffineTransform result;
+    for (const View *current = this; current != nullptr; current = current->m_superview) {
+        if (current == view) { return result; } // the way up led to it
+        result = current->transformToSuperview() * result;
+    }
+    if (view == nullptr) { return result; }
+    // Through the window and down. Of a view scaled to nothing no point is its own: the point
+    // stays the one of the window.
+    const AffineTransform toWindow = view->transformToView(nullptr);
+    return toWindow.isInvertible() ? toWindow.inverted() * result : result;
 }
 
-Point View::convertFromWindow(Point point) const {
-    // Of a view flattened to nothing no point is its own: the point is left as it is.
-    const AffineTransform toWindow = transformToWindow();
+bool View::takeFromSuperview(Point &point) const {
+    const AffineTransform toSuperview = transformToSuperview();
+    if (!toSuperview.isInvertible()) { return false; }
+    point = toSuperview.inverted().apply(point);
+    return true;
+}
+
+Point View::convertPointToView(Point point, const View *view) const {
+    return transformToView(view).apply(point);
+}
+
+Point View::convertPointFromView(Point point, const View *view) const {
+    if (view != nullptr) { return view->convertPointToView(point, this); }
+    const AffineTransform toWindow = transformToView(nullptr);
     return toWindow.isInvertible() ? toWindow.inverted().apply(point) : point;
+}
+
+Rect View::convertRectToView(Rect rect, const View *view) const {
+    return transformToView(view).boundsOf(rect);
+}
+
+Rect View::convertRectFromView(Rect rect, const View *view) const {
+    if (view != nullptr) { return view->convertRectToView(rect, this); }
+    const AffineTransform toWindow = transformToView(nullptr);
+    return toWindow.isInvertible() ? toWindow.inverted().boundsOf(rect) : rect;
+}
+
+Rect View::getWorldFrame() const {
+    return convertRectToView(getBounds(), nullptr);
+}
+
+Point View::distanceFromWindow(Point distance) const {
+    const AffineTransform toWindow = transformToView(nullptr);
+    return toWindow.isInvertible() ? toWindow.inverted().applyToVector(distance) : distance;
 }
 
 /* ------------------------------ Hit testing ------------------------------ */
 
-bool View::pointInside(Point position) const {
-    Rect frame = getWorldFrame();
-    return position.x >= frame.origin.x && position.y >= frame.origin.y &&
-           position.x <= frame.origin.x + frame.size.width && position.y <= frame.origin.y + frame.size.height;
+bool View::pointInside(Point point) const {
+    const Rect bounds = getBounds();
+    return point.x >= bounds.minX() && point.y >= bounds.minY() && point.x <= bounds.maxX() && point.y <= bounds.maxY();
 }
 
-View *View::hitTest(Point position) {
-    if (!isShown() || !m_isUserInteractionEnabled || m_surface.opacity() <= 0.f) { return nullptr; }
-    if (isTransformed()) {
-        // The point is where the view is seen: taken back to where the view works.
-        const AffineTransform own = getTransform();
-        if (!own.isInvertible()) { return nullptr; } // nothing is left of it
-        position = own.inverted().apply(position);
-    }
-    if (!pointInside(position)) { return nullptr; }
+View *View::hitTest(Point point) {
+    if (!isShown() || !m_isUserInteractionEnabled || m_layer.opacity() <= 0.f) { return nullptr; }
+    if (!pointInside(point)) { return nullptr; }
 
     for (auto it = m_subviews.rbegin(); it != m_subviews.rend(); ++it) {
-        View *hitView = (*it)->hitTest(position);
+        Point inSubview = point;
+        View *hitView = (*it)->takeFromSuperview(inSubview) ? (*it)->hitTest(inSubview) : nullptr;
         // A disabled view answers for all it holds: nothing in it is the target.
         if (hitView) { return m_isEnabled ? hitView : this; }
     }
@@ -612,7 +726,7 @@ void View::render(Point parentOrigin) {
 
     // The view is where the model has it; while it is on its way there, what the animations
     // still owe is added (Presentation).
-    float opacity = m_surface.opacity();
+    float opacity = m_layer.opacity();
     Rect frame(
         parentOrigin.x + m_frame.origin.x + m_offset.x,
         parentOrigin.y + m_frame.origin.y + m_offset.y,
@@ -653,14 +767,14 @@ void View::render(Point parentOrigin) {
         frame.size.height = std::max(0.f, frame.size.height + shown->frame.size.height);
     }
     // The view is drawn as it is laid out; the renderer scales and turns what is drawn, about
-    // the anchor of the view — its surface, what it draws, its subviews and their clips.
+    // the anchor of the view — its layer, what it draws, its subviews and their clips.
     const bool transformed = scale.width != 1.f || scale.height != 1.f || rotation != 0.f;
     if (transformed) {
         const Point anchor = getTransformAnchor();
         const Point about(frame.origin.x + anchor.x * frame.size.width, frame.origin.y + anchor.y * frame.size.height);
         renderer.pushTransform(AffineTransform::make(scale, rotation, about));
     }
-    // The opacity is of the whole view: its surface, what it draws and its subviews.
+    // The opacity is of the whole view: its layer, what it draws and its subviews.
     const bool fades = opacity < 1.f;
     if (fades) { renderer.pushOpacity(opacity); }
     renderBody(frame);
@@ -672,9 +786,9 @@ void View::render(Point parentOrigin) {
 void View::renderBody(Rect frame) {
     UIRenderer &renderer = m_context->getRenderer();
     bool pushedClip = false;
-    if (m_surface.clipsToBounds()) {
+    if (m_layer.masksToBounds()) {
         // Corner radii round the clip (masksToBounds), each corner its own.
-        const CornerRadii radii = m_surface.cornerRadii();
+        const CornerRadii radii = m_layer.cornerRadii();
         if (!radii.isZero()) {
             renderer.pushClipRoundedRect(frame, radii);
         } else {
@@ -683,24 +797,34 @@ void View::renderBody(Rect frame) {
         pushedClip = true;
     }
 
-    // The colors of the surface with what the animations still owe them.
+    // The colors of the layer with what the animations still owe them.
     const Presentation *shown = m_presentation.get();
-    m_surface.draw(renderer, frame, shown ? shown->background : nullptr, shown ? shown->border : nullptr);
+    m_layer.draw(renderer, frame, shown ? shown->background : nullptr, shown ? shown->border : nullptr);
 
-    draw(frame);
+    // What the view draws and its subviews are in its own coordinates: at the corner of `frame` is
+    // the point its bounds start at — the content offset of a scroll view.
+    Point corner = m_boundsOrigin;
+    if (shown != nullptr) {
+        corner.x += shown->bounds.x;
+        corner.y += shown->bounds.y;
+    }
+    const Point origin(frame.origin.x - corner.x, frame.origin.y - corner.y);
+    renderer.pushTransform(AffineTransform::translation(origin));
+    draw(Rect(corner, frame.size));
+    renderer.popTransform();
 
     if (shown == nullptr || shown->orphans.empty()) {
-        for (const auto &subview : m_subviews) { subview->render(frame.origin); }
+        for (const auto &subview : m_subviews) { subview->render(origin); }
     } else {
         // What the subviews that were removed looked like lies where they were among the rest.
         const size_t count = m_subviews.size();
         for (size_t index = 0; index <= count; ++index) {
             for (const Presentation::Orphan &orphan : shown->orphans) {
                 if (index < count ? orphan.index == index : orphan.index >= count) {
-                    Animator::drawPicture(renderer, *orphan.presentation, frame.origin);
+                    Animator::drawPicture(renderer, *orphan.presentation, origin);
                 }
             }
-            if (index < count) { m_subviews[index]->render(frame.origin); }
+            if (index < count) { m_subviews[index]->render(origin); }
         }
     }
     if (pushedClip) { renderer.popClipRect(); }

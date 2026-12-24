@@ -1,5 +1,6 @@
 #include "Bamboo/Math.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace Bamboo {
@@ -13,7 +14,7 @@ namespace Math {
         float output_z = 0.f;
 
         // Based on Game Programming Gems 4 Chapter 1.10
-        smoothTime = max(0.0001F, smoothTime);
+        smoothTime = std::max(0.0001F, smoothTime);
         float omega = 2.F / smoothTime;
 
         float x = omega * deltaTime;

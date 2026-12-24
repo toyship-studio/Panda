@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(___PROJECTNAME___ CXX)
+project(___PROJECTNAME___ C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -47,7 +47,18 @@ panda_keep_xcode_choice(GAME_BUNDLE_IDENTIFIER PRODUCT_BUNDLE_IDENTIFIER)
 panda_keep_xcode_choice(GAME_DEVELOPMENT_TEAM DEVELOPMENT_TEAM)
 
 get_filename_component(GAME_PROJECT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
-set(GAME_SCRIPT_DIR "${GAME_PROJECT_ROOT}/Scripts/___PROJECTNAME___/src")
+# The scripts of the game, and the language the project is written in: the "language" of its
+# .Panda/project.json (a project without the key is written in C++).
+set(GAME_SCRIPTS_DIR "${GAME_PROJECT_ROOT}/Scripts/___PROJECTNAME___")
+file(READ "${GAME_PROJECT_ROOT}/.Panda/project.json" _GAME_PROJECT_SETTINGS)
+string(JSON _GAME_PROJECT_SETTINGS_TYPE ERROR_VARIABLE _GAME_PROJECT_SETTINGS_ERROR TYPE "${_GAME_PROJECT_SETTINGS}")
+if(_GAME_PROJECT_SETTINGS_ERROR)
+    message(FATAL_ERROR "${GAME_PROJECT_ROOT}/.Panda/project.json is not read: ${_GAME_PROJECT_SETTINGS_ERROR}")
+endif()
+string(JSON GAME_LANGUAGE ERROR_VARIABLE _GAME_LANGUAGE_ERROR GET "${_GAME_PROJECT_SETTINGS}" language)
+if(_GAME_LANGUAGE_ERROR OR NOT GAME_LANGUAGE)
+    set(GAME_LANGUAGE cpp)
+endif()
 set(PANDA_GAME_RUNTIME_DATA_DIR "${GAME_PROJECT_ROOT}/.Panda/Cooked/Runtime")
 
 # ---- Modules: engine parts are linked statically from sources (context/plugins.md) ----
@@ -139,22 +150,6 @@ file(WRITE "${PANDA_MODULES_SOURCE}"
 )
 list(APPEND APP_SOURCES "${PANDA_MODULES_SOURCE}")
 
-if(EXISTS "${GAME_SCRIPT_DIR}")
-    file(GLOB_RECURSE GAME_SCRIPT_SOURCES CONFIGURE_DEPENDS
-        "${GAME_SCRIPT_DIR}/*.cpp"
-        "${GAME_SCRIPT_DIR}/*.cc"
-        "${GAME_SCRIPT_DIR}/*.cxx"
-        "${GAME_SCRIPT_DIR}/*.mm"
-    )
-    file(GLOB_RECURSE GAME_SCRIPT_HEADERS CONFIGURE_DEPENDS
-        "${GAME_SCRIPT_DIR}/*.hpp"
-        "${GAME_SCRIPT_DIR}/*.h"
-    )
-    list(APPEND APP_SOURCES ${GAME_SCRIPT_SOURCES} ${GAME_SCRIPT_HEADERS})
-else()
-    message(STATUS "No game script source directory found: ${GAME_SCRIPT_DIR}")
-endif()
-
 if(PLATFORM_MACOS OR PLATFORM_LINUX OR PLATFORM_WIN32)
     list(APPEND APP_SOURCES EntryPoint/Desktop/main.cpp)
 elseif(PLATFORM_IOS)
@@ -216,9 +211,15 @@ endif()
 
 # Link against pre-compiled runtime. Entry point remains in generated app sources.
 # Module libraries go first: their engine references resolve against the runtime libraries.
-target_link_libraries(___PROJECTNAME___ ${PANDA_STATIC_MODULE_TARGETS} PandaSDK::PandaRuntime)
-if(EXISTS "${GAME_SCRIPT_DIR}")
-    target_include_directories(___PROJECTNAME___ PRIVATE "${GAME_SCRIPT_DIR}")
+target_link_libraries(___PROJECTNAME___ PRIVATE ${PANDA_STATIC_MODULE_TARGETS} PandaSDK::PandaRuntime)
+
+# The scripts of the project are a part of the game: built from the same sources as the script
+# library the editor loads, the way the language of the project builds them
+# (<sdk>/languages/<language>/language.cmake).
+if(EXISTS "${GAME_SCRIPTS_DIR}/src")
+    panda_target_scripts(___PROJECTNAME___ LANGUAGE "${GAME_LANGUAGE}" DIRECTORY "${GAME_SCRIPTS_DIR}")
+else()
+    message(STATUS "No game script source directory found: ${GAME_SCRIPTS_DIR}/src")
 endif()
 
 if(NOT EXISTS "${PANDA_GAME_RUNTIME_DATA_DIR}/project.bin")

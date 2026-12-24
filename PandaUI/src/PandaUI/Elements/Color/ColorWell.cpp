@@ -28,8 +28,8 @@ ColorWell::ColorWell(Color color)
     , m_onColorChanged(nullptr) {
     setCursor(Cursor::PointingHand);
     layout().setSize({DEFAULT_WIDTH, DEFAULT_HEIGHT});
-    surface().setCornerRadius(Radius::sm);
-    surface().setBorderWidth(1.f);
+    layer().setCornerRadius(Radius::sm);
+    layer().setBorderWidth(1.f);
     apply();
 }
 
@@ -44,7 +44,7 @@ ColorWell::~ColorWell() {
     picker->dismiss();
 }
 
-void ColorWell::setColor(Color color) {
+void ColorWell::setSelectedColor(Color color) {
     m_color = color;
     apply();
 }
@@ -69,12 +69,12 @@ void ColorWell::apply() {
     const Theme &t = Theme::current();
     // The well shows the color itself: a translucent fill over the dark form reads as a darker color.
     setBackgroundColor(Color(m_color.r, m_color.g, m_color.b, 1.f));
-    if (hasControlState(ControlState::Focused)) {
-        surface().setBorderColor(t.focusRing);
-    } else if (hasControlState(ControlState::Hovered) || hasControlState(ControlState::Highlighted)) {
-        surface().setBorderColor(t.borderStrong);
+    if (hasState(ControlState::Focused)) {
+        layer().setBorderColor(t.focusRing);
+    } else if (hasState(ControlState::Hovered) || hasState(ControlState::Highlighted)) {
+        layer().setBorderColor(t.borderStrong);
     } else {
-        surface().setBorderColor(t.border);
+        layer().setBorderColor(t.border);
     }
 }
 
@@ -88,20 +88,21 @@ void ColorWell::openPicker() {
     card->layout().setPadding(Spacing::lg);
 
     auto picker = std::make_shared<ColorPicker>();
-    picker->setAlphaEditable(m_alphaEditable);
-    picker->setColor(m_color);
+    picker->setSupportsAlpha(m_supportsAlpha);
+    picker->setSelectedColor(m_color);
     // The picker may outlive the well by a frame (the overlay goes after the frame): a pick that
     // arrives then finds no well.
     std::weak_ptr<View> alive = weak_from_this();
     picker->setOnColorChanged([this, alive](ColorPicker &sender) {
         if (alive.expired()) { return; }
-        m_color = sender.getColor();
+        m_color = sender.getSelectedColor();
         apply();
+        sendActions(ControlEvent::ValueChanged);
         if (m_onColorChanged) { m_onColorChanged(*this); }
     });
     card->addSubview(picker);
 
-    auto popup = std::make_shared<Popup>(card, convertToWindow(getWorldFrame()));
+    auto popup = std::make_shared<Popup>(card, getWorldFrame());
     Popup *p = popup.get();
     m_picker = p;
     popup->setOnDismiss([this, context, p] {

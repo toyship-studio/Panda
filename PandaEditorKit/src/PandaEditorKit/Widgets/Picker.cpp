@@ -106,7 +106,7 @@ namespace {
 
     private:
         void rebuild(const std::string &query) {
-            m_list->clearItems();
+            m_list->removeAllItems();
             m_rows.clear();
             // The best match first: a title that starts with the text, then a title that has it,
             // then a row found by its detail. Within a rank the order of the items stays.

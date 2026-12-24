@@ -5,10 +5,17 @@
 #include <Foundation/PlatformDetection.hpp>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdlib>
+#include <string>
+#include <vector>
 
 #include <limits.h>
+#include <spawn.h>
+#include <sys/wait.h>
 #include <unistd.h>
+
+extern char **environ;
 
 // We gather version tests as define in order to easily see which features are version-dependent.
 #define GLFW_VERSION_COMBINED (GLFW_VERSION_MAJOR * 1000 + GLFW_VERSION_MINOR * 100 + GLFW_VERSION_REVISION)
@@ -38,6 +45,22 @@ namespace {
         if (resourcesPath.empty()) { return; }
         std::error_code ec;
         std::filesystem::current_path(resourcesPath, ec);
+    }
+
+    // Runs the program with the arguments as they are, no shell between, and waits for its end.
+    // false — there is no such program, or it could not do its work (no display of its kind).
+    bool runToEnd(std::vector<std::string> arguments) {
+        std::vector<char *> argv;
+        for (std::string &argument : arguments) { argv.push_back(argument.data()); }
+        argv.push_back(nullptr);
+        pid_t process = 0;
+        if (posix_spawnp(&process, argv[0], nullptr, nullptr, argv.data(), environ) != 0) { return false; }
+        int status = 0;
+        while (waitpid(process, &status, 0) < 0) {
+            if (errno != EINTR) { return false; }
+        }
+        // 0 — the button; 1 — the message was closed another way.
+        return WIFEXITED(status) && WEXITSTATUS(status) <= 1;
     }
 
 } // namespace
@@ -145,6 +168,15 @@ void GLFW_System::setClipboardText(const char *text) {
     GLFW_Window *window = getFocusedWindow();
     if (!window) { return; }
     glfwSetClipboardString(window->getHandle(), text);
+}
+
+void GLFW_System::showAlert(const char *title, const char *message) {
+    // The desktops have no call for a message: each brings a program that shows one.
+    const std::string heading = title, text = message;
+    if (runToEnd({"zenity", "--error", "--no-markup", "--title=" + heading, "--text=" + text})) { return; }
+    if (runToEnd({"kdialog", "--title", heading, "--error", text})) { return; }
+    if (runToEnd({"xmessage", "-center", heading + "\n\n" + text})) { return; }
+    LOG_ERROR("%s: %s", title, message);
 }
 
 void GLFW_System::setCursorLocked(bool locked) {

@@ -11,11 +11,11 @@ namespace PandaUI {
 
 namespace {
 
-    void applyImage(Surface &surface, const SurfaceImage &image) {
+    void applyImage(Layer &layer, const LayerImage &image) {
         if (image) {
-            surface.setBackgroundImage(image);
+            layer.setBackgroundImage(image);
         } else {
-            surface.clearBackgroundImage();
+            layer.clearBackgroundImage();
         }
     }
 
@@ -79,41 +79,56 @@ void Slider::applyAppearance() {
     const float trackTop = (a.height - a.trackHeight) * 0.5f;
     m_track->layout().setPosition(Edge::Top, Length::points(trackTop));
     m_track->layout().setHeight(Length::points(a.trackHeight));
-    m_track->surface().setCornerRadius(a.trackHeight * 0.5f);
+    m_track->layer().setCornerRadius(a.trackHeight * 0.5f);
     m_track->setBackgroundColor(a.track);
-    applyImage(m_track->surface(), a.trackImage);
+    applyImage(m_track->layer(), a.trackImage);
 
     m_fill->layout().setPosition(Edge::Top, Length::points(trackTop));
     m_fill->layout().setHeight(Length::points(a.trackHeight));
-    m_fill->surface().setCornerRadius(a.trackHeight * 0.5f);
-    applyImage(m_fill->surface(), a.fillImage);
+    m_fill->layer().setCornerRadius(a.trackHeight * 0.5f);
+    applyImage(m_fill->layer(), a.fillImage);
 
     const float haloSize = a.thumbSize + a.focusHaloSize;
     m_focusRing->layout().setPosition(Edge::Top, Length::points((a.height - haloSize) * 0.5f));
     m_focusRing->layout().setSize({haloSize, haloSize});
-    m_focusRing->surface().setCornerRadius(haloSize * 0.5f);
+    m_focusRing->layer().setCornerRadius(haloSize * 0.5f);
 
     m_thumb->layout().setPosition(Edge::Top, Length::points((a.height - a.thumbSize) * 0.5f));
     m_thumb->layout().setSize({a.thumbSize, a.thumbSize});
-    m_thumb->surface().setCornerRadius(a.thumbSize * 0.5f);
-    m_thumb->surface().setBorderWidth(a.thumbBorderWidth);
-    m_thumb->surface().setShadow(a.thumbShadow);
-    applyImage(m_thumb->surface(), a.thumbImage);
+    m_thumb->layer().setCornerRadius(a.thumbSize * 0.5f);
+    m_thumb->layer().setBorderWidth(a.thumbBorderWidth);
+    m_thumb->layer().setShadow(a.thumbShadow);
+    applyImage(m_thumb->layer(), a.thumbImage);
 
     m_appliedThumbLeft = -1.f; // the geometry changed: place the thumb again
     updateThumbAndFill();
     updateAppearance();
 }
 
-void Slider::setRange(float minimum, float maximum) {
+void Slider::setMinimumValue(float minimum) {
     m_minimum = minimum;
+    m_maximum = std::max(m_maximum, minimum);
+    m_value = clampValue(m_value);
+    updateThumbAndFill();
+}
+
+void Slider::setMaximumValue(float maximum) {
     m_maximum = maximum;
+    m_minimum = std::min(m_minimum, maximum);
     m_value = clampValue(m_value);
     updateThumbAndFill();
 }
 
 void Slider::setValue(float value) {
     setValueInternal(value, false);
+}
+
+void Slider::setValue(float value, bool animated) {
+    if (!animated) {
+        setValue(value);
+        return;
+    }
+    animate(Motion::standard, [this, value] { setValue(value); });
 }
 
 void Slider::setOnValueChanged(ValueChangedCallback callback) {
@@ -130,7 +145,10 @@ void Slider::setValueInternal(float value, bool notify) {
     const bool changed = clamped != m_value;
     m_value = clamped;
     updateThumbAndFill();
-    if (notify && changed && m_onValueChanged) { m_onValueChanged(*this); }
+    if (notify && changed) {
+        sendActions(ControlEvent::ValueChanged);
+        if (m_onValueChanged) { m_onValueChanged(*this); }
+    }
 }
 
 void Slider::updateThumbAndFill() {
@@ -156,9 +174,8 @@ void Slider::setValueFromPointer(const PointerEvent &event) {
     const float width = getFrame().size.width;
     if (width <= thumbSize) { return; }
 
-    const Rect worldFrame = getWorldFrame();
-    const float localX = event.position.x - worldFrame.origin.x;
-    const float fraction = std::clamp((localX - thumbSize * 0.5f) / (width - thumbSize), 0.f, 1.f);
+    const float x = event.locationInView(this).x;
+    const float fraction = std::clamp((x - thumbSize * 0.5f) / (width - thumbSize), 0.f, 1.f);
     const float range = (m_maximum > m_minimum) ? (m_maximum - m_minimum) : 1.f;
     setValueInternal(m_minimum + fraction * range, true);
 }
@@ -209,19 +226,19 @@ void Slider::themeChanged() {
     updateAppearance();
 }
 
-void Slider::viewDidCalculateLayout() {
+void Slider::layoutSubviews() {
     updateThumbAndFill();
 }
 
 void Slider::updateAppearance() {
     const SliderAppearance &a = m_appearance;
-    const bool disabled = hasControlState(ControlState::Disabled);
+    const bool disabled = hasState(ControlState::Disabled);
     m_fill->setBackgroundColor(disabled ? a.fillDisabled : a.fill);
     m_thumb->setBackgroundColor(disabled ? a.thumbDisabled : a.thumb);
-    m_thumb->surface().setBorderColor(hasControlState(ControlState::Hovered) ? a.thumbBorderHovered : a.thumbBorder);
-    // Focus indicator — a soft translucent halo behind the thumb (a child view, not a surface border).
+    m_thumb->layer().setBorderColor(hasState(ControlState::Hovered) ? a.thumbBorderHovered : a.thumbBorder);
+    // Focus indicator — a soft translucent halo behind the thumb (a child view, not a border of the layer).
     m_focusRing->setBackgroundColor(a.focusHalo);
-    m_focusRing->setHidden(!hasControlState(ControlState::Focused));
+    m_focusRing->setHidden(!hasState(ControlState::Focused));
 }
 
 

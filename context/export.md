@@ -164,12 +164,13 @@ side is `RuntimeLayer`). The environment of the process asks for it:
   them, is written to the file (`CheckShot`: raw RGBA8, whoever asked packs it).
 
 Without `PANDA_CHECK_FRAMES` the game is the game: the variables cost one `getenv` at start.
-One exit code is not of the check alone: a game whose data does not load — no pack next to it,
-a pack of another version — logs why and leaves with 2 whenever it is started, instead of
-staying as an empty window. Outside a check run it tells the player first: `Fern::showAlert`, a
-message of the system with one button (the game has nothing of its own to draw one with — its
-shaders are in the pack). macOS and Windows show it; the platform layer of the others does
-nothing there yet.
+One exit code is not of the check alone: a game whose data does not load — carried away from its
+files, no pack next to it, a pack of another version — logs why and leaves with 2 whenever it is
+started, instead of staying as an empty window (`RuntimeLayer::reportMissingData`). Outside a
+check run it tells the player first: `Fern::showAlert`, a message of the system with one button
+(the game has nothing of its own to draw one with — its shaders are in the pack). On Linux a
+program of the desktop shows it (zenity, kdialog, xmessage); on iOS, where an application does
+not leave by itself, it stays over the empty window.
 
 The `export` tool of the MCP server (`EditorMcp`) is the cook and the check from outside:
 `cook` (answers with the report as text), `report`, `files` (the files of the pack, filtered),

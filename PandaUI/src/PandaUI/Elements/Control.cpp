@@ -15,9 +15,28 @@ Control::Control()
     setFocusable(true);
 }
 
+void Control::setEnabled(bool enabled) {
+    if (isEnabled() == enabled) { return; }
+    // A press on a control that is disabled under it is taken away.
+    const bool cancelled = !enabled && m_isTracking;
+    if (!enabled) {
+        m_isTracking = false;
+        if (m_isHighlighted) { setHighlighted(false); }
+    }
+    View::setEnabled(enabled);
+    updateControlState();
+    if (cancelled) { sendActions(ControlEvent::TouchCancel); }
+}
+
 void Control::setSelected(bool selected) {
     if (m_isSelected == selected) { return; }
     m_isSelected = selected;
+    updateControlState();
+}
+
+void Control::setHighlighted(bool highlighted) {
+    if (m_isHighlighted == highlighted) { return; }
+    m_isHighlighted = highlighted;
     updateControlState();
 }
 
@@ -42,22 +61,29 @@ bool Control::pointerDown(PointerEvent &event) {
     m_trackingPointerType = event.type;
     m_trackingPointerId = event.pointerId;
     setHighlighted(true);
+    sendActions(ControlEvent::TouchDown);
     return true;
 }
 
 bool Control::pointerUp(PointerEvent &event) {
     if (!m_isTracking || !isTrackingPointer(event)) { return false; }
 
-    const bool shouldPerformAction = acceptsPointer(event) && pointInside(event.position);
+    const bool inside = pointInside(event.locationInView(this));
+    const bool shouldPerformAction = acceptsPointer(event) && inside;
     m_isTracking = false;
-    setHighlighted(false);
+    if (m_isHighlighted) { setHighlighted(false); }
+    // What handles an event is held until it is through (Context): an action may take the
+    // control away.
+    sendActions(inside ? ControlEvent::TouchUpInside : ControlEvent::TouchUpOutside);
     if (shouldPerformAction) { performPrimaryAction(); }
     return true;
 }
 
 bool Control::pointerMove(PointerEvent &event) {
     if (!m_isTracking || !isTrackingPointer(event)) { return false; }
-    setHighlighted(pointInside(event.position));
+    // Told of the change alone: an override is not called for every move of the pointer.
+    const bool inside = pointInside(event.locationInView(this));
+    if (m_isHighlighted != inside) { setHighlighted(inside); }
     return true;
 }
 
@@ -75,21 +101,15 @@ void Control::hoverChanged(bool) {
     updateControlState();
 }
 
-void Control::enabledChanged(bool enabled) {
-    if (!enabled) {
-        m_isTracking = false;
-        m_isHighlighted = false;
-    }
-    updateControlState();
-}
-
 void Control::focusChanged(bool) {
     updateControlState();
 }
 
 void Control::interactionCancelled() {
+    const bool cancelled = m_isTracking;
     m_isTracking = false;
-    setHighlighted(false);
+    if (m_isHighlighted) { setHighlighted(false); }
+    if (cancelled) { sendActions(ControlEvent::TouchCancel); }
 }
 
 bool Control::acceptsPointer(const PointerEvent &event) const {
@@ -101,12 +121,6 @@ void Control::performPrimaryAction() {
 }
 
 void Control::controlStateChanged(ControlState, ControlState) {}
-
-void Control::setHighlighted(bool highlighted) {
-    if (m_isHighlighted == highlighted) { return; }
-    m_isHighlighted = highlighted;
-    updateControlState();
-}
 
 void Control::sendActions(ControlEvent event) {
     std::vector<ActionCallback> callbacks;

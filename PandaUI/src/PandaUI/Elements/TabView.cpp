@@ -59,8 +59,8 @@ public:
 
         if (icon.isValid()) {
             m_icon = std::make_shared<ImageView>();
-            m_icon->setTexture(icon);
-            m_icon->setContentMode(ImageContentMode::Fit);
+            m_icon->setImage(icon);
+            m_icon->setContentMode(ImageContentMode::ScaleAspectFit);
             m_icon->setUserInteractionEnabled(false);
             m_icon->layout().setFlexShrink(0.f);
             addSubview(m_icon);
@@ -91,7 +91,7 @@ public:
         const TabViewAppearance &a = m_owner->appearance();
         layout().setHeight(Length::points(a.tabHeight));
         layout().setPadding(Edge::Left, a.tabPaddingLeft);
-        surface().setCornerRadius(a.tabRadius);
+        layer().setCornerRadius(a.tabRadius);
         if (m_icon) {
             m_icon->layout().setSize({a.iconSize, a.iconSize});
             m_icon->layout().setMargin(Edge::Right, a.iconGap);
@@ -99,7 +99,7 @@ public:
         m_label->setFont(a.font.withItalic(m_preview));
         m_slot->layout().setWidth(Length::points(a.closeSlot));
         m_dot->layout().setSize({a.dotSize, a.dotSize});
-        m_dot->surface().setCornerRadius(a.dotSize * 0.5f);
+        m_dot->layer().setCornerRadius(a.dotSize * 0.5f);
         applyStyle();
     }
 
@@ -107,9 +107,10 @@ public:
         m_title = title;
         m_label->setText(std::move(title));
     }
-    void setSelected(bool selected) {
-        if (m_selected == selected) { return; }
-        m_selected = selected;
+    const std::string &title() const {
+        return m_title;
+    }
+    void controlStateChanged(ControlState, ControlState) override {
         applyStyle();
     }
     void setDirty(bool dirty) {
@@ -130,7 +131,7 @@ public:
     void describeAccessibility(Accessibility &accessibility) const override {
         accessibility.role = "tab";
         accessibility.label = m_title;
-        accessibility.selected = m_selected;
+        accessibility.selected = isSelected();
         if (m_dirty) { accessibility.value = "unsaved"; }
         if (m_preview) { accessibility.value += accessibility.value.empty() ? "preview" : " preview"; }
         accessibility.atomic = true;
@@ -146,39 +147,31 @@ public:
         if (!m_icon) {
             const TabViewAppearance &a = m_owner->appearance();
             m_icon = std::make_shared<ImageView>();
-            m_icon->setContentMode(ImageContentMode::Fit);
+            m_icon->setContentMode(ImageContentMode::ScaleAspectFit);
             m_icon->setUserInteractionEnabled(false);
             m_icon->layout().setSize({a.iconSize, a.iconSize});
             m_icon->layout().setFlexShrink(0.f);
             m_icon->layout().setMargin(Edge::Right, a.iconGap);
-            // There is no insertSubview — the icon must go BEFORE the title: rebuild the order of the children.
-            removeSubview(m_label);
-            removeSubview(m_slot);
-            addSubview(m_icon);
-            addSubview(m_label);
-            addSubview(m_slot);
+            insertSubview(m_icon, 0); // before the title
         }
-        m_icon->setTexture(icon);
+        m_icon->setImage(icon);
         applyStyle(); // tint according to the current selected state
     }
 
 protected:
     bool contextMenu(PointerEvent &event) override {
-        return m_owner->tabContextMenu(this, convertToWindow(event.position)); // a menu is a layer of the window
+        return m_owner->tabContextMenu(this, event.position);
     }
     bool pointerDown(PointerEvent &event) override {
         // The second press of a double click pins the tab: the first one has already selected it.
-        const float localX = event.position.x - getWorldFrame().origin.x;
-        const bool inCloseZone = showClose() && localX >= getFrame().size.width - m_owner->appearance().closeSlot;
-        if (event.isPrimaryButton() && event.clickCount >= 2 && !inCloseZone) { m_owner->tabDoubleClicked(this); }
+        if (event.isPrimaryButton() && event.clickCount >= 2 && !overClose(event)) { m_owner->tabDoubleClicked(this); }
         return true; // capture: a move >threshold becomes a drag, a plain release — select/close
     }
     bool pointerUp(PointerEvent &event) override {
         // Only a plain click gets here: during a drag Context sends interactionCancelled, and the release
         // goes to finishDrag. The other buttons of a mouse select nothing.
         if (!event.isPrimaryButton()) { return true; }
-        const float localX = event.position.x - getWorldFrame().origin.x;
-        if (showClose() && localX >= getFrame().size.width - m_owner->appearance().closeSlot) {
+        if (overClose(event)) {
             m_owner->closeTab(this);
         } else {
             m_owner->selectTab(this);
@@ -194,14 +187,10 @@ protected:
         payload.ghostText = m_title;
         return true;
     }
-    void hoverChanged(bool hovered) override {
-        m_hovered = hovered;
-        applyStyle();
-    }
     void themeChanged() override {
         applyStyle();
     }
-    void draw(Rect frame) override {
+    void draw(Rect bounds) override {
         Context *context = getContext();
         if (!context) { return; }
         UIRenderer &renderer = context->getRenderer();
@@ -209,10 +198,10 @@ protected:
 
         // A thin vertical separator on the left (between tabs), except for the very first tab — full height.
         if (m_owner->indexOfTab(this) > 0 && a.separatorWidth > 0.f) {
-            const float x = frame.origin.x + a.separatorWidth * 0.5f;
+            const float x = bounds.origin.x + a.separatorWidth * 0.5f;
             renderer.drawLine(
-                Point(x, frame.origin.y),
-                Point(x, frame.origin.y + frame.size.height),
+                Point(x, bounds.origin.y),
+                Point(x, bounds.origin.y + bounds.size.height),
                 a.separatorWidth,
                 a.separator.resolve()
             );
@@ -220,8 +209,8 @@ protected:
 
         // The cross is the only reaction to hover (on the active tab too), drawn on top.
         if (showClose()) {
-            const float cx = frame.origin.x + frame.size.width - a.closeSlot * 0.5f;
-            const float cy = frame.origin.y + frame.size.height * 0.5f;
+            const float cx = bounds.origin.x + bounds.size.width - a.closeSlot * 0.5f;
+            const float cy = bounds.origin.y + bounds.size.height * 0.5f;
             const float g = a.closeGlyph * 0.5f;
             const Color color = a.closeGlyphColor.resolve();
             renderer.drawLine(Point(cx - g, cy - g), Point(cx + g, cy + g), a.closeThickness, color);
@@ -230,27 +219,31 @@ protected:
     }
 
 private:
+    // The pointer is over the cross, while it is shown.
+    bool overClose(const PointerEvent &event) const {
+        return showClose() && event.locationInView(this).x >= getFrame().size.width - m_owner->appearance().closeSlot;
+    }
     bool showClose() const {
         // Cross: always on hover; on the active tab — permanently, but it gives way to the dot
         // if there are unsaved changes (the dot is more important, the cross is available on hover).
-        return m_closable && (m_hovered || (m_selected && !m_dirty));
+        return m_closable && (isHovered() || (isSelected() && !m_dirty));
     }
     void applyStyle() {
         const TabViewAppearance &a = m_owner->appearance();
         // Active tab = the content background → it "merges" with the area below, as in Zed. Inactive
         // ones are transparent (the strip background shows through). There is no hover plate.
-        setBackgroundColor(m_selected ? a.tabSelected : a.tabNormal);
-        if (m_selected && a.tabSelectedImage) {
-            surface().setBackgroundImage(a.tabSelectedImage);
+        setBackgroundColor(isSelected() ? a.tabSelected : a.tabNormal);
+        if (isSelected() && a.tabSelectedImage) {
+            layer().setBackgroundImage(a.tabSelectedImage);
         } else {
-            surface().clearBackgroundImage();
+            layer().clearBackgroundImage();
         }
-        m_label->setTextColor(m_selected ? a.textSelected : a.textNormal);
-        if (m_icon) { m_icon->setTintColor(m_selected ? a.textSelected : a.textNormal); }
+        m_label->setTextColor(isSelected() ? a.textSelected : a.textNormal);
+        if (m_icon) { m_icon->setTintColor(isSelected() ? a.textSelected : a.textNormal); }
         if (m_dot) {
             const bool dotShown = m_dirty && !showClose(); // the dot hides while the cross is shown
             m_dot->setCollapsed(!dotShown);
-            m_dot->setBackgroundColor(m_selected ? a.textSelected : a.textNormal);
+            m_dot->setBackgroundColor(isSelected() ? a.textSelected : a.textNormal);
         }
         setNeedsLayout();
         setNeedsDisplay();
@@ -265,10 +258,8 @@ private:
     std::shared_ptr<ImageView> m_icon; // optional icon to the left of the title (tinted by selected)
     std::shared_ptr<Panel> m_slot;
     std::shared_ptr<Panel> m_dot;
-    bool m_selected = false;
     bool m_dirty = false;
     bool m_preview = false;
-    bool m_hovered = false;
 };
 
 TabViewAppearance &TabView::defaultAppearance() {
@@ -294,8 +285,8 @@ TabView::TabView()
     m_tabsScroll->setBounces(false);
     m_tabsScroll->layout().setFlexGrow(1.f);
     m_tabsScroll->layout().setFlexShrink(1.f);
-    m_tabsScroll->getContentView()->layout().setFlexDirection(FlexDirection::Row);
-    m_tabsScroll->getContentView()->layout().setAlignItems(Align::Stretch);
+    m_tabsScroll->layout().setFlexDirection(FlexDirection::Row);
+    m_tabsScroll->layout().setAlignItems(Align::Stretch);
 
     m_contentArea = std::make_shared<Panel>();
     m_contentArea->setBackgroundColor(Color(0x00000000));
@@ -325,7 +316,7 @@ void TabView::setAppearance(const TabViewAppearance &appearance) {
 void TabView::applyAppearance() {
     const TabViewAppearance &a = m_appearance;
     m_tabsScroll->layout().setHeight(Length::points(a.tabHeight));
-    m_tabsScroll->getContentView()->layout().setGap(a.tabGap);
+    m_tabsScroll->layout().setGap(a.tabGap);
     m_dropLine->layout().setSize({a.dropLineWidth, a.tabHeight});
     m_tabBar->setBackgroundColor(a.barBackground);
     m_dropLine->setBackgroundColor(a.dropLine);
@@ -407,33 +398,43 @@ void TabView::setSelectedIndex(int index) {
     if (m_onSelectionChanged) { m_onSelectionChanged(*this); }
 }
 
-void TabView::setTabTitle(int index, std::string title) {
-    if (index >= 0 && index < static_cast<int>(m_tabs.size())) { m_tabs[index].control->setTitle(std::move(title)); }
+TabView::Tab *TabView::tabAt(int index) const {
+    return index >= 0 && index < numberOfTabs() ? m_tabs[index].control.get() : nullptr;
 }
 
-void TabView::setTabDirty(int index, bool dirty) {
-    if (index >= 0 && index < static_cast<int>(m_tabs.size())) { m_tabs[index].control->setDirty(dirty); }
+void TabView::setTitle(std::string title, int tab) {
+    if (Tab *control = tabAt(tab)) { control->setTitle(std::move(title)); }
 }
 
-void TabView::setTabPreview(int index, bool preview) {
-    if (index >= 0 && index < static_cast<int>(m_tabs.size())) { m_tabs[index].control->setPreview(preview); }
+std::string TabView::titleForTab(int tab) const {
+    const Tab *control = tabAt(tab);
+    return control != nullptr ? control->title() : std::string();
 }
 
-bool TabView::tabPreview(int index) const {
-    return index >= 0 && index < static_cast<int>(m_tabs.size()) && m_tabs[index].control->preview();
+void TabView::setDirty(bool dirty, int tab) {
+    if (Tab *control = tabAt(tab)) { control->setDirty(dirty); }
 }
 
-void TabView::setTabIcon(int index, TextureHandle icon) {
-    if (index >= 0 && index < static_cast<int>(m_tabs.size())) { m_tabs[index].control->setIcon(icon); }
+void TabView::setPreview(bool preview, int tab) {
+    if (Tab *control = tabAt(tab)) { control->setPreview(preview); }
 }
 
-std::shared_ptr<View> TabView::replaceTabContent(int index, std::shared_ptr<View> content) {
-    if (index < 0 || index >= static_cast<int>(m_tabs.size()) || !content) { return nullptr; }
-    std::shared_ptr<View> old = m_tabs[index].content;
+bool TabView::isPreview(int tab) const {
+    const Tab *control = tabAt(tab);
+    return control != nullptr && control->preview();
+}
+
+void TabView::setIcon(TextureHandle icon, int tab) {
+    if (Tab *control = tabAt(tab)) { control->setIcon(icon); }
+}
+
+std::shared_ptr<View> TabView::setContent(std::shared_ptr<View> content, int tab) {
+    if (tabAt(tab) == nullptr || !content) { return nullptr; }
+    std::shared_ptr<View> old = m_tabs[tab].content;
     m_contentArea->removeSubview(old);
     content->layout().setFlexGrow(1.f);
     m_contentArea->addSubview(content);
-    m_tabs[index].content = std::move(content);
+    m_tabs[tab].content = std::move(content);
     applyContent(); // visibility of the new content according to the current selection
     return old;
 }
@@ -556,7 +557,7 @@ bool TabView::canAcceptDrop(const DragInfo &drag) {
 }
 
 void TabView::dragUpdated(const DragInfo &drag) {
-    showDropLine(computeInsertIndex(drag.position.x));
+    showDropLine(computeInsertIndex(drag));
 }
 
 void TabView::dragExited() {
@@ -564,7 +565,7 @@ void TabView::dragExited() {
 }
 
 bool TabView::performDrop(const DragInfo &drag) {
-    const int insert = (m_dropIndex >= 0) ? m_dropIndex : computeInsertIndex(drag.position.x);
+    const int insert = (m_dropIndex >= 0) ? m_dropIndex : computeInsertIndex(drag);
     hideDropLine();
     const std::uint64_t draggedId = drag.payload.items.empty() ? 0 : drag.payload.items.front();
 
@@ -595,11 +596,11 @@ bool TabView::performDrop(const DragInfo &drag) {
     return true;
 }
 
-int TabView::computeInsertIndex(float x) const {
-    // World frames: the tabs lie in the scroll content, their local coordinates are shifted by the scroll.
+int TabView::computeInsertIndex(const DragInfo &drag) const {
+    // The tabs lie in the content of the scroll view: their frames are in its coordinates.
+    const float x = drag.locationInView(m_tabsScroll.get()).x;
     for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
-        const Rect f = m_tabs[i].control->getWorldFrame();
-        if (x < f.origin.x + f.size.width * 0.5f) { return i; }
+        if (x < m_tabs[i].control->getFrame().midX()) { return i; }
     }
     return static_cast<int>(m_tabs.size());
 }
@@ -609,14 +610,9 @@ void TabView::showDropLine(int insertIndex) {
     float x = 0.f;
     const int n = static_cast<int>(m_tabs.size());
     if (n > 0) {
-        // World coordinates → TabView-local ones (the line is an absolute child of TabView).
-        if (insertIndex < n) {
-            x = m_tabs[insertIndex].control->getWorldFrame().origin.x;
-        } else {
-            const Rect f = m_tabs[n - 1].control->getWorldFrame();
-            x = f.origin.x + f.size.width;
-        }
-        x -= getWorldFrame().origin.x;
+        // The line is a subview of the bar, the tabs are in the content of the scroll view.
+        const Rect &tab = m_tabs[std::min(insertIndex, n - 1)].control->getFrame();
+        x = convertPointFromView(Point(insertIndex < n ? tab.minX() : tab.maxX(), 0.f), m_tabsScroll.get()).x;
     }
     m_dropLine->layout().setPosition(Edge::Left, Length::points(std::max(0.f, x - m_appearance.dropLineWidth * 0.5f)));
     m_dropLine->setCollapsed(false);
@@ -635,8 +631,8 @@ void TabView::setTrailingAccessory(std::shared_ptr<View> accessory) {
 }
 
 void TabView::rebuildTabBar() {
-    m_tabsScroll->getContentView()->removeAllSubviews();
-    for (const TabItem &item : m_tabs) { m_tabsScroll->getContentView()->addSubview(item.control); }
+    m_tabsScroll->removeAllSubviews();
+    for (const TabItem &item : m_tabs) { m_tabsScroll->addSubview(item.control); }
     m_tabBar->removeAllSubviews();
     m_tabBar->addSubview(m_tabsScroll); // grows and scrolls; the accessory is outside the scroll
     if (m_trailingAccessory) {
@@ -664,8 +660,8 @@ void TabView::applySelection() {
     setNeedsLayout();
 }
 
-void TabView::viewDidCalculateLayout() {
-    Panel::viewDidCalculateLayout();
+void TabView::layoutSubviews() {
+    Panel::layoutSubviews();
     if (!m_pendingRevealSelected) { return; }
     m_pendingRevealSelected = false;
     if (m_selectedIndex < 0 || m_selectedIndex >= static_cast<int>(m_tabs.size())) { return; }

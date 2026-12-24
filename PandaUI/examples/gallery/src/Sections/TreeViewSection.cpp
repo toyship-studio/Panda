@@ -94,8 +94,8 @@ void TreeViewSection::addSubviews() {
     m_tree = std::make_shared<TreeView>();
     m_tree->layout().setWidth(Length::points(360.f));
     m_tree->layout().setHeight(Length::points(260.f));
-    m_tree->surface().setCornerRadius(Radius::md);
-    m_tree->surface().setBorderWidth(1.f);
+    m_tree->layer().setCornerRadius(Radius::md);
+    m_tree->layer().setBorderWidth(1.f);
     m_tree->setSelectionMode(TreeSelectionMode::Multiple);
 
     TreeDataSource dataSource;
@@ -183,7 +183,7 @@ void TreeViewSection::setupStyle() {
     setBackgroundColor(Color(0x00000000));
     if (m_tree) {
         m_tree->setBackgroundColor(ThemeColor::surfaceVariant);
-        m_tree->surface().setBorderColor(ThemeColor::border);
+        m_tree->layer().setBorderColor(ThemeColor::border);
     }
 }
 

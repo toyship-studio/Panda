@@ -46,23 +46,21 @@ Context *Window::getContext() const {
     return s_host->getWindowContext(m_handle);
 }
 
-Context &Window::context() {
+Context &Window::context() const {
     Context *result = getContext();
     assert(result != nullptr && "PandaUI window context is unavailable");
     return *result;
 }
 
-const Context &Window::context() const {
-    Context *result = getContext();
-    assert(result != nullptr && "PandaUI window context is unavailable");
-    return *result;
-}
-
-void Window::setRootView(std::shared_ptr<View> view) {
+void Window::setRootView(std::shared_ptr<View> view) const {
     context().setRootView(std::move(view));
 }
 
-void Window::setSafeAreaInsets(EdgeInsets insets) {
+std::shared_ptr<View> Window::getRootView() const {
+    return context().getRootView();
+}
+
+void Window::setSafeAreaInsets(EdgeInsets insets) const {
     context().setSafeAreaInsets(insets);
 }
 
@@ -76,12 +74,12 @@ void Window::close() {
     m_handle = 0;
 }
 
-bool Window::update(double deltaTime) {
+bool Window::update(double deltaTime) const {
     if (Context *windowContext = getContext()) { return windowContext->update(deltaTime); }
     return false;
 }
 
-bool Window::handleEvent(const Event &event) {
+bool Window::handleEvent(const Event &event) const {
     if (!isValid() || event.window != m_handle) { return false; }
     Context *windowContext = getContext();
     return windowContext != nullptr && windowContext->handleEvent(event);

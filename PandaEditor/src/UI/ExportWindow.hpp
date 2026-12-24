@@ -37,7 +37,7 @@ public:
     void update(double deltaTime) override;
 
 protected:
-    void contextAttached() override; // Escape closes the window whatever has the keyboard
+    void didMoveToWindow() override; // Escape closes the window whatever has the keyboard
 
 private:
     class StepView;
@@ -96,7 +96,7 @@ private:
     std::shared_ptr<PandaUI::Button> m_cook;
     std::shared_ptr<PandaUI::Button> m_stop;
     std::array<std::shared_ptr<StepView>, 3> m_steps; // Cook, Configure, Build
-    std::shared_ptr<PandaUI::ProgressBar> m_progress;
+    std::shared_ptr<PandaUI::ProgressView> m_progress;
     std::shared_ptr<PandaUI::SegmentedControl> m_tabs;
     std::shared_ptr<PandaUI::Panel> m_resultView;
     std::shared_ptr<PandaUI::Label> m_gameTitle;

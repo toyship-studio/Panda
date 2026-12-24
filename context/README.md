@@ -18,8 +18,8 @@ contract moves.
 - `architecture.md`: library boundaries, the project model, the MVC contract of editor panels;
   World (frame, systems, registry copies, change flag and command history); scripting (Bamboo,
   PandaSDK, ABI, binding, lifecycle); multithreading (PandaAsync: work / complete, thread safety).
-- `pandaui.md`: PandaUI architecture, overlays (popup, modal, dialog), integration with the
-  runtime and the SDK.
+- `pandaui.md`: PandaUI architecture, UIKit as the reference of its API (what plays what, what
+  differs and why), overlays (popup, modal, dialog), integration with the runtime and the SDK.
 - `rendering.md`: the Miren input model and 3D textures, the shader toolchain (slangc, shader
   includes, global UBOs generated from C++ structs), system material fields and scene wind.
 - `lighting.md`: sun shadows (CSM), lamps, ambient occlusion, the Occlusion Volume, the fog, the
@@ -47,9 +47,12 @@ contract moves.
   (voices, buses, the listener), the application systems registry of the core, the editor part;
   what the world stage adds.
 - `bindings.md`: other languages: where the mechanism lives (`PandaUI/bindings` and its README:
-  the description of the API, the C ABI, the Swift module), one language per project, what the
-  SDK packages and when, a project in Swift and its screens, the limits of the first stage and
-  what is ahead.
+  the description of an API, the C ABI, a module per language; `PandaSDK/bindings`: the game
+  API by the same steps), one language per project, a script class of another language, a
+  language of projects as a folder of the SDK (`PandaSDK/languages`: C++, C, Swift, Rust, Zig), what
+  the SDK packages and when, the editor side, what a change of the API asks of the languages
+  ("When the API grows": read before a public header, a type of the API or a module with a
+  script API is added), the limits, the checks and what is ahead.
 
 ## Plans
 

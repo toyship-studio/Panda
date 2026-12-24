@@ -24,7 +24,7 @@ void MenuButton::addSeparator() {
     m_items.push_back({"", nullptr, true});
 }
 
-void MenuButton::clearItems() {
+void MenuButton::removeAllItems() {
     m_items.clear();
 }
 
@@ -45,7 +45,7 @@ void MenuButton::openMenu() {
         }
     }
 
-    auto popup = std::make_shared<Popup>(menu, convertToWindow(getWorldFrame()));
+    auto popup = std::make_shared<Popup>(menu, getWorldFrame());
     Popup *p = popup.get();
     m_popup = p;
     m_menu = menu.get();

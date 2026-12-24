@@ -2,9 +2,11 @@ cmake_minimum_required(VERSION 3.22)
 
 set(CMAKE_CXX_STANDARD 20)
 
-# The oldest macOS the editor, the SDK and exported games run on (the export scripts of a game pass
-# the same value). It has to be known before project(); an explicit -DCMAKE_OSX_DEPLOYMENT_TARGET
-# wins, iOS builds pass their own, and a parent project that builds the engine decides for itself.
+# The oldest macOS the editor, the SDK and exported games run on: the package of the SDK records
+# the value its libraries are built with and gives it to a game built with them
+# (PandaRuntime/CMakeLists.txt, PandaRuntimeConfig.cmake). It has to be known before project(); an
+# explicit -DCMAKE_OSX_DEPLOYMENT_TARGET wins, iOS builds pass their own (scripts/build_panda_sdk*.sh),
+# and a parent project that builds the engine decides for itself.
 if (CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS"
         AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "14.0")
@@ -13,6 +15,20 @@ endif ()
 project("Panda")
 
 set_property(GLOBAL PROPERTY RULE_LAUNCH_COMPILE "${CMAKE_COMMAND} -E time")
+
+# The sources are UTF-8. MSVC would read them in the code page of the machine and write the text of
+# a literal in it; the package of the SDK says the same to a project (PandaRuntimeConfig.cmake).
+if (MSVC)
+    add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>)
+endif ()
+# The libraries of the engine name each other, so a link line has some of them twice. The linker of
+# Xcode 15 and newer needs no library twice and says so at every link: it is asked not to, here and
+# for a game (the same file of the SDK). Nor is an object without symbols — a source of another
+# platform — a thing to say.
+if (APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 15)
+    add_link_options("LINKER:-no_warn_duplicate_libraries")
+    set(CMAKE_XCODE_ATTRIBUTE_OTHER_LIBTOOLFLAGS "-no_warning_for_no_symbols")
+endif ()
 
 set(FOUNDATION_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Fern/Foundation)
 set(PANDA_ASYNC_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/PandaAsync)
@@ -71,6 +87,59 @@ set(PANDAUI_BUILD_GALLERY ${PANDA_BUILD_EDITOR}) # a normal variable: the option
 # The backend of PandaUI on Fern and Miren (PandaUI/backends/fern-miren): the engine, the editor
 # and every application built on the engine draw their UI with it.
 set(PANDAUI_BUILD_FERN_MIREN ON)
+# The languages a game project is written in besides C++ (context/bindings.md): a list of the
+# folders of PandaSDK/languages — c, swift, rust, zig — or `all`. The SDK is then packaged with what a
+# project in such a language is built from, and an editor that carries that SDK offers the
+# language for a new project. Empty, the default: C++ alone, and the build asks for no tool of
+# the bindings (Python, Clang). PandaSDK/CMakeLists.txt packages them; here the list is checked
+# and PandaUI is told which of its own bindings they stand on.
+set(PANDA_SDK_LANGUAGES "" CACHE STRING
+    "The languages of game projects the SDK is packaged for besides C++: a list of the folders of PandaSDK/languages (c, swift, rust, zig), or `all`; empty — C++ alone")
+set(PANDA_SDK_LANGUAGE_IDS "")
+if (PANDA_SDK_LANGUAGES)
+    file(GLOB _PANDA_LANGUAGE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/PandaSDK/languages/*/language.json")
+    set(_PANDA_LANGUAGES_THERE "")
+    foreach (_PANDA_LANGUAGE_FILE IN LISTS _PANDA_LANGUAGE_FILES)
+        get_filename_component(_PANDA_LANGUAGE "${_PANDA_LANGUAGE_FILE}" DIRECTORY)
+        get_filename_component(_PANDA_LANGUAGE "${_PANDA_LANGUAGE}" NAME)
+        if (NOT _PANDA_LANGUAGE STREQUAL "cpp") # always there: it needs nothing of the bindings
+            list(APPEND _PANDA_LANGUAGES_THERE "${_PANDA_LANGUAGE}")
+        endif ()
+    endforeach ()
+    if (PANDA_SDK_LANGUAGES STREQUAL "all")
+        set(PANDA_SDK_LANGUAGE_IDS ${_PANDA_LANGUAGES_THERE})
+    else ()
+        set(PANDA_SDK_LANGUAGE_IDS ${PANDA_SDK_LANGUAGES})
+        list(REMOVE_DUPLICATES PANDA_SDK_LANGUAGE_IDS)
+        list(REMOVE_ITEM PANDA_SDK_LANGUAGE_IDS cpp)
+        foreach (_PANDA_LANGUAGE IN LISTS PANDA_SDK_LANGUAGE_IDS)
+            if (NOT _PANDA_LANGUAGE IN_LIST _PANDA_LANGUAGES_THERE)
+                message(FATAL_ERROR
+                    "PANDA_SDK_LANGUAGES: the SDK has no language '${_PANDA_LANGUAGE}' (PandaSDK/languages/${_PANDA_LANGUAGE}). "
+                    "There are: ${_PANDA_LANGUAGES_THERE}.")
+            endif ()
+        endforeach ()
+    endif ()
+    list(SORT PANDA_SDK_LANGUAGE_IDS)
+    # A normal variable: the cache entry of PandaUI yields to it (CMP0126).
+    set(PANDAUI_BINDINGS c)
+    foreach (_PANDA_LANGUAGE IN LISTS PANDA_SDK_LANGUAGE_IDS)
+        if (EXISTS "${PANDA_UI_DIRECTORY}/bindings/${_PANDA_LANGUAGE}/CMakeLists.txt")
+            list(APPEND PANDAUI_BINDINGS ${_PANDA_LANGUAGE})
+        endif ()
+    endforeach ()
+    message(STATUS "Languages of the SDK besides C++: ${PANDA_SDK_LANGUAGE_IDS}")
+    # The package has the Swift modules as sources: the machine a game is built on compiles them.
+    # Compiling them here is a check of what is packaged, made where there is a compiler for it.
+    if ("swift" IN_LIST PANDAUI_BINDINGS)
+        include("${PANDA_UI_DIRECTORY}/bindings/swift/PandaUISwift.cmake")
+        pandaui_find_swift(_PANDA_SWIFT _PANDA_NO_SWIFT)
+        if (NOT _PANDA_SWIFT)
+            set(PANDAUI_SWIFT_MODULE OFF) # a normal variable: the option() of PandaUI yields to it
+            message(STATUS "The Swift modules are packaged and not compiled here (Swift 6.2 or newer): ${_PANDA_NO_SWIFT}")
+        endif ()
+    endif ()
+endif ()
 include(cmake/shader_bake.cmake)
 include(cmake/bundled_cmake.cmake)
 include(cmake/bundled_slang.cmake)

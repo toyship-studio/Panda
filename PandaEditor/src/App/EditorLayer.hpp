@@ -130,9 +130,9 @@ public:
     std::string startWorldProblem();
     // The name of the start world of the project (its file without the extension); empty — none.
     std::string startWorldName();
-    // Play with the scripts as they are written (the toolbar, F5, the MCP server): their sources
-    // changed since the library was built (ProjectLoader::isScriptsBuildBehind) — the build starts,
-    // and the game follows it when it succeeds, as an IDE builds before it runs. true — the game
+    // Play with the scripts as they are written (the toolbar, F5, the MCP server): their sources or
+    // the engine changed since the library was built (ProjectBuilds::isScriptsBuildBehind) — the build
+    // starts, and the game follows it when it succeeds, as an IDE builds before it runs. true — the game
     // waits for that build. ask — a build that fails asks whether to play the last one (the user at
     // the screen); without it the game just does not start, and the log says why (an agent).
     bool buildBeforePlay(bool ask, PlayFrom from = PlayFrom::World);
@@ -188,7 +188,9 @@ public:
     bool isCameraOrbiting();
 
     // ---- The application and the project.
-    void closeAppRequest(); // asks about the unsaved edits first
+    // Asks about the unsaved edits first. `asked` — who asked, for the log: an editor that is gone
+    // without a word leaves its user (and a tool that drove it) to guess.
+    void closeAppRequest(const char *asked);
     void restartEditor();   // the same, then a new instance with the same project
     // Another project in this window (File → Open Project, Open Recent, an agent): a folder that
     // is not a project (ProjectLoader::readName) is said so in the log and nothing changes; else

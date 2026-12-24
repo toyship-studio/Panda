@@ -41,20 +41,23 @@ public:
     bool isValid() const;
     WindowHandle getHandle() const;
 
-    const Context &context() const;
-    Context &context();
+    // A Window is the name of a window of the host, not the window: what it names is reached
+    // through any copy of it, a const one too. Only close() changes the value — it names
+    // nothing after it.
+    Context &context() const;
 
     template<typename T, typename... Args>
-    std::shared_ptr<T> makeView(Args &&...args) {
+    std::shared_ptr<T> makeView(Args &&...args) const {
         return context().makeView<T>(std::forward<Args>(args)...);
     }
 
-    void setRootView(std::shared_ptr<View> view);
-    void setSafeAreaInsets(EdgeInsets insets);
+    void setRootView(std::shared_ptr<View> view) const;
+    std::shared_ptr<View> getRootView() const;
+    void setSafeAreaInsets(EdgeInsets insets) const;
     EdgeInsets getSafeAreaInsets() const;
     void close();
-    bool update(double deltaTime);
-    bool handleEvent(const Event &event);
+    bool update(double deltaTime) const;
+    bool handleEvent(const Event &event) const;
     const DrawList &getDrawList() const;
 
 private:

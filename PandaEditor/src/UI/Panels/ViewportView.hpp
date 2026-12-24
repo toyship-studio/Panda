@@ -98,8 +98,8 @@ protected:
     void focusChanged(bool focused) override;                // the held keys are forgotten with the focus
 
 private:
-    PandaUI::Point toLocal(PandaUI::Point screenPoint) const; // screen points → local (relative to the viewport)
-    void positionMarquee(PandaUI::Point startScreen, PandaUI::Point currentScreen); // show/move the marquee
+    PandaUI::Point toLocal(PandaUI::Point windowPoint) const;           // a point of the window in the viewport
+    void positionMarquee(PandaUI::Point start, PandaUI::Point current); // show/move it: two corners in the viewport
     void hideMarquee();
     // The surface moved or changed its size under the gesture: the rectangle no longer lies over
     // the picture it was stretched on. The gesture is dropped (true).
@@ -115,7 +115,7 @@ private:
     PandaUI::Rect m_pressFrame;                       // the frame of the surface at the press (the gesture lives in it)
     bool m_gizmoActive = false;                       // gizmo claims the LMB (over a handle/dragged) → no rect-select
     bool m_toolCapture = false;                       // a viewport tool drives the LMB → no rect-select
-    PandaUI::Point m_pressPosition;                   // fixed corner of the rectangle (screen points)
+    PandaUI::Point m_pressPosition;                   // fixed corner of the rectangle, in the window
     // The navigation and the pointer since the last take.
     bool m_heldForward = false, m_heldBackward = false, m_heldLeft = false, m_heldRight = false;
     bool m_shiftHeld = false, m_controlHeld = false;

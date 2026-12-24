@@ -1,6 +1,7 @@
 #include "UI/Panels/StartScreen.hpp"
 
 #include "Project/Loader/ProjectLoader.hpp"
+#include "Project/System/ProjectLanguages.hpp"
 #include "Project/System/SystemTools.hpp"
 
 #include <PandaEditorKit/Widgets/Icons.hpp>
@@ -27,7 +28,7 @@ namespace {
             : m_onOpen(std::move(onOpen)) {
             setCursor(Cursor::PointingHand);
             setBackgroundColor(Color(0x00000000));
-            surface().setCornerRadius(Radius::md);
+            layer().setCornerRadius(Radius::md);
             layout().setFlexDirection(FlexDirection::Row);
             layout().setAlignItems(Align::Center);
             layout().setGap(12.f);
@@ -43,9 +44,9 @@ namespace {
 
         void controlStateChanged(ControlState, ControlState) override {
             const Theme &t = Theme::current();
-            if (hasControlState(ControlState::Highlighted)) {
+            if (hasState(ControlState::Highlighted)) {
                 setBackgroundColor(t.controlPressed);
-            } else if (hasControlState(ControlState::Hovered)) {
+            } else if (hasState(ControlState::Hovered)) {
                 setBackgroundColor(t.rowHover);
             } else {
                 setBackgroundColor(Color(0x00000000));
@@ -53,7 +54,7 @@ namespace {
         }
 
         void themeChanged() override {
-            controlStateChanged(ControlState::Normal, controlState());
+            controlStateChanged(ControlState::Normal, getState());
         }
 
         std::function<void()> m_onOpen;
@@ -73,7 +74,8 @@ StartScreenView::StartScreenView(TextureHandle logoTexture, StartScreenOutput *o
 }
 
 void StartScreenView::setModel(const StartScreenModel &model) {
-    const bool contentChanged = model.mode != m_model.mode || model.recentProjects != m_model.recentProjects;
+    const bool contentChanged = model.mode != m_model.mode || model.recentProjects != m_model.recentProjects ||
+                                model.languages != m_model.languages;
     const bool locationChanged = model.newProjectLocation != m_model.newProjectLocation;
     m_model = model;
     if (m_statusLabel) { m_statusLabel->setText(m_model.statusText); }
@@ -106,13 +108,13 @@ void StartScreenView::addSubviews() {
     if (m_logoTexture) {
         auto logo = std::make_shared<ImageView>(m_logoTexture);
         logo->layout().setSize({128.f, 128.f});
-        logo->setContentMode(ImageContentMode::Fit);
+        logo->setContentMode(ImageContentMode::ScaleAspectFit);
         identity->addSubview(logo);
     } else {
         auto mark = std::make_shared<Panel>();
         mark->layout().setSize({128.f, 128.f});
-        mark->surface().setCornerRadius(30.f);
-        mark->surface().setBorderWidth(1.f);
+        mark->layer().setCornerRadius(30.f);
+        mark->layer().setBorderWidth(1.f);
         identity->addSubview(mark);
     }
 
@@ -165,8 +167,8 @@ void StartScreenView::setupStyle() {
     setBackgroundColor(t.windowBackground);
     if (m_sidebar) {
         m_sidebar->setBackgroundColor(t.surface);
-        m_sidebar->surface().setBorderWidth(1.f);
-        m_sidebar->surface().setBorderColor(t.border);
+        m_sidebar->layer().setBorderWidth(1.f);
+        m_sidebar->layer().setBorderColor(t.border);
     }
     if (m_content) { m_content->setBackgroundColor(t.windowBackground); }
 }
@@ -180,6 +182,8 @@ void StartScreenView::rebuildContent() {
     if (!m_content) { return; }
     m_nameField = nullptr; // the form fields live in m_content — they die together with it
     m_locationField = nullptr;
+    m_languageNotice = nullptr;
+    m_languageNoticeLabel = nullptr;
     m_content->removeAllSubviews();
     if (m_model.mode == StartScreenMode::NewProject) {
         buildNewProjectForm();
@@ -222,10 +226,10 @@ void StartScreenView::buildRecentProjects() {
     list->layout().setFlexGrow(1.f);
     list->layout().setFlexShrink(1.f);
     list->layout().setMaxWidth(Length::points(760.f));
-    list->getContentView()->layout().setFlexDirection(FlexDirection::Column);
+    list->layout().setFlexDirection(FlexDirection::Column);
     for (size_t i = 0; i < m_model.recentProjects.size(); ++i) {
-        if (i > 0) { list->addContentSubview(makeDivider()); }
-        list->addContentSubview(makeProjectRow(i));
+        if (i > 0) { list->addSubview(makeDivider()); }
+        list->addSubview(makeProjectRow(i));
     }
     m_content->addSubview(list);
 }
@@ -233,7 +237,7 @@ void StartScreenView::buildRecentProjects() {
 void StartScreenView::buildNewProjectForm() {
     m_content->addSubview(makeLabel("New Project", 26.f, FontWeight::Bold));
 
-    auto hint = makeLabel("Choose a project name and the parent folder where it should be created.", 15.f, FontWeight::Regular, TextRole::Secondary);
+    auto hint = makeLabel("Choose a name, the parent folder and the language of the scripts.", 15.f, FontWeight::Regular, TextRole::Secondary);
     hint->setNumberOfLines(0);
     m_content->addSubview(hint);
 
@@ -271,6 +275,44 @@ void StartScreenView::buildNewProjectForm() {
     locationRow->addSubview(chooseLocation);
     card->addSubview(locationRow);
 
+    // The language the project is written in — one for the whole project, chosen once: asked
+    // where the SDK of the editor has more than one.
+    if (m_language >= m_model.languages.size()) { m_language = 0; }
+    if (m_model.languages.size() > 1) {
+        auto languageLabel = makeLabel("Language", 14.f, FontWeight::Medium, TextRole::Secondary);
+        languageLabel->layout().setMargin(Edge::Top, 6.f);
+        card->addSubview(languageLabel);
+
+        auto language = std::make_shared<Combobox>();
+        language->setAccessibilityIdentifier("projectLanguage");
+        for (const StartScreenLanguage &item : m_model.languages) {
+            language->addItem(item.title);
+        }
+        language->setSelectedIndex(static_cast<int>(m_language));
+        language->layout().setWidth(Length::points(220.f));
+        language->setOnSelectionChanged([this](Combobox &box) {
+            if (box.selectedIndex() < 0) { return; }
+            m_language = static_cast<size_t>(box.selectedIndex());
+            showLanguageNotice();
+        });
+        card->addSubview(language);
+
+        auto notice = std::make_shared<Panel>();
+        notice->setAccessibilityIdentifier("projectLanguageNotice");
+        notice->setBackgroundColor(Color(0x00000000));
+        notice->layout().setFlexDirection(FlexDirection::Row);
+        notice->layout().setAlignItems(Align::Center);
+        notice->layout().setGap(Spacing::md);
+        notice->addSubview(makeIcon(Ic::Warning, Ic::RowSize, ThemeColor::warning));
+        m_languageNoticeLabel = std::make_shared<Label>("");
+        m_languageNoticeLabel->setFont(Typo::Caption);
+        m_languageNoticeLabel->setTextColor(ThemeColor::warning);
+        notice->addSubview(m_languageNoticeLabel);
+        m_languageNotice = notice;
+        card->addSubview(notice);
+        showLanguageNotice();
+    }
+
     auto actions = std::make_shared<Panel>();
     actions->setBackgroundColor(Color(0x00000000));
     actions->layout().setFlexDirection(FlexDirection::Row);
@@ -288,13 +330,21 @@ void StartScreenView::buildNewProjectForm() {
     create->setStyle(ButtonStyle::Accent);
     create->setOnClick([this](Button &) {
         if (m_output && m_nameField && m_locationField) {
-            m_output->startScreenDidRequestCreateProject(m_nameField->getText(), m_locationField->getText());
+            m_output->startScreenDidRequestCreateProject(m_nameField->getText(), m_locationField->getText(), m_language);
         }
     });
     actions->addSubview(create);
 
     card->addSubview(actions);
     m_content->addSubview(card);
+}
+
+void StartScreenView::showLanguageNotice() {
+    if (!m_languageNotice || !m_languageNoticeLabel || m_language >= m_model.languages.size()) { return; }
+    const std::string &notice = m_model.languages[m_language].notice;
+    m_languageNoticeLabel->setText(notice);
+    m_languageNotice->setCollapsed(notice.empty());
+    setNeedsLayout();
 }
 
 std::shared_ptr<Label>
@@ -309,9 +359,9 @@ StartScreenView::makeLabel(const std::string &text, float fontSize, FontWeight w
 std::shared_ptr<Panel> StartScreenView::makeSectionCard() {
     auto card = std::make_shared<Panel>();
     card->setBackgroundColor(ThemeColor::surface);
-    card->surface().setCornerRadius(Radius::lg);
-    card->surface().setBorderWidth(1.f);
-    card->surface().setBorderColor(ThemeColor::border);
+    card->layer().setCornerRadius(Radius::lg);
+    card->layer().setBorderWidth(1.f);
+    card->layer().setBorderColor(ThemeColor::border);
     // No shadow: by design only popup layers have shadows; the card is flat, separated by a border.
     card->layout().setFlexDirection(FlexDirection::Column);
     card->layout().setPadding(16.f);
@@ -345,7 +395,7 @@ std::shared_ptr<View> StartScreenView::makeProjectRow(size_t index) {
                           project.missing ? TextRole::Dim : TextRole::Muted);
     path->setFont(Typo::ValueSmall); // the path is monospaced (design)
     path->setNumberOfLines(1);
-    path->setTextOverflowMode(TextOverflowMode::TailEllipsis);
+    path->setLineBreakMode(LineBreakMode::ByTruncatingTail);
     textColumn->addSubview(title);
     textColumn->addSubview(path);
     row->addSubview(textColumn);
@@ -452,6 +502,12 @@ void StartScreenController::showRecentProjects() {
 
 void StartScreenController::startScreenDidRequestNewProject() {
     m_model.mode = StartScreenMode::NewProject;
+    // The languages of the SDK, and what the machine lacks to build each, as it is now.
+    m_model.languages.clear();
+    for (const Panda::ProjectLanguage &language : Panda::ProjectLanguages::all()) {
+        const bool missing = !language.tool.empty() && !Panda::SystemTools::findExecutable(language.tool);
+        m_model.languages.push_back({language.title, missing ? language.toolHint : std::string()});
+    }
     syncView();
 }
 
@@ -484,7 +540,11 @@ void StartScreenController::startScreenDidRequestRemoveRecentProject(size_t inde
     setStatus("Removed " + name + " from recent projects.");
 }
 
-void StartScreenController::startScreenDidRequestCreateProject(const std::string &name, const std::string &location) {
+void StartScreenController::startScreenDidRequestCreateProject(
+    const std::string &name, const std::string &location, size_t language
+) {
+    const std::vector<Panda::ProjectLanguage> &languages = Panda::ProjectLanguages::all();
+    const std::string languageId = language < languages.size() ? languages[language].id : Panda::ProjectLanguages::DEFAULT;
     const std::string projectName = name.empty() ? DEFAULT_PROJECT_NAME : name;
     const Panda::path_t parentPath = location.empty() ? defaultProjectParentPath() : Panda::path_t(location);
     const Panda::path_t projectPath = parentPath / projectName;
@@ -493,7 +553,7 @@ void StartScreenController::startScreenDidRequestCreateProject(const std::string
         return;
     }
     std::string problem;
-    if (!m_loader.createProject(projectName, projectPath, &problem)) { setStatus(problem); }
+    if (!m_loader.createProject(projectName, projectPath, languageId, &problem)) { setStatus(problem); }
 }
 
 void StartScreenController::startScreenDidCancelProjectCreation() {

@@ -47,9 +47,9 @@ void DemoExample::setupLayout() {
 void DemoExample::setupStyle() {
     const Theme &t = Theme::current();
     setBackgroundColor(t.surface);
-    surface().setCornerRadius(Style::CardRadius);
-    surface().setBorderWidth(1.f);
-    surface().setBorderColor(t.border);
+    layer().setCornerRadius(Style::CardRadius);
+    layer().setBorderWidth(1.f);
+    layer().setBorderColor(t.border);
 
     m_content->setBackgroundColor(Color(0x00000000));
     m_titleLabel->setTextRole(TextRole::Primary);

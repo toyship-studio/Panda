@@ -23,7 +23,7 @@ void ThemedSurface::setupStyle() {
             break;
     }
     setBackgroundColor(background);
-    surface().setCornerRadius(m_cornerRadius);
+    layer().setCornerRadius(m_cornerRadius);
 }
 
 } // namespace PandaUI::Gallery

@@ -42,6 +42,10 @@ namespace {
         return entry && entry->isFolder ? static_cast<Folder *>(entry) : nullptr;
     }
 
+    bool isOver(const DragInfo &drag, const View &view) {
+        return view.pointInside(drag.locationInView(&view));
+    }
+
     // The asset type string from the registry by id (for the icon/color).
     std::string assetTypeOf(Panda::AssetId id) {
         auto *handler = Panda::AssetHandlerEditor::current();
@@ -145,10 +149,10 @@ namespace {
             m_preview->layout().setSize({PREVIEW_SIDE, PREVIEW_SIDE}); // square: thumbnails are letterboxed
             m_preview->layout().setJustifyContent(Justify::Center);
             m_preview->layout().setAlignItems(Align::Center);
-            m_preview->surface().setCornerRadius(Radius::md);
-            m_preview->surface().setBorderWidth(1.f);
+            m_preview->layer().setCornerRadius(Radius::md);
+            m_preview->layer().setBorderWidth(1.f);
             m_icon = std::make_shared<ImageView>();
-            m_icon->setContentMode(ImageContentMode::Fit);
+            m_icon->setContentMode(ImageContentMode::ScaleAspectFit);
             m_icon->setUserInteractionEnabled(false);
             m_preview->addSubview(m_icon);
             addSubview(m_preview);
@@ -170,20 +174,22 @@ namespace {
                   TextureHandle thumbnail, bool broken = false) {
             const bool typed = folder || registered;
             if (thumbnail.isValid()) {
-                m_icon->setTexture(thumbnail);
-                m_icon->setFlipVertical(Foundation::ACTIVE_GRAPHICS_TRAITS.originBottomLeft);
+                m_icon->setImage(thumbnail);
+                m_icon->setFlippedVertical(Foundation::ACTIVE_GRAPHICS_TRAITS.originBottomLeft);
                 m_icon->setTintColor(Color(0xFFFFFFFF));
                 // The thumbnail is already square (fitted with margins) — it takes the whole slot.
                 m_icon->layout().setSize({PREVIEW_SIDE, PREVIEW_SIDE});
             } else {
-                m_icon->setTexture(icons().get(typed ? icon : Ic::FileGeneric));
-                m_icon->setFlipVertical(false);
+                m_icon->setImage(icons().get(typed ? icon : Ic::FileGeneric));
+                m_icon->setFlippedVertical(false);
                 m_icon->setTintColor(typed ? ThemeColor(colorForType(type, folder)) : ThemeColor::textDim);
                 m_icon->layout().setSize(folder ? Size(52.f, 52.f) : Size(46.f, 46.f));
             }
             m_preview->setBackgroundColor(folder ? ThemeColor(Color(0x00000000)) : ThemeColor::input);
-            m_preview->surface().setBorderColor(
-                folder ? ThemeColor(Color(0x00000000)) : broken ? ThemeColor::danger : ThemeColor::borderMed
+            m_preview->layer().setBorderColor(
+                folder   ? ThemeColor(Color(0x00000000))
+                : broken ? ThemeColor::danger
+                         : ThemeColor::borderMed
             );
             m_label->setText(name);
             m_label->setTextRole(typed ? TextRole::Secondary : TextRole::Muted);
@@ -212,7 +218,7 @@ namespace {
             layout().setMinWidth(Length::points(current ? 0.f : 26.f));
             m_label = std::make_shared<Label>(text);
             m_label->setFont(Typo::Body);
-            m_label->setTextOverflowMode(TextOverflowMode::TailEllipsis);
+            m_label->setLineBreakMode(LineBreakMode::ByTruncatingTail);
             m_label->layout().setFlexShrink(1.f);
             addSubview(m_label);
             if (!current) { setTooltip(text); } // a shortened name is read here
@@ -244,7 +250,7 @@ namespace {
 
     private:
         void applyStyle() {
-            const bool hot = hasControlState(ControlState::Hovered) || hasControlState(ControlState::Highlighted);
+            const bool hot = hasState(ControlState::Hovered) || hasState(ControlState::Highlighted);
             m_label->setTextRole((m_current || hot) ? TextRole::Primary : TextRole::Secondary);
         }
         Panda::path_t m_folder;
@@ -272,7 +278,7 @@ namespace {
             m_slot->layout().setAlignItems(Align::Center);
             m_slot->layout().setFlexShrink(0.f);
             m_icon = std::make_shared<ImageView>();
-            m_icon->setContentMode(ImageContentMode::Fit);
+            m_icon->setContentMode(ImageContentMode::ScaleAspectFit);
             m_icon->setUserInteractionEnabled(false);
             m_slot->addSubview(m_icon);
             addSubview(m_slot);
@@ -295,20 +301,20 @@ namespace {
             const float slot = std::max(Ic::RowSize + 2.f, rowHeight - 6.f);
             m_slot->layout().setSize({slot, slot});
             if (thumbnail.isValid()) {
-                m_icon->setTexture(thumbnail);
-                m_icon->setFlipVertical(Foundation::ACTIVE_GRAPHICS_TRAITS.originBottomLeft);
+                m_icon->setImage(thumbnail);
+                m_icon->setFlippedVertical(Foundation::ACTIVE_GRAPHICS_TRAITS.originBottomLeft);
                 m_icon->setTintColor(Color(0xFFFFFFFF));
                 m_icon->layout().setSize({slot, slot});
-                m_slot->surface().setCornerRadius(Radius::sm);
+                m_slot->layer().setCornerRadius(Radius::sm);
             } else {
                 // The sign of a kind grows with the row, not as far as a picture would: it says
                 // what the file is, it does not show it.
                 const float sign = std::min(slot, Ic::RowSize + 2.f + (slot - Ic::RowSize - 2.f) * 0.5f);
-                m_icon->setTexture(icons().get(icon));
-                m_icon->setFlipVertical(false);
+                m_icon->setImage(icons().get(icon));
+                m_icon->setFlippedVertical(false);
                 m_icon->setTintColor(tint);
                 m_icon->layout().setSize({sign, sign});
-                m_slot->surface().setCornerRadius(0.f);
+                m_slot->layer().setCornerRadius(0.f);
             }
             m_name->setText(name);
             if (broken) {
@@ -397,13 +403,13 @@ std::shared_ptr<View> ContentBrowserView::makeToolbar() {
     bar->layout().setGap(4.f);
 
     m_foldersButton = std::make_shared<IconButton>(Ic::Sidebar, Ic::HeaderSize, TOOL_BUTTON);
-    m_foldersButton->setAccessibilityId("showFolders");
+    m_foldersButton->setAccessibilityIdentifier("showFolders");
     m_foldersButton->setTooltip("Folders");
     m_foldersButton->setOnClick([this] { setFoldersShown(!m_foldersShown); });
     bar->addSubview(m_foldersButton);
 
     m_breadcrumb = std::make_shared<Panel>();
-    m_breadcrumb->setAccessibilityId("path"); // the folders above the one shown, for a UI test
+    m_breadcrumb->setAccessibilityIdentifier("path"); // the folders above the one shown, for a UI test
     m_breadcrumb->setBackgroundColor(Color(0x00000000));
     m_breadcrumb->setClipsToBounds(true); // a deep path does not run under the search
     m_breadcrumb->layout().setFlexDirection(FlexDirection::Row);
@@ -425,7 +431,7 @@ std::shared_ptr<View> ContentBrowserView::makeToolbar() {
     // The search of all of Assets by name: what it found replaces the folder in the grid (the
     // tree in the list); an empty field is the folder again.
     m_searchField = std::make_shared<TextField>();
-    m_searchField->setAccessibilityId("search");
+    m_searchField->setAccessibilityIdentifier("search");
     m_searchField->setPlaceholder("Search assets…");
     m_searchField->setClearsOnEscape(true);
     m_searchField->layout().setFlexShrink(1.f);
@@ -447,12 +453,12 @@ std::shared_ptr<View> ContentBrowserView::makeToolbar() {
     bar->addSubview(m_searchField);
 
     m_iconsButton = std::make_shared<IconButton>(Ic::ViewGrid, Ic::HeaderSize, TOOL_BUTTON);
-    m_iconsButton->setAccessibilityId("viewIcons");
+    m_iconsButton->setAccessibilityIdentifier("viewIcons");
     m_iconsButton->setTooltip("Icons");
     m_iconsButton->setOnClick([this] { setMode(Mode::Icons); });
     bar->addSubview(m_iconsButton);
     m_listButton = std::make_shared<IconButton>(Ic::ViewList, Ic::HeaderSize, TOOL_BUTTON);
-    m_listButton->setAccessibilityId("viewList");
+    m_listButton->setAccessibilityIdentifier("viewList");
     m_listButton->setTooltip("List");
     m_listButton->setOnClick([this] { setMode(Mode::List); });
     bar->addSubview(m_listButton);
@@ -460,7 +466,7 @@ std::shared_ptr<View> ContentBrowserView::makeToolbar() {
 }
 
 void ContentBrowserView::configureFolderTree() {
-    m_tree->setAccessibilityId("folders"); // a folder is in the tree and in the grid: a UI test says which
+    m_tree->setAccessibilityIdentifier("folders"); // a folder is in the tree and in the grid: a UI test says which
     m_tree->setSelectionMode(TreeSelectionMode::Single);
     m_tree->setRowHeight(24.f); // the same row height as in Hierarchy
     TreeDataSource source;
@@ -501,7 +507,7 @@ void ContentBrowserView::configureGrid() {
     // name: a file name is rarely one short word. The cell is little wider than the preview — a name
     // of some thirteen letters takes one line, a longer one goes on in the second — so the previews
     // stand close, as the tiles of one grid.
-    m_grid->setAccessibilityId("files");
+    m_grid->setAccessibilityIdentifier("files");
     m_grid->setSelectionMode(CollectionSelectionMode::Multiple);
     m_grid->layout().setFlexGrow(1.f);
     CollectionViewDataSource source;
@@ -547,14 +553,14 @@ void ContentBrowserView::configureGrid() {
     };
     m_grid->setDataSource(source);
     m_grid->setOnSelectionChanged([this](CollectionView &) { emitSelection(); });
-    m_grid->setOnActivate([this](int index) { activate(m_dataSource.entryAt(index)); });
+    m_grid->setOnItemActivated([this](CollectionView &, int index) { activate(m_dataSource.entryAt(index)); });
     m_grid->setOnContextMenu([this](CollectionView &, int index, Point position) {
         showContextMenu(m_dataSource.entryAt(index), position); // no cell — the background
     });
 }
 
 void ContentBrowserView::configureList() {
-    m_list->setAccessibilityId("list");
+    m_list->setAccessibilityIdentifier("list");
     m_list->setSelectionMode(TreeSelectionMode::Multiple);
     m_list->setRowHeight(m_listRowHeight);
     m_list->layout().setFlexGrow(1.f);
@@ -776,14 +782,17 @@ bool ContentBrowserView::requestRenameSelection() {
     }
     if (entry == nullptr) { return false; }
     // The dialog opens under the cell (the row) of the entry, or at the top of the browser.
-    Rect frame;
+    Rect frame = getWorldFrame();
+    const auto showAt = [&frame](const ScrollView &list, Rect cell) {
+        if (list.getBounds().intersects(cell)) { frame = list.convertRectToView(cell, nullptr); }
+    };
     if (m_mode == Mode::List) {
-        frame = m_list->frameOfItem(toItem(entry));
+        showAt(*m_list, m_list->frameForItem(toItem(entry)));
     } else {
-        frame = m_grid->frameOfIndex(entry->isFolder ? m_dataSource.indexOfFolder(entry->path)
-                                                     : m_dataSource.indexOfAsset(static_cast<FileEntry *>(entry)->assetId));
+        const int index = entry->isFolder ? m_dataSource.indexOfFolder(entry->path)
+                                          : m_dataSource.indexOfAsset(static_cast<FileEntry *>(entry)->assetId);
+        showAt(*m_grid, m_grid->frameForItem(index));
     }
-    if (frame.size.width <= 0.f) { frame = getWorldFrame(); }
     showRenameDialog(*entry, Point(frame.origin.x, frame.origin.y + frame.size.height));
     return true;
 }
@@ -894,7 +903,7 @@ void ContentBrowserView::revealAsset(Panda::AssetId asset) {
         return;
     }
     if (!m_dataSource.isSearching() && file->parent != m_dataSource.currentFolder()) { setCurrentFolder(file->parent, false); }
-    m_grid->flashIndex(m_dataSource.indexOfAsset(asset));
+    m_grid->flashItem(m_dataSource.indexOfAsset(asset));
 }
 
 void ContentBrowserView::setCurrentFolder(Folder *folder, bool notify) {
@@ -1206,18 +1215,18 @@ void ContentBrowserView::updateNothingFound() {
 
 /* ------------------------------ Input ------------------------------ */
 
-ContentBrowserView::Folder *ContentBrowserView::folderAt(Point at) const {
+ContentBrowserView::Folder *ContentBrowserView::folderAt(const DragInfo &drag) const {
     for (const std::shared_ptr<View> &view : m_breadcrumb->getSubviews()) {
         const auto *crumb = dynamic_cast<const Crumb *>(view.get());
-        if (crumb && crumb->getWorldFrame().contains(at)) { return m_dataSource.findFolder(crumb->folder()); }
+        if (crumb && isOver(drag, *crumb)) { return m_dataSource.findFolder(crumb->folder()); }
     }
     Entry *under = nullptr;
     if (m_mode == Mode::List) {
-        under = toEntry(m_list->itemAt(at));
-    } else if (m_foldersShown && m_tree->getWorldFrame().contains(at)) {
-        under = toEntry(m_tree->itemAt(at));
-    } else {
-        under = m_dataSource.entryAt(m_grid->indexAt(at));
+        if (isOver(drag, *m_list)) { under = toEntry(m_list->itemAt(drag.locationInView(m_list.get()))); }
+    } else if (m_foldersShown && isOver(drag, *m_tree)) {
+        under = toEntry(m_tree->itemAt(drag.locationInView(m_tree.get())));
+    } else if (isOver(drag, *m_grid)) {
+        under = m_dataSource.entryAt(m_grid->indexForItemAt(drag.locationInView(m_grid.get())));
     }
     if (!under) { return nullptr; }
     return under->isFolder ? static_cast<Folder *>(under) : under->parent;
@@ -1239,12 +1248,23 @@ bool ContentBrowserView::canMoveInto(const DragInfo &drag, const Folder *folder)
     return elsewhere; // not where all of it is already
 }
 
-void ContentBrowserView::highlightDropFolder(const Folder *folder, Point at) {
-    const int index = folder ? m_dataSource.indexOfFolder(folder->path) : -1;
-    m_grid->setDropHighlightIndex(m_mode == Mode::Icons && m_grid->getWorldFrame().contains(at) ? index : -1);
-    const bool overTree = m_mode == Mode::Icons && m_foldersShown && m_tree->getWorldFrame().contains(at);
-    m_tree->setDropHighlightItem(overTree && folder ? toItem(const_cast<Folder *>(folder)) : nullptr);
-    m_list->setDropHighlightItem(m_mode == Mode::List && folder ? toItem(const_cast<Folder *>(folder)) : nullptr);
+void ContentBrowserView::highlightDropFolder(const DragInfo &drag, const Folder *folder) {
+    clearDropHighlight();
+    if (folder == nullptr) { return; }
+    const TreeItem item = toItem(const_cast<Folder *>(folder));
+    if (m_mode == Mode::List) {
+        m_list->setDropHighlightItem(item);
+    } else if (m_foldersShown && isOver(drag, *m_tree)) {
+        m_tree->setDropHighlightItem(item);
+    } else if (isOver(drag, *m_grid)) {
+        m_grid->setDropHighlightItem(m_dataSource.indexOfFolder(folder->path));
+    }
+}
+
+void ContentBrowserView::clearDropHighlight() {
+    m_grid->setDropHighlightItem(-1);
+    m_tree->setDropHighlightItem(nullptr);
+    m_list->setDropHighlightItem(nullptr);
 }
 
 bool ContentBrowserView::canAcceptDrop(const DragInfo &drag) {
@@ -1253,7 +1273,7 @@ bool ContentBrowserView::canAcceptDrop(const DragInfo &drag) {
         return !drag.payload.files.empty() && !currentDirectory().empty();
     }
     // What is dragged within the browser: into a folder under the point — a move.
-    return isOwnDrag(drag) && canMoveInto(drag, folderAt(drag.position));
+    return isOwnDrag(drag) && canMoveInto(drag, folderAt(drag));
 }
 
 void ContentBrowserView::dragEntered(const DragInfo &drag) {
@@ -1261,20 +1281,20 @@ void ContentBrowserView::dragEntered(const DragInfo &drag) {
 }
 
 void ContentBrowserView::dragUpdated(const DragInfo &drag) {
-    Folder *folder = folderAt(drag.position);
-    highlightDropFolder(canMoveInto(drag, folder) ? folder : nullptr, drag.position);
+    Folder *folder = folderAt(drag);
+    highlightDropFolder(drag, canMoveInto(drag, folder) ? folder : nullptr);
 }
 
 void ContentBrowserView::dragExited() {
-    highlightDropFolder(nullptr, Point());
+    clearDropHighlight();
 }
 
 bool ContentBrowserView::performDrop(const DragInfo &drag) {
-    highlightDropFolder(nullptr, Point());
+    clearDropHighlight();
     std::vector<Panda::path_t> paths;
     paths.reserve(drag.payload.files.size());
     for (const std::string &file : drag.payload.files) { paths.push_back(Panda::pathFromUtf8(file)); }
-    Folder *folder = folderAt(drag.position);
+    Folder *folder = folderAt(drag);
     if (drag.payload.type == "files" && drag.payload.source == nullptr) {
         const Panda::path_t directory = folder ? folder->path : currentDirectory();
         if (m_output) { m_output->contentDidRequestImportFiles(paths, directory); }

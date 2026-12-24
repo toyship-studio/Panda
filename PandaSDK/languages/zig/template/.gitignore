@@ -1,0 +1,4 @@
+# Zig: what zig builds and fetches when it is run by hand or by a language server
+.zig-cache
+zig-out
+zig-pkg

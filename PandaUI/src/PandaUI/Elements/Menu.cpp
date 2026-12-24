@@ -43,7 +43,7 @@ public:
         const MenuAppearance &a = m_owner->appearance();
         layout().setHeight(Length::points(a.itemHeight));
         layout().setPadding(Edge::Horizontal, a.itemPaddingX);
-        surface().setCornerRadius(a.itemRadius);
+        layer().setCornerRadius(a.itemRadius);
         m_label->setFont(a.itemFont);
         applyStyle();
     }
@@ -67,8 +67,7 @@ public:
 
 protected:
     virtual bool isRowHighlighted() const {
-        return m_keyboardHighlight || hasControlState(ControlState::Hovered) ||
-               hasControlState(ControlState::Highlighted);
+        return m_keyboardHighlight || hasState(ControlState::Hovered) || hasState(ControlState::Highlighted);
     }
     void applyStyle() {
         const MenuAppearance &a = m_owner->appearance();
@@ -76,9 +75,9 @@ protected:
         // Item highlight = accent fill + white text (per the design reference for menu dropdowns).
         setBackgroundColor(highlighted ? a.itemHighlight : ThemeColor(Color(0x00000000)));
         if (highlighted && a.itemHighlightImage) {
-            surface().setBackgroundImage(a.itemHighlightImage);
+            layer().setBackgroundImage(a.itemHighlightImage);
         } else {
-            surface().clearBackgroundImage();
+            layer().clearBackgroundImage();
         }
         m_label->setTextColor(highlighted ? a.itemHighlightedText : a.itemText);
         setNeedsDisplay();
@@ -125,13 +124,13 @@ private:
         applyStyle();
     }
     // The tick of the chosen item, at the end of the row (where a submenu row has its arrow).
-    void draw(Rect frame) override {
+    void draw(Rect bounds) override {
         Context *context = getContext();
         if (!m_checked || !context) { return; }
         UIRenderer &renderer = context->getRenderer();
         const MenuAppearance &a = m_owner->appearance();
-        const float cx = frame.origin.x + frame.size.width - 15.f;
-        const float cy = frame.origin.y + frame.size.height * 0.5f;
+        const float cx = bounds.origin.x + bounds.size.width - 15.f;
+        const float cy = bounds.origin.y + bounds.size.height * 0.5f;
         const Color color = (isRowHighlighted() ? a.itemHighlightedText : a.check).resolve();
         renderer.drawLine(Point(cx - 4.5f, cy + 0.5f), Point(cx - 1.5f, cy + 3.5f), a.chevronThickness, color);
         renderer.drawLine(Point(cx - 1.5f, cy + 3.5f), Point(cx + 4.5f, cy - 3.5f), a.chevronThickness, color);
@@ -177,14 +176,14 @@ private:
     bool isRowHighlighted() const override {
         return m_submenuOpen || RowBase::isRowHighlighted();
     }
-    void draw(Rect frame) override {
+    void draw(Rect bounds) override {
         Context *context = getContext();
         if (!context) { return; }
         UIRenderer &renderer = context->getRenderer();
 
         const MenuAppearance &a = m_owner->appearance();
-        const float cx = frame.origin.x + frame.size.width - 12.f - a.chevronShort;
-        const float cy = frame.origin.y + frame.size.height * 0.5f;
+        const float cx = bounds.origin.x + bounds.size.width - 12.f - a.chevronShort;
+        const float cy = bounds.origin.y + bounds.size.height * 0.5f;
         const Color color = (isRowHighlighted() ? a.itemHighlightedText : a.chevron).resolve();
         renderer.drawLine(
             Point(cx - a.chevronShort, cy - a.chevronLong), Point(cx + a.chevronShort, cy), a.chevronThickness, color
@@ -205,7 +204,7 @@ MenuAppearance &Menu::defaultAppearance() {
 Menu::Menu()
     : m_appearance(defaultAppearance())
     , m_onItemSelected(nullptr) {
-    setFocusable(true); // the menu of a popup takes the keyboard as it is shown (contextAttached)
+    setFocusable(true); // the menu of a popup takes the keyboard as it is shown (didMoveToWindow)
     layout().setFlexDirection(FlexDirection::Column);
     applyElevation(*this, Elevation::Popover);
     applyAppearance();
@@ -264,7 +263,7 @@ void Menu::setOnItemSelected(std::function<void()> callback) {
     m_onItemSelected = std::move(callback);
 }
 
-void Menu::contextAttached() {
+void Menu::didMoveToWindow() {
     // What a popup shows takes the keyboard with it: the arrows and Enter go to the menu, Escape
     // goes up to the popup, Tab stays in the overlay (Context keeps the traversal in the top one),
     // and the focus returns to where it was when the popup goes. A submenu takes the keyboard only
@@ -322,7 +321,7 @@ void Menu::openSubmenuFor(SubmenuRow *row, bool focusSubmenu) {
     for (SubmenuEntry &entry : m_submenus) {
         if (entry.row != row) { continue; }
         entry.menu->resetHighlight();
-        popup->presentSubmenu(entry.menu, row->convertToWindow(row->getWorldFrame()));
+        popup->presentSubmenu(entry.menu, row->getWorldFrame());
         m_openSubmenuRow = row;
         row->setSubmenuOpen(true);
         if (focusSubmenu) {
@@ -389,7 +388,7 @@ void Menu::themeChanged() {
 }
 
 void Menu::applyStyle() {
-    m_appearance.card.applyTo(surface());
+    m_appearance.card.applyTo(layer());
 }
 
 } // namespace PandaUI

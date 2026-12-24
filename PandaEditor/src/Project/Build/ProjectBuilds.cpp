@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <Foundation/PlatformDetection.hpp>
 #include <Panda/Application/Application.hpp>
+#include <Panda/Base/Version.hpp>
 #include <Panda/GameLogic/GameContext.hpp>
 
 #include <algorithm>
@@ -37,7 +38,7 @@ namespace {
     }
 
     // The targets of the machine the editor runs on: an Xcode project is made on a Mac, a Visual
-    // Studio one on Windows.
+    // Studio one on Windows, makefiles on Linux.
     constexpr ExportProjectTarget HOST_EXPORT_TARGETS[] = {
 #if defined(PLATFORM_MACOS)
         ExportProjectTarget::XcodeMacOS,
@@ -46,7 +47,7 @@ namespace {
 #elif defined(PLATFORM_WINDOWS)
         ExportProjectTarget::VisualStudioWindows,
 #else
-        ExportProjectTarget::XcodeMacOS, // nothing is exported here: exportTargets() is empty
+        ExportProjectTarget::MakefilesLinux,
 #endif
     };
 
@@ -57,6 +58,7 @@ namespace {
             case ExportProjectTarget::XcodeIOSSimulator: return "ios";
             case ExportProjectTarget::XcodeIOSDevice: return "ios-device";
             case ExportProjectTarget::VisualStudioWindows: return "windows";
+            case ExportProjectTarget::MakefilesLinux: return "linux";
         }
         return "macos";
     }
@@ -77,8 +79,10 @@ namespace {
     }
 
     // The generator and the platform of the target; the SDK is named by an explicit PandaSDK_DIR.
+    // The oldest system the game runs on is not told here: it is the one the libraries of the
+    // SDK are built for, and the package of the SDK gives it to the build (PandaRuntimeConfig).
     std::vector<std::string> exportConfigureArguments(
-        ExportProjectTarget target, const path_t &exportDirectory, const path_t &buildDirectory,
+        ExportProjectTarget target, BuildConfig config, const path_t &exportDirectory, const path_t &buildDirectory,
         const path_t &sdkConfigDirectory
     ) {
         std::vector<std::string> args = {"-S", exportDirectory.string(), "-B", buildDirectory.string()};
@@ -88,19 +92,24 @@ namespace {
                 args.insert(
                     args.end(),
                     {"-G", "Xcode", "-DCMAKE_SYSTEM_NAME=iOS", "-DCMAKE_OSX_SYSROOT=iphonesimulator",
-                     "-DCMAKE_OSX_ARCHITECTURES=arm64", "-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0"}
+                     "-DCMAKE_OSX_ARCHITECTURES=arm64"}
                 );
                 break;
             case ExportProjectTarget::XcodeIOSDevice:
                 args.insert(
                     args.end(),
                     {"-G", "Xcode", "-DCMAKE_SYSTEM_NAME=iOS", "-DCMAKE_OSX_SYSROOT=iphoneos",
-                     "-DCMAKE_OSX_ARCHITECTURES=arm64", "-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0"}
+                     "-DCMAKE_OSX_ARCHITECTURES=arm64"}
                 );
                 break;
             case ExportProjectTarget::VisualStudioWindows:
                 // No -G: cmake takes the newest Visual Studio installed.
                 args.insert(args.end(), {"-A", "x64"});
+                break;
+            case ExportProjectTarget::MakefilesLinux:
+                // Makefiles are of one configuration, told when the tree is made: each has a tree
+                // of its own (linux-debug, linux-release), as the shell scripts of a project make them.
+                args.insert(args.end(), {"-G", "Unix Makefiles", std::string("-DCMAKE_BUILD_TYPE=") + exportConfigName(config)});
                 break;
         }
         args.push_back("-DPandaSDK_DIR=" + sdkConfigDirectory.string());
@@ -118,6 +127,7 @@ namespace {
             case ExportProjectTarget::XcodeIOSSimulator:
             case ExportProjectTarget::XcodeIOSDevice: return {".xcodeproj", "Xcode"};
             case ExportProjectTarget::VisualStudioWindows: return {".sln", "Visual Studio"};
+            case ExportProjectTarget::MakefilesLinux: break; // makefiles: no IDE opens them
         }
         return {"", ""};
     }
@@ -126,12 +136,33 @@ namespace {
         return std::to_string(std::max(1u, std::thread::hardware_concurrency()));
     }
 
-    // The toolchain a build tree of the scripts was made with (Toolchain::scriptsSignature), kept
-    // in the tree; no file — the defaults.
+    // What a build tree was made with, kept in the tree: the build of the editor (engineSignature)
+    // and, for the scripts, the toolchain (Toolchain::scriptsSignature). No file — the defaults of
+    // a local build of the editor.
     constexpr const char *TOOLCHAIN_STAMP = "panda-toolchain.txt";
     // Written when cmake has configured and generated the tree: a configure that failed leaves
     // CMakeCache.txt without a build system, and such a tree is configured again.
     constexpr const char *CONFIGURED_STAMP = "panda-configured.txt";
+
+    // The build of the editor. An editor is updated in place: the PandaSDK of the new one is where
+    // the one of the old was, and its files may be older than what was compiled with the old one —
+    // a build that goes by the times of the files has nothing to do then, and links the two. A
+    // local build has no number and needs none: what it changes in its SDK is newer.
+    std::string engineSignature() {
+        if (ENGINE_BUILD_NUMBER == 0) { return {}; }
+        return std::string("engine=") + ENGINE_VERSION + "." + std::to_string(ENGINE_BUILD_NUMBER) + ";";
+    }
+
+    std::string readStamp(const path_t &buildDirectory) {
+        std::ifstream stamp(buildDirectory / TOOLCHAIN_STAMP);
+        return {std::istreambuf_iterator<char>(stamp), std::istreambuf_iterator<char>()};
+    }
+
+    bool madeByAnotherEditor(const path_t &buildDirectory) {
+        const std::string stamp = readStamp(buildDirectory);
+        const bool numbered = stamp.rfind("engine=", 0) == 0; // by an editor that has a number
+        return (numbered ? stamp.substr(0, stamp.find(';') + 1) : std::string()) != engineSignature();
+    }
 
 } // namespace
 
@@ -146,11 +177,7 @@ ProjectBuilds::ProjectBuilds(ProjectLoader &project, FileDocuments &documents, s
     , m_scriptsBuilt(std::move(scriptsBuilt)) {}
 
 std::vector<ExportProjectTarget> ProjectBuilds::exportTargets() {
-#if defined(PLATFORM_MACOS) || defined(PLATFORM_WINDOWS)
     return {std::begin(HOST_EXPORT_TARGETS), std::end(HOST_EXPORT_TARGETS)};
-#else
-    return {};
-#endif
 }
 
 ExportProjectTarget ProjectBuilds::exportTarget() const {
@@ -180,6 +207,7 @@ const char *ProjectBuilds::exportTargetName(ExportProjectTarget target) {
         case ExportProjectTarget::XcodeIOSSimulator: return "iOS Simulator";
         case ExportProjectTarget::XcodeIOSDevice: return "iOS Device";
         case ExportProjectTarget::VisualStudioWindows: return "Windows";
+        case ExportProjectTarget::MakefilesLinux: return "Linux";
     }
     return "";
 }
@@ -373,6 +401,14 @@ std::optional<ProjectBuilds::Toolchain> ProjectBuilds::findToolchain() {
     return toolchain;
 }
 
+bool ProjectBuilds::isScriptsBuildBehind() {
+    if (m_project.isScriptsBuildBehind()) { return true; }
+    std::error_code error;
+    if (!std::filesystem::exists(m_project.scriptsLibraryPath(), error)) { return false; } // never built, or no project
+    const path_t buildDirectory = buildFolder(BuildTargetKind::Scripts);
+    return std::filesystem::exists(buildDirectory / CONFIGURED_STAMP, error) && madeByAnotherEditor(buildDirectory);
+}
+
 void ProjectBuilds::start(BuildTargetKind kind, BuildAction action) {
     start(kind, action, /*openWhenConfigured*/ false);
 }
@@ -457,10 +493,12 @@ void ProjectBuilds::launch(bool openWhenConfigured) {
     // again. The Export project is an IDE project and takes neither from the toolchain. Nor is a
     // tree that cmake made for another folder — the project was copied or moved there — or, for
     // the scripts, against another PandaSDK: the build of another editor would link its headers
-    // with the libraries of this one.
+    // with the libraries of this one. The Export project of another version of this editor stays —
+    // it may hold what was chosen in Xcode (panda_keep_xcode_choice) — and is built from nothing.
     const bool configured =
         std::filesystem::exists(buildDirectory / "CMakeCache.txt") && std::filesystem::exists(buildDirectory / CONFIGURED_STAMP);
-    const std::string signature = scripts ? toolchain->scriptsSignature : std::string();
+    const std::string signature = engineSignature() + (scripts ? toolchain->scriptsSignature : std::string());
+    const bool anotherEditor = configured && madeByAnotherEditor(buildDirectory);
     std::string staleReason;
     if (std::filesystem::exists(buildDirectory / "CMakeCache.txt")) {
         const std::string home = cacheValue(buildDirectory, "CMAKE_HOME_DIRECTORY");
@@ -472,9 +510,11 @@ void ProjectBuilds::launch(bool openWhenConfigured) {
         }
     }
     if (staleReason.empty() && scripts && configured) {
-        std::ifstream stamp(buildDirectory / TOOLCHAIN_STAMP);
-        const std::string made((std::istreambuf_iterator<char>(stamp)), std::istreambuf_iterator<char>());
-        if (made != signature) { staleReason = "The toolchain changed: the build folder is made again."; }
+        if (anotherEditor) {
+            staleReason = "The build folder was made by another version of the editor: it is made again.";
+        } else if (readStamp(buildDirectory) != signature) {
+            staleReason = "The toolchain changed: the build folder is made again.";
+        }
     }
     const bool stale = !staleReason.empty();
     if (stale) { steps.push_back(removeStep(buildDirectory, staleReason)); }
@@ -493,11 +533,18 @@ void ProjectBuilds::launch(bool openWhenConfigured) {
                          "-DPandaSDK_DIR=" + toolchain->sdkConfigDirectory.string(), "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"};
             arguments.insert(arguments.end(), toolchain->scriptsArguments.begin(), toolchain->scriptsArguments.end());
         } else {
-            arguments =
-                exportConfigureArguments(exportTarget(), projectDirectory, buildDirectory, toolchain->sdkConfigDirectory);
+            arguments = exportConfigureArguments(
+                exportTarget(), exportConfig(), projectDirectory, buildDirectory, toolchain->sdkConfigDirectory
+            );
         }
         steps.push_back(commandStep(toolchain->cmake, std::move(arguments)));
-        if (scripts) { steps.push_back(stampStep(buildDirectory, signature)); }
+        if (!scripts && anotherEditor) {
+            steps.push_back(commandStep(
+                toolchain->cmake,
+                {"--build", buildDirectory.string(), "--config", exportConfigName(exportConfig()), "--target", "clean"}
+            ));
+        }
+        steps.push_back(stampStep(buildDirectory, signature));
         steps.push_back([file = buildDirectory / CONFIGURED_STAMP](State &) {
             std::ofstream(file) << "configured\n";
             return true;
@@ -506,7 +553,7 @@ void ProjectBuilds::launch(bool openWhenConfigured) {
     if (action == BuildAction::Build) {
         std::vector<std::string> arguments = {"--build", buildDirectory.string()};
         // Xcode and Visual Studio are multi-configuration generators: the configuration is chosen
-        // at the build.
+        // at the build. (Makefiles took theirs when the tree was made, and pass this by.)
         if (!scripts) {
             steps.push_back(exportStepMark(ExportStep::Build));
             arguments.insert(arguments.end(), {"--config", exportConfigName(exportConfig())});
@@ -696,6 +743,7 @@ ProjectBuilds::BuiltGame ProjectBuilds::builtGame() {
     const path_t tree = buildFolder(BuildTargetKind::Export);
     const std::string config = exportConfigName(exportConfig());
     // Where Xcode and Visual Studio put what they build: <tree>/<configuration>[-<sdk>]/.
+    // Makefiles put it into the tree itself.
     path_t executable;
     switch (exportTarget()) {
         case ExportProjectTarget::XcodeMacOS:
@@ -706,6 +754,10 @@ ProjectBuilds::BuiltGame ProjectBuilds::builtGame() {
         case ExportProjectTarget::XcodeIOSDevice: game.product = tree / (config + "-iphoneos") / (name + ".app"); break;
         case ExportProjectTarget::VisualStudioWindows:
             game.product = tree / config / (name + ".exe");
+            executable = game.product;
+            break;
+        case ExportProjectTarget::MakefilesLinux:
+            game.product = tree / name;
             executable = game.product;
             break;
     }

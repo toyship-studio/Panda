@@ -1,0 +1,8 @@
+{
+    "title": "Rust",
+    "extensions": [".rs"],
+    "buildFiles": ["Cargo.toml", "Scripts/___PROJECTNAME___/Cargo.toml"],
+    "scriptClass": "impl\\s+Script\\s+for\\s+(\\w+)",
+    "tool": "cargo",
+    "toolHint": "Rust is not installed (rustup.rs)."
+}

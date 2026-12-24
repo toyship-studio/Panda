@@ -36,11 +36,11 @@ void SidebarRow::setupLayout() {
 
 void SidebarRow::setupStyle() {
     const Theme &t = Theme::current();
-    surface().setCornerRadius(Radius::sm);
+    layer().setCornerRadius(Radius::sm);
     if (isSelected()) {
         setBackgroundColor(t.accent);
         m_label->setTextColor(t.onAccent);
-    } else if (hasControlState(ControlState::Hovered) || hasControlState(ControlState::Highlighted)) {
+    } else if (hasState(ControlState::Hovered) || hasState(ControlState::Highlighted)) {
         setBackgroundColor(t.controlHover);
         m_label->setTextColor(t.textPrimary);
     } else {

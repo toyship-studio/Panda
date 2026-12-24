@@ -14,8 +14,8 @@ ColorSwatch::ColorSwatch()
 ColorSwatch::ColorSwatch(Color color)
     : m_color(color) {
     layout().setSize({DEFAULT_SIZE, DEFAULT_SIZE});
-    surface().setCornerRadius(Radius::sm);
-    surface().setBorderWidth(1.f);
+    layer().setCornerRadius(Radius::sm);
+    layer().setBorderWidth(1.f);
     apply();
 }
 
@@ -30,7 +30,7 @@ void ColorSwatch::themeChanged() {
 
 void ColorSwatch::apply() {
     setBackgroundColor(m_color);
-    surface().setBorderColor(ThemeColor::border);
+    layer().setBorderColor(ThemeColor::border);
 }
 
 } // namespace PandaUI

@@ -29,6 +29,10 @@ namespace {
     ColorPicker::SystemColorSampler s_systemSampler;
     std::unordered_set<ColorPicker *> s_alivePickers;
 
+    Rect squareAt(float centerX, float centerY, float side) {
+        return Rect(centerX - side * 0.5f, centerY - side * 0.5f, side, side);
+    }
+
     // Eyedropper button: a drawn "crosshair" (ring + dot) — no dependency on font glyphs.
     class SamplerButton final : public Control {
     public:
@@ -36,8 +40,8 @@ namespace {
             : m_onClick(std::move(onClick)) {
             setCursor(Cursor::PointingHand);
             layout().setSize({28.f, 28.f});
-            surface().setCornerRadius(Radius::sm);
-            surface().setBorderWidth(1.f);
+            layer().setCornerRadius(Radius::sm);
+            layer().setBorderWidth(1.f);
             applyStyle();
         }
 
@@ -53,29 +57,18 @@ namespace {
         }
         void applyStyle() {
             const Theme &t = Theme::current();
-            const bool hovered =
-                hasControlState(ControlState::Hovered) || hasControlState(ControlState::Highlighted);
+            const bool hovered = hasState(ControlState::Hovered) || hasState(ControlState::Highlighted);
             setBackgroundColor(t.input);
-            surface().setBorderColor(hovered ? t.borderStrong : t.borderMed);
+            layer().setBorderColor(hovered ? t.borderStrong : t.borderMed);
             setNeedsDisplay();
         }
-        void draw(Rect frame) override {
+        void draw(Rect bounds) override {
             Context *context = getContext();
             if (!context) { return; }
             UIRenderer &renderer = context->getRenderer();
-            const float cx = frame.origin.x + frame.size.width * 0.5f;
-            const float cy = frame.origin.y + frame.size.height * 0.5f;
             const Color color = Theme::current().textPrimary;
-            UIRenderer::RectData ring;
-            ring.center = {cx, cy, 0.f};
-            ring.size = {13.f, 13.f};
-            ring.color = color;
-            renderer.drawRoundedRectBorder(ring, 6.5f, 1.6f);
-            UIRenderer::RectData dot;
-            dot.center = {cx, cy, 0.f};
-            dot.size = {4.f, 4.f};
-            dot.color = color;
-            renderer.drawRoundedRectBorder(dot, 2.f, 2.f);
+            renderer.drawRoundedRectBorder(squareAt(bounds.midX(), bounds.midY(), 13.f), 6.5f, 1.6f, color);
+            renderer.drawRoundedRect(squareAt(bounds.midX(), bounds.midY(), 4.f), 2.f, color);
         }
 
         std::function<void()> m_onClick;
@@ -188,8 +181,8 @@ ColorPicker::ColorPicker()
 
     m_swatch->setUserInteractionEnabled(false);
     m_swatch->layout().setSize({44.f, 28.f});
-    m_swatch->surface().setCornerRadius(Radius::sm);
-    m_swatch->surface().setBorderWidth(1.f);
+    m_swatch->layer().setCornerRadius(Radius::sm);
+    m_swatch->layer().setBorderWidth(1.f);
 
     row->addSubview(m_hexField);
     row->addSubview(m_swatch);
@@ -216,7 +209,8 @@ ColorPicker::ColorPicker()
     alphaTitle->setTextRole(TextRole::Muted);
     m_alphaRow->addSubview(alphaTitle);
     m_alphaSlider = std::make_shared<Slider>();
-    m_alphaSlider->setRange(0.f, 1.f);
+    m_alphaSlider->setMinimumValue(0.f);
+    m_alphaSlider->setMaximumValue(1.f);
     m_alphaSlider->layout().setFlexGrow(1.f);
     m_alphaSlider->layout().setFlexShrink(1.f);
     m_alphaSlider->layout().setWidth(Length::points(60.f));
@@ -226,7 +220,7 @@ ColorPicker::ColorPicker()
     });
     m_alphaRow->addSubview(m_alphaSlider);
     m_alphaLabel = std::make_shared<Label>("100%");
-    m_alphaLabel->setFont(Font::monospaced(14.f));
+    m_alphaLabel->setFont(Font::monospacedSystemFont(14.f));
     m_alphaLabel->setTextRole(TextRole::Secondary);
     m_alphaLabel->setTextAlignment(TextAlignment::Right);
     m_alphaLabel->layout().setWidth(Length::points(40.f));
@@ -234,14 +228,14 @@ ColorPicker::ColorPicker()
     addSubview(m_alphaRow);
     m_alphaRow->setCollapsed(true);
 
-    m_swatch->surface().setBorderColor(ThemeColor::border);
+    m_swatch->layer().setBorderColor(ThemeColor::border);
     applyColorChanged(true, false);
     s_alivePickers.insert(this);
 }
 
-void ColorPicker::setAlphaEditable(bool editable) {
-    m_alphaEditable = editable;
-    m_alphaRow->setCollapsed(!editable);
+void ColorPicker::setSupportsAlpha(bool supportsAlpha) {
+    m_supportsAlpha = supportsAlpha;
+    m_alphaRow->setCollapsed(!supportsAlpha);
     applyColorChanged(true, false);
 }
 
@@ -253,13 +247,13 @@ void ColorPicker::setSystemColorSampler(SystemColorSampler sampler) {
     s_systemSampler = std::move(sampler);
 }
 
-void ColorPicker::setColor(Color color) {
+void ColorPicker::setSelectedColor(Color color) {
     rgbToHsv(color, m_hue, m_saturation, m_value);
     m_alpha = std::clamp(color.a, 0.f, 1.f);
     applyColorChanged(true, false);
 }
 
-Color ColorPicker::getColor() const {
+Color ColorPicker::getSelectedColor() const {
     Color color = hsvToRgb(m_hue, m_saturation, m_value);
     color.a = m_alpha; // carried through even when it is not shown: a pick must not make a color opaque
     return color;
@@ -270,9 +264,9 @@ void ColorPicker::setOnColorChanged(ColorChangedCallback callback) {
 }
 
 void ColorPicker::applyColorChanged(bool reformatHex, bool notify) {
-    const Color color = getColor();
+    const Color color = getSelectedColor();
     m_swatch->setBackgroundColor(Color(color.r, color.g, color.b, 1.f));
-    if (reformatHex) { m_hexField->setText(hexFromColor(color, m_alphaEditable && m_alpha < 0.999f)); }
+    if (reformatHex) { m_hexField->setText(hexFromColor(color, m_supportsAlpha && m_alpha < 0.999f)); }
     if (m_alphaSlider) {
         if (std::fabs(m_alphaSlider->getValue() - m_alpha) > 1.e-4f) { m_alphaSlider->setValue(m_alpha); }
         char percent[8];
@@ -280,42 +274,42 @@ void ColorPicker::applyColorChanged(bool reformatHex, bool notify) {
         m_alphaLabel->setText(percent);
     }
     setNeedsDisplay();
-    if (notify && m_onColorChanged) { m_onColorChanged(*this); }
+    if (notify) {
+        sendActions(ControlEvent::ValueChanged);
+        if (m_onColorChanged) { m_onColorChanged(*this); }
+    }
 }
 
 void ColorPicker::handleHexInput() {
     Color parsed;
     if (!parseHex(m_hexField->getText(), parsed)) { return; }
     rgbToHsv(parsed, m_hue, m_saturation, m_value);
-    if (parsed.a >= 0.f && m_alphaEditable) { m_alpha = parsed.a; }
+    if (parsed.a >= 0.f && m_supportsAlpha) { m_alpha = parsed.a; }
     applyColorChanged(false, true); // no reformatting while typing
 }
 
-void ColorPicker::updateFromPointer(Point position) {
-    const Rect worldFrame = getWorldFrame();
-    const Point local(position.x - worldFrame.origin.x, position.y - worldFrame.origin.y);
+void ColorPicker::updateFromPointer(Point location) {
     if (m_dragTarget == DragTarget::SaturationValue) {
-        m_saturation = std::clamp(local.x / SV_WIDTH, 0.f, 1.f);
-        m_value = std::clamp(1.f - local.y / SV_HEIGHT, 0.f, 1.f);
+        m_saturation = std::clamp(location.x / SV_WIDTH, 0.f, 1.f);
+        m_value = std::clamp(1.f - location.y / SV_HEIGHT, 0.f, 1.f);
     } else if (m_dragTarget == DragTarget::Hue) {
-        m_hue = std::clamp(local.y / SV_HEIGHT, 0.f, 1.f);
+        m_hue = std::clamp(location.y / SV_HEIGHT, 0.f, 1.f);
     }
     applyColorChanged(true, true);
 }
 
 bool ColorPicker::pointerDown(PointerEvent &event) {
-    const Rect worldFrame = getWorldFrame();
-    const Point local(event.position.x - worldFrame.origin.x, event.position.y - worldFrame.origin.y);
+    const Point location = event.locationInView(this);
 
-    if (local.x >= 0.f && local.x <= SV_WIDTH && local.y >= 0.f && local.y <= SV_HEIGHT) {
+    if (location.x >= 0.f && location.x <= SV_WIDTH && location.y >= 0.f && location.y <= SV_HEIGHT) {
         m_dragTarget = DragTarget::SaturationValue;
-        updateFromPointer(event.position);
+        updateFromPointer(location);
         return true;
     }
     const float hueX = SV_WIDTH + GAP;
-    if (local.x >= hueX && local.x <= hueX + HUE_WIDTH && local.y >= 0.f && local.y <= SV_HEIGHT) {
+    if (location.x >= hueX && location.x <= hueX + HUE_WIDTH && location.y >= 0.f && location.y <= SV_HEIGHT) {
         m_dragTarget = DragTarget::Hue;
-        updateFromPointer(event.position);
+        updateFromPointer(location);
         return true;
     }
     m_dragTarget = DragTarget::None;
@@ -324,7 +318,7 @@ bool ColorPicker::pointerDown(PointerEvent &event) {
 
 bool ColorPicker::pointerMove(PointerEvent &event) {
     if (m_dragTarget == DragTarget::None) { return false; }
-    updateFromPointer(event.position);
+    updateFromPointer(event.locationInView(this));
     return true;
 }
 
@@ -335,21 +329,22 @@ bool ColorPicker::pointerUp(PointerEvent &event) {
     return wasDragging;
 }
 
-void ColorPicker::draw(Rect frame) {
+void ColorPicker::draw(Rect bounds) {
     Context *context = getContext();
     if (!context) { return; }
     UIRenderer &renderer = context->getRenderer();
 
-    const float baseX = frame.origin.x;
-    const float baseY = frame.origin.y;
+    const float baseX = bounds.origin.x;
+    const float baseY = bounds.origin.y;
 
     const Color white(0xFFFFFFFF);
     const Color black(0x000000FF);
     const Color hueColor = hsvToRgb(m_hue, 1.f, 1.f);
 
-    // SV palette: a bilinear quad, white→hue along X, →black along Y.
+    // SV palette: from white to the hue along X, and over it down to black along Y.
     const Rect svRect(baseX, baseY, SV_WIDTH, SV_HEIGHT);
-    renderer.drawGradientRect(svRect, white, hueColor, black, black);
+    renderer.drawGradient(LayerGradient(white, hueColor, GradientDirection::LeftToRight), svRect);
+    renderer.drawGradient(LayerGradient(black.withAlpha(0.f), black), svRect);
 
     // Hue strip: 6 vertical gradient segments.
     const float hueX = baseX + SV_WIDTH + GAP;
@@ -358,26 +353,21 @@ void ColorPicker::draw(Rect frame) {
         const Color top = hsvToRgb(static_cast<float>(i) / 6.f, 1.f, 1.f);
         const Color bottom = hsvToRgb(static_cast<float>(i + 1) / 6.f, 1.f, 1.f);
         const Rect segmentRect(hueX, baseY + static_cast<float>(i) * segment, HUE_WIDTH, segment);
-        renderer.drawGradientRect(segmentRect, top, top, bottom, bottom);
+        renderer.drawGradient(LayerGradient(top, bottom), segmentRect);
     }
 
     // SV cursor.
-    UIRenderer::RectData svCursor;
-    svCursor.center = {svRect.origin.x + m_saturation * SV_WIDTH, svRect.origin.y + (1.f - m_value) * SV_HEIGHT, 0.f};
-    svCursor.size = {12.f, 12.f};
-    svCursor.color = white;
-    renderer.drawRoundedRectBorder(svCursor, 6.f, 2.f);
+    const float cursorX = svRect.origin.x + m_saturation * SV_WIDTH;
+    const float cursorY = svRect.origin.y + (1.f - m_value) * SV_HEIGHT;
+    renderer.drawRoundedRectBorder(squareAt(cursorX, cursorY, 12.f), 6.f, 2.f, white);
 
     // Hue cursor.
-    UIRenderer::RectData hueCursor;
-    hueCursor.center = {hueX + HUE_WIDTH * 0.5f, baseY + m_hue * SV_HEIGHT, 0.f};
-    hueCursor.size = {HUE_WIDTH + 6.f, 6.f};
-    hueCursor.color = white;
-    renderer.drawRoundedRectBorder(hueCursor, 3.f, 2.f);
+    const Rect hueCursor(hueX - 3.f, baseY + m_hue * SV_HEIGHT - 3.f, HUE_WIDTH + 6.f, 6.f);
+    renderer.drawRoundedRectBorder(hueCursor, 3.f, 2.f, white);
 }
 
 void ColorPicker::themeChanged() {
-    m_swatch->surface().setBorderColor(ThemeColor::border);
+    m_swatch->layer().setBorderColor(ThemeColor::border);
     setNeedsDisplay();
 }
 

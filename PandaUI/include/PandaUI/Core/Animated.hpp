@@ -90,7 +90,7 @@ private:
 //
 //     Animated<float> m_progress{*this, 0.f};
 //     void setProgress(float progress) { m_progress = progress; }
-//     void draw(Rect frame) override { fill(frame.size.width * m_progress.presented()); }
+//     void draw(Rect bounds) override { fill(bounds.size.width * m_progress.presented()); }
 //
 // value() is where it is — what the logic reads; presented() is what is drawn now. A float, a
 // Point, a Size, a Rect or a Color. A view that is not shown yet has it at its value at once.

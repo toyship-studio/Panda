@@ -1,0 +1,8 @@
+{
+    "title": "Zig",
+    "extensions": [".zig"],
+    "buildFiles": ["build.zig", "build.zig.zon"],
+    "scriptClass": "const\\s+(\\w+)\\s*=\\s*@This\\(\\)",
+    "tool": "zig",
+    "toolHint": "Zig 0.17 is not installed (ziglang.org)."
+}

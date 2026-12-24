@@ -13,17 +13,17 @@ namespace PandaUI {
 // The look of a text field: the recessed plate per state (only the border reacts in the editor),
 // the colors of the text, the caret and the selection, the font, the insets and the height.
 struct TextFieldAppearance {
-    SurfaceStyle normal{ThemeColor::input, ThemeColor::borderMed};
-    SurfaceStyle hovered{ThemeColor::input, ThemeColor::borderStrong};
-    SurfaceStyle focused{ThemeColor::input, ThemeColor::focusRing};
-    SurfaceStyle disabled{ThemeColor::inputDeep, ThemeColor::borderMed};
+    LayerStyle normal{ThemeColor::input, ThemeColor::borderMed};
+    LayerStyle hovered{ThemeColor::input, ThemeColor::borderStrong};
+    LayerStyle focused{ThemeColor::input, ThemeColor::focusRing};
+    LayerStyle disabled{ThemeColor::inputDeep, ThemeColor::borderMed};
     ThemeColor text = ThemeColor::textPrimary;
     ThemeColor placeholder = ThemeColor::textDim;
     ThemeColor caret = ThemeColor::focusRing;
     ThemeColor selection = ThemeColor::textSelection;
     Font font = Font(16.f);
     // Vertical insets small → the floor (minHeight) sets the height; the text centers itself.
-    EdgeInsets contentInsets = EdgeInsets(4.f, Spacing::md, Spacing::md, 4.f);
+    EdgeInsets contentInsets = EdgeInsets(4.f, Spacing::md, 4.f, Spacing::md);
     float minHeight = 28.f;
     CornerRadii cornerRadius = CornerRadii(Radius::sm); // the radius of every input (Combobox, Vector3, ColorWell)
     float borderWidth = 1.f;
@@ -45,11 +45,6 @@ public:
         return m_appearance;
     }
 
-    // measure-leaf (intrinsic size → Yoga measure function): it must not have children — forbidden at
-    // compile time (otherwise Yoga crashes at runtime). Accessories/icons go into a wrapper container.
-    void addSubview(std::shared_ptr<View>) = delete;
-    void insertSubview(std::shared_ptr<View>, size_t) = delete;
-
     void setText(std::string text);
     const std::string &getText() const {
         return m_text;
@@ -64,6 +59,10 @@ public:
         return m_placeholder;
     }
 
+    void setTextColor(ThemeColor color); // a token follows the theme
+    const ThemeColor &getTextColor() const {
+        return m_appearance.text;
+    }
     void setFont(Font font); // family + weight + point size in a single setter (UIKit-style)
     const Font &getFont() const {
         return m_appearance.font;
@@ -76,8 +75,17 @@ public:
         return m_numberOfLines != 1;
     }
     void setLineSpacing(float lineSpacing);
+    float getLineSpacing() const {
+        return m_lineSpacing;
+    }
     void setContentInsets(EdgeInsets insets);
+    EdgeInsets getContentInsets() const {
+        return m_appearance.contentInsets;
+    }
     void setTextAlignment(TextAlignment alignment); // single-line: horizontal text alignment
+    TextAlignment getTextAlignment() const {
+        return m_alignment;
+    }
 
     void setOnTextChanged(TextChangedCallback callback);
     void setOnSubmit(SubmitCallback callback);
@@ -86,6 +94,9 @@ public:
     // window that closes on it. One Escape never throws away both the query and the place.
     void setClearsOnEscape(bool clears) {
         m_clearsOnEscape = clears;
+    }
+    bool clearsOnEscape() const {
+        return m_clearsOnEscape;
     }
     void describeAccessibility(Accessibility &accessibility) const override {
         accessibility.role = "textField";
@@ -109,10 +120,12 @@ public:
     bool insertText(std::string_view text) override;
     Rect caretRect() const override;
 
+    Size intrinsicContentSize() const override;
+
 protected:
-    Size intrinsicContentSize(Size availableSize) const override;
-    void draw(Rect frame) override;
+    void draw(Rect bounds) override;
     void controlStateChanged(ControlState previousState, ControlState currentState) override;
+    void themeChanged() override;
 
 private:
     struct SelectionRange {
@@ -127,7 +140,6 @@ private:
     void applyAppearance(); // geometry and font; then the colors
     void updateAppearance();
     void applyThemeColors();
-    void themeChanged() override;
     void textDidChange();
     void submit();
     void replaceSelectionWith(std::string_view text);
@@ -149,17 +161,19 @@ private:
     void setCaretIndex(size_t index, bool extendsSelection);
     void selectRange(SelectionRange range);
     void extendSelectionToRange(SelectionRange range);
-    void placeCaret(Point position, bool extendsSelection);
-    SelectionRange selectionRangeAt(Point position, int clickCount) const;
+    // Points of the field, in its own coordinates.
+    void placeCaret(Point point, bool extendsSelection);
+    SelectionRange selectionRangeAt(Point point, int clickCount) const;
     bool isSelectionPointer(const PointerEvent &event) const;
     void drawSelection(const FontAtlas &font, const TextLayoutResult &layout, Point textOrigin) const;
-    size_t closestTextIndexAt(Point localContentPosition) const;
+    size_t closestTextIndexAt(Point point) const;
     size_t lineIndexForCaret(const TextLayoutResult &layout) const;
     size_t lineIndexForTextIndex(const TextLayoutResult &layout, size_t textIndex) const;
     SelectionRange wordRangeAt(size_t textIndex) const;
     SelectionRange lineRangeAt(size_t textIndex) const;
     float caretXInLine(const FontAtlas &font, const TextLine &line, size_t caretIndex) const;
     float contentWidth(Size frameSize) const;
+    EdgeInsets textInsets() const; // the insets of the text and the padding of the field
     float textMaxWidth(Size frameSize) const;
     float textOriginY(Size frameSize, const TextLayoutResult &layout) const;
     float textOriginX(const TextLayoutResult &layout, Size frameSize) const; // alignment offset (single-line)
@@ -189,7 +203,7 @@ private:
     // still, it is a long press (longPress): it selects the word under it and goes on selecting;
     // moved, it is neither — a scroll view around the field may take it.
     bool m_touchPending = false;
-    Point m_touchDownPosition;
+    Point m_touchDownPosition; // in the window, as an event has them
     Point m_touchPosition;
     PointerType m_selectionPointerType;
     int m_selectionPointerId;

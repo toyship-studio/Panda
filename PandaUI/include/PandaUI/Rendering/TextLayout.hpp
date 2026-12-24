@@ -56,11 +56,16 @@ enum class TextVerticalAlignment {
     Bottom,
 };
 
-enum class TextOverflowMode {
-    Clip,
-    TailEllipsis,
+// What becomes of a line that does not fit (the NSLineBreakMode of UIKit, the two modes a label
+// of a game uses): cut at the edge, or cut with an ellipsis at its end.
+enum class LineBreakMode {
+    ByClipping,
+    ByTruncatingTail,
 };
 
+// A line of a laid out text: the bytes of the text it shows (`start`, `length`) and its size.
+// `displayText` is empty for a line that shows those bytes as they are; a line that was cut
+// carries here what is drawn in their place — its beginning with the ellipsis.
 struct TextLine {
     size_t start = 0;
     size_t length = 0;
@@ -74,7 +79,7 @@ struct TextLayoutOptions {
     int numberOfLines = 1;
     float lineSpacing = 0.f;
     float letterSpacing = 0.f; // letter tracking in px (uppercase panel/section headers)
-    TextOverflowMode overflowMode = TextOverflowMode::TailEllipsis;
+    LineBreakMode lineBreakMode = LineBreakMode::ByTruncatingTail;
     bool trimsTrailingWhitespace = true;
 };
 

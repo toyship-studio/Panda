@@ -46,6 +46,10 @@ struct Event : public Foundation::CommandBuffer::Command {
 
     bool isHandled = false;
     Window *window = nullptr;
+    // When it happened, in seconds of a clock that never goes back (std::chrono::steady_clock):
+    // the moment the system noted, not the one the application got to it. Under GLFW, which does
+    // not hand that moment over, it is when the event was taken from the system.
+    double time = 0.0;
 };
 
 } // namespace Fern

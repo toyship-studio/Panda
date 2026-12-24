@@ -60,8 +60,8 @@ public:
         layout().setAlignItems(Align::Center);
         layout().setPadding(Edge::Horizontal, 7.f);
         layout().setGap(6.f);
-        surface().setCornerRadius(Radius::sm);
-        surface().setBorderWidth(1.f);
+        layer().setCornerRadius(Radius::sm);
+        layer().setBorderWidth(1.f);
     }
 
 protected:
@@ -102,7 +102,7 @@ EntityWell::EntityWell(Panda::World &world, Panda::UUID initial, std::function<v
 
     m_main = std::make_shared<MainZone>(this);
     m_icon = std::make_shared<ImageView>();
-    m_icon->setContentMode(ImageContentMode::Fit);
+    m_icon->setContentMode(ImageContentMode::ScaleAspectFit);
     m_icon->setUserInteractionEnabled(false);
     m_icon->layout().setSize({ICON_SIZE, ICON_SIZE});
     m_icon->layout().setFlexShrink(0.f);
@@ -203,7 +203,7 @@ void EntityWell::refresh() {
     }
     const bool found = hasValue && entity.isValid();
     m_label->setTextRole(found ? TextRole::Primary : TextRole::Muted);
-    m_icon->setTexture(icons().get(entityIconName(entity)));
+    m_icon->setImage(icons().get(entityIconName(entity)));
     m_icon->setTintColor(found ? Theme::current().textPrimary : Theme::current().textMuted);
     // The clear button exists only while there is something to clear.
     m_clearButton->setCollapsed(!hasValue);
@@ -212,7 +212,7 @@ void EntityWell::refresh() {
 void EntityWell::applyStyle() {
     const Theme &t = Theme::current();
     m_main->setBackgroundColor(m_dropHovered ? t.controlHover : t.control);
-    m_main->surface().setBorderColor(m_dropHovered ? t.accent : t.border);
+    m_main->layer().setBorderColor(m_dropHovered ? t.accent : t.border);
 }
 
 } // namespace Editor

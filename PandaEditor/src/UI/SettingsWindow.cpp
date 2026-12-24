@@ -198,7 +198,7 @@ bool SettingsWindowView::keyDown(KeyEvent &event) {
     return Panel::keyDown(event);
 }
 
-void SettingsWindowView::contextAttached() {
+void SettingsWindowView::didMoveToWindow() {
     Context *context = getContext();
     if (context == nullptr) { return; }
     // A key nothing took (no view has the keyboard, or the focused one let it go): the context

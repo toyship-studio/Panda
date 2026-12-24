@@ -16,7 +16,7 @@ using namespace PandaUI;
 
 namespace {
 
-    constexpr float FORM_INDENT = 14.f; // a row that belongs to the toggle above it
+    constexpr float FORM_INDENT = 14.f; // a row that belongs to the switch above it
 
     // Each section edits a copy of its component and writes it whole (ComponentForm). The rows are
     // the kit's (FormWidgets): a number is typed or scrubbed by its label, a row that does not
@@ -142,16 +142,16 @@ namespace {
         }
         *refresh = [=] {
             const bool perspective = data->camera.getProjectionType() == Projection::PERSPECTIVE;
-            fieldOfView->setVisible(perspective);
-            orthoSize->setVisible(!perspective);
+            fieldOfView->setCollapsed(!perspective);
+            orthoSize->setCollapsed(perspective);
             for (PropertyRow *row : {exposureKey, exposureSpeed, exposureMin, exposureMax}) {
-                row->setVisible(data->autoExposureEnabled);
+                row->setCollapsed(!data->autoExposureEnabled);
             }
-            bloomIntensity->setVisible(data->bloomEnabled);
-            bloomRadius->setVisible(data->bloomEnabled);
-            occlusionRadius->setVisible(data->ambientOcclusion);
-            occlusionIntensity->setVisible(data->ambientOcclusion);
-            postfxEnabled->setVisible(static_cast<bool>(data->postprocessing.getId()));
+            bloomIntensity->setCollapsed(!data->bloomEnabled);
+            bloomRadius->setCollapsed(!data->bloomEnabled);
+            occlusionRadius->setCollapsed(!data->ambientOcclusion);
+            occlusionIntensity->setCollapsed(!data->ambientOcclusion);
+            postfxEnabled->setCollapsed(!data->postprocessing.getId());
         };
         (*refresh)();
     }
@@ -191,8 +191,8 @@ namespace {
         addToggleRow(section, "Enabled", data->isEnabled, [data, emit](bool on) { data->isEnabled = on; emit(); },
                      "isEnabled");
         *refresh = [data, strength, softness] {
-            strength->setVisible(data->castShadows);
-            softness->setVisible(data->castShadows);
+            strength->setCollapsed(!data->castShadows);
+            softness->setCollapsed(!data->castShadows);
         };
         (*refresh)();
     }
@@ -233,7 +233,7 @@ namespace {
         addToggleRow(section, "Enabled", data->isEnabled, [data, emit](bool on) { data->isEnabled = on; emit(); },
                      "isEnabled");
 
-        *refresh = [data, softness] { softness->setVisible(data->coneAngle > 0.f); };
+        *refresh = [data, softness] { softness->setCollapsed(data->coneAngle <= 0.f); };
         (*refresh)();
     }
 
@@ -331,7 +331,7 @@ namespace {
         auto density = addNumberRow(section, "Density", 0.f, 1.f, data->fog.density,
                                     [data, emit](float v) { data->fog.density = v; emit(); }, "fog/density");
         density->setHelp("The light a meter of air takes away at the base height: 0.002 — a hazy day, 0.01 — a misty one, 0.1 — a thick fog");
-        if (auto *field = dynamic_cast<NumberField *>(density->editor().get())) { field->setStep(0.001f); }
+        if (auto *field = dynamic_cast<NumberField *>(density->editor().get())) { field->setStepValue(0.001f); }
         fogRows.push_back(density.get());
         fogRows.push_back(addNumberRow(section, "Height Falloff", 0.f, 2000.f, data->fog.heightFalloff,
                                        [data, emit](float v) { data->fog.heightFalloff = v; emit(); }, "fog/heightFalloff").get());
@@ -356,7 +356,7 @@ namespace {
         fogRows.back()->setHelp("The sky is behind all the air of its direction: the horizon dissolves in the fog, the zenith stays");
         for (PropertyRow *row : fogRows) { row->setIndent(FORM_INDENT); }
         *refresh = [data, fogRows] {
-            for (PropertyRow *row : fogRows) { row->setVisible(data->fog.enabled); }
+            for (PropertyRow *row : fogRows) { row->setCollapsed(!data->fog.enabled); }
         };
         (*refresh)();
     }

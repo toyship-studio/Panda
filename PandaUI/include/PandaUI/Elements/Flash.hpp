@@ -5,7 +5,7 @@
 namespace PandaUI {
 
 // The blink of a row or a cell that answers "here it is" (TreeView::flashItem,
-// CollectionView::flashIndex): three short flashes in the selection color, the selection itself
+// CollectionView::flashItem): three short flashes in the selection color, the selection itself
 // is not touched.
 namespace Flash {
 

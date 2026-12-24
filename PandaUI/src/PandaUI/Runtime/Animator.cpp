@@ -38,6 +38,7 @@ namespace {
         switch (channel) {
             case Animator::Channel::Frame:
             case Animator::Channel::Offset:
+            case Animator::Channel::Bounds:
             case Animator::Channel::Clip:
             case Animator::Channel::Rotation:
                 return 0.01f;
@@ -254,6 +255,10 @@ void Animator::apply(Presentation &presentation, Channel channel, const Rect &de
             presentation.offset.x += delta.origin.x * share;
             presentation.offset.y += delta.origin.y * share;
             break;
+        case Channel::Bounds:
+            presentation.bounds.x += delta.origin.x * share;
+            presentation.bounds.y += delta.origin.y * share;
+            break;
         case Channel::Opacity:
             presentation.opacity += delta.origin.x * share;
             break;
@@ -292,7 +297,7 @@ bool Animator::isInFlow(const View &view) {
 }
 
 bool Animator::flowsAlong(const View &parent, bool &vertical) {
-    const YGNodeConstRef node = parent.m_internal->ref;
+    const YGNodeConstRef node = parent.m_internal->container();
     if (YGNodeStyleGetFlexWrap(node) != YGWrapNoWrap) { return false; }
     const YGFlexDirection direction = YGNodeStyleGetFlexDirection(node);
     if (direction != YGFlexDirectionColumn && direction != YGFlexDirectionRow) { return false; }
@@ -362,7 +367,7 @@ bool Animator::canShow(const View &view) const {
 bool Animator::shows(const View &view, const TransactionRef &transaction) const {
     if (!transaction || transaction->disabled || !animationsEnabled() || m_takingPicture) { return false; }
     // A view that got its first frame in the layout being made is placed, not moved.
-    if (!view.m_laidOut || (view.m_enteredNow && m_context.m_isLayingOut)) { return false; }
+    if (!view.m_laidOut || view.enteredNow()) { return false; }
     // Nor is one that is not seen: it is where it goes when it is shown.
     for (const View *shown = &view; shown != nullptr; shown = shown->m_superview) {
         if (!shown->isShown()) { return false; }
@@ -523,7 +528,7 @@ void Animator::appeared(View &view, Change change, const TransactionRef &ambient
     } else {
         // It comes from what its transition says it is while away.
         if (way.parts & Transition::FADE) {
-            addRun(presentation, Channel::Opacity, Rect(-view.getOpacity(), 0.f, 0.f, 0.f), animation, way.transaction);
+            addRun(presentation, Channel::Opacity, Rect(-view.getAlpha(), 0.f, 0.f, 0.f), animation, way.transaction);
         }
         if (way.parts & Transition::MOVE) {
             addRun(presentation, Channel::Frame, movedBy(side->offset), animation, way.transaction);
@@ -556,7 +561,7 @@ void Animator::comeFromPicture(
     addRun(
         presentation,
         Channel::Opacity,
-        Rect(shown.pictureOpacity - view.getOpacity(), 0.f, 0.f, 0.f),
+        Rect(shown.pictureOpacity - view.getAlpha(), 0.f, 0.f, 0.f),
         animation,
         transaction
     );
@@ -587,7 +592,7 @@ void Animator::disappearing(View &view, Change change, const TransactionRef &amb
     if (!view.m_laidOut) { return; }
     const Way way = wayOf(view, change, ambient, false);
     if (way.atOnce) { return; }
-    const float opacity = view.getOpacity() + (presentation ? presentation->opacity : 0.f);
+    const float opacity = view.getAlpha() + (presentation ? presentation->opacity : 0.f);
     if (opacity <= 0.f) { return; } // nothing of it is seen
 
     std::unique_ptr<DrawList> picture = takePicture(view);
@@ -606,7 +611,7 @@ void Animator::disappearing(View &view, Change change, const TransactionRef &amb
     shown.leftFrame = place;
     shown.pictureShift = Point();
     shown.pictureMoved = Point();
-    shown.pictureOpacity = view.getOpacity();
+    shown.pictureOpacity = view.getAlpha();
     shown.pictureScale = scale;
     shown.pictureRotation = view.getRotation();
     shown.pictureAnchor = view.getTransformAnchor();
@@ -621,7 +626,7 @@ void Animator::disappearing(View &view, Change change, const TransactionRef &amb
         const Animation &animation = *way.animation;
         if (way.parts & Transition::FADE) {
             shown.pictureOpacity = 0.f;
-            addRun(presentation, Channel::Opacity, Rect(view.getOpacity(), 0.f, 0.f, 0.f), animation, way.transaction);
+            addRun(presentation, Channel::Opacity, Rect(view.getAlpha(), 0.f, 0.f, 0.f), animation, way.transaction);
         }
         if (way.parts & Transition::MOVE) {
             shown.pictureShift = side->offset;
@@ -1062,6 +1067,7 @@ bool Animator::step(double now) {
             Presentation &shown = *run.target;
             shown.frame = Rect();
             shown.offset = Point();
+            shown.bounds = Point();
             shown.opacity = 0.f;
             shown.clip = Rect();
             shown.scale = Size();

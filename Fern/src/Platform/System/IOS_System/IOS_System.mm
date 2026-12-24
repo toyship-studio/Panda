@@ -9,6 +9,7 @@
 #include <algorithm>
 
 extern std::filesystem::path g_ios_resources_path;
+extern UIView *FernIOSGameView(); // SceneDelegate.mm
 
 namespace Fern {
 
@@ -42,6 +43,22 @@ const char* IOS_System::getClipboardText() {
 }
 
 void IOS_System::setClipboardText(const char *text) {}
+
+void IOS_System::showAlert(const char *title, const char *message) {
+    NSString *heading = [NSString stringWithUTF8String:title];
+    NSString *text = [NSString stringWithUTF8String:message];
+    // Once the main thread is free: UIKit belongs to it, and a message shown while the application
+    // starts needs the start to be over.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIViewController *presenter = FernIOSGameView().window.rootViewController;
+        while (presenter.presentedViewController != nil) { presenter = presenter.presentedViewController; }
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:heading
+                                                                       message:text
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        [presenter presentViewController:alert animated:YES completion:nil];
+    });
+}
 
 void IOS_System::setCursorLocked(bool locked) {}
 

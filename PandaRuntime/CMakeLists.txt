@@ -56,9 +56,17 @@ if(PANDA_EDITOR_API)
 else()
     set(_PANDA_SDK_PACKAGE_EDITOR_API OFF)
 endif()
+# And the oldest macOS or iOS the libraries run on (CMAKE_OSX_DEPLOYMENT_TARGET of this build):
+# a game linked with them runs on nothing older, so it is built for that system unless it asks
+# for a newer one — the export has no number of its own to keep equal to this one.
+set(_PANDA_SDK_PACKAGE_DEPLOYMENT_TARGET "")
+if(APPLE)
+    set(_PANDA_SDK_PACKAGE_DEPLOYMENT_TARGET "${CMAKE_OSX_DEPLOYMENT_TARGET}")
+endif()
 file(WRITE ${CMAKE_BINARY_DIR}/PandaSDK/PandaSDKBackend.cmake
     "set(_PANDA_SDK_SHADER_BACKEND \"${PANDA_SHADER_RESOURCE_BACKEND}\")\n"
     "set(_PANDA_SDK_EDITOR_API ${_PANDA_SDK_PACKAGE_EDITOR_API})\n"
+    "set(_PANDA_SDK_DEPLOYMENT_TARGET \"${_PANDA_SDK_PACKAGE_DEPLOYMENT_TARGET}\")\n"
 )
 
 set(PANDA_RUNTIME_PACKAGE_TARGETS
@@ -117,18 +125,21 @@ if(PLATFORM_LINUX)
 endif()
 
 set(PANDA_RUNTIME_PACKAGE_COMMANDS "")
-# The C ABI of PandaUI, in a tree that builds the bindings (PandaUI/bindings; PandaSDK/CMakeLists
-# packages its headers): it is linked with the PandaUI of this list and goes with it. A tree
-# without the bindings takes out the library an earlier package left — one of another PandaUI.
-if(TARGET CPandaUI)
-    list(APPEND PANDA_RUNTIME_PACKAGE_TARGETS CPandaUI)
-    list(APPEND PANDA_RUNTIME_PACKAGE_LIB_NAMES CPandaUI)
-else()
-    list(APPEND PANDA_RUNTIME_PACKAGE_COMMANDS
-        COMMAND ${CMAKE_COMMAND} -E rm -f
-            "${PANDA_SDK_PLATFORM_LIB_DIR}/${CMAKE_STATIC_LIBRARY_PREFIX}CPandaUI${CMAKE_STATIC_LIBRARY_SUFFIX}"
-    )
-endif()
+# The C ABI of PandaUI and of the game API, in a tree configured for a language besides C++
+# (PANDA_SDK_LANGUAGES; PandaSDK/CMakeLists.txt packages their headers): they are linked with the
+# PandaUI and the PandaSDK of this list and go with them. A tree without them takes out the
+# libraries an earlier package left — those of another build.
+foreach(_C_LIBRARY CPandaUI CBamboo)
+    if(TARGET ${_C_LIBRARY} AND PANDA_SDK_LANGUAGE_IDS)
+        list(APPEND PANDA_RUNTIME_PACKAGE_TARGETS ${_C_LIBRARY})
+        list(APPEND PANDA_RUNTIME_PACKAGE_LIB_NAMES ${_C_LIBRARY})
+    else()
+        list(APPEND PANDA_RUNTIME_PACKAGE_COMMANDS
+            COMMAND ${CMAKE_COMMAND} -E rm -f
+                "${PANDA_SDK_PLATFORM_LIB_DIR}/${CMAKE_STATIC_LIBRARY_PREFIX}${_C_LIBRARY}${CMAKE_STATIC_LIBRARY_SUFFIX}"
+        )
+    endif()
+endforeach()
 list(LENGTH PANDA_RUNTIME_PACKAGE_TARGETS _PANDA_RUNTIME_PACKAGE_TARGET_COUNT)
 math(EXPR _PANDA_RUNTIME_PACKAGE_TARGET_LAST_INDEX "${_PANDA_RUNTIME_PACKAGE_TARGET_COUNT} - 1")
 foreach(_INDEX RANGE ${_PANDA_RUNTIME_PACKAGE_TARGET_LAST_INDEX})

@@ -6,6 +6,7 @@
 #include "PandaUI/Core/Profile.hpp"
 #include "PandaUI/Core/Theme.hpp"
 #include "PandaUI/Core/Utf8.hpp"
+#include "PandaUI/Core/ViewInternal.hpp"
 #include "PandaUI/Rendering/UIRenderer.hpp"
 
 #include <algorithm>
@@ -84,7 +85,6 @@ TextField::TextField(std::string text)
     , m_selectionClickCount(1)
     , m_pointerSelectionAnchorRange() {
     setCursor(Cursor::IBeam);
-    setUsesIntrinsicContentSize(true);
     setClipsToBounds(true);
     layout().setFlexShrink(1.f);
     applyAppearance();
@@ -101,8 +101,8 @@ void TextField::setAppearance(const TextFieldAppearance &appearance) {
 }
 
 void TextField::applyAppearance() {
-    surface().setCornerRadii(m_appearance.cornerRadius);
-    surface().setBorderWidth(m_appearance.borderWidth);
+    layer().setCornerRadii(m_appearance.cornerRadius);
+    layer().setBorderWidth(m_appearance.borderWidth);
     applyThemeColors();
     updateAppearance();
     invalidateTextLayout();
@@ -145,6 +145,12 @@ void TextField::setPlaceholder(std::string placeholder) {
     invalidateIntrinsicContentSize();
 }
 
+void TextField::setTextColor(ThemeColor color) {
+    m_appearance.text = color;
+    m_textColor = m_appearance.text.resolve();
+    setNeedsDisplay();
+}
+
 void TextField::setFont(Font font) {
     m_appearance.font = font; // family/weight/point size as a single value
     invalidateTextLayout();
@@ -152,7 +158,7 @@ void TextField::setFont(Font font) {
 }
 
 std::shared_ptr<FontAtlas> TextField::resolveFont() const {
-    Context *context = getContext();
+    Context *context = ViewInternal::textContext(*this);
     return context ? context->getFontAtlas(m_appearance.font.weight, m_appearance.font.family) : nullptr;
 }
 
@@ -225,7 +231,7 @@ bool TextField::pointerDown(PointerEvent &event) {
     m_touchPending = false;
     m_isSelectingWithPointer = true;
     m_selectionClickCount = std::min(event.clickCount, 3); // a click, a word, a line
-    m_pointerSelectionAnchorRange = selectionRangeAt(event.position, m_selectionClickCount);
+    m_pointerSelectionAnchorRange = selectionRangeAt(event.locationInView(this), m_selectionClickCount);
     if (m_selectionClickCount == 1) {
         setCaretIndex(m_pointerSelectionAnchorRange.start, false);
     } else {
@@ -242,25 +248,25 @@ bool TextField::pointerUp(PointerEvent &event) {
         if (m_touchPending) {
             m_touchPending = false;
             const int tapCount = std::min(event.clickCount, 3);
-            const SelectionRange range = selectionRangeAt(event.position, tapCount);
+            const SelectionRange range = selectionRangeAt(event.locationInView(this), tapCount);
             if (tapCount == 1) {
                 setCaretIndex(range.start, false);
             } else {
                 selectRange(range);
             }
         }
-        setHighlighted(false);
+        if (isHighlighted()) { setHighlighted(false); }
         return true;
     }
     if (!isSelectionPointer(event)) { return false; }
     if (m_selectionClickCount == 1) {
-        placeCaret(event.position, true);
+        placeCaret(event.locationInView(this), true);
     } else {
-        extendSelectionToRange(selectionRangeAt(event.position, m_selectionClickCount));
+        extendSelectionToRange(selectionRangeAt(event.locationInView(this), m_selectionClickCount));
     }
     m_isSelectingWithPointer = false;
     m_selectionClickCount = 1;
-    setHighlighted(false);
+    if (isHighlighted()) { setHighlighted(false); }
     return true;
 }
 
@@ -275,11 +281,12 @@ bool TextField::pointerMove(PointerEvent &event) {
     }
     if (!isSelectionPointer(event)) { return false; }
     if (m_selectionClickCount == 1) {
-        placeCaret(event.position, true);
+        placeCaret(event.locationInView(this), true);
     } else {
-        extendSelectionToRange(selectionRangeAt(event.position, m_selectionClickCount));
+        extendSelectionToRange(selectionRangeAt(event.locationInView(this), m_selectionClickCount));
     }
-    setHighlighted(pointInside(event.position));
+    const bool inside = pointInside(event.locationInView(this));
+    if (isHighlighted() != inside) { setHighlighted(inside); }
     return true;
 }
 
@@ -398,56 +405,69 @@ void TextField::beginTouchSelection() {
     // (keepsTouch), as a mouse that double-clicked and drags.
     m_isSelectingWithPointer = true;
     m_selectionClickCount = 2;
-    m_pointerSelectionAnchorRange = selectionRangeAt(m_touchPosition, m_selectionClickCount);
+    m_pointerSelectionAnchorRange =
+        selectionRangeAt(convertPointFromView(m_touchPosition, nullptr), m_selectionClickCount);
     selectRange(m_pointerSelectionAnchorRange);
 }
 
 Rect TextField::caretRect() const {
-    const Rect frame = getWorldFrame();
+    const Size size = getFrame().size;
     std::shared_ptr<FontAtlas> font = resolveFont();
-    if (!font) { return frame; }
+    if (!font) { return getBounds(); }
 
-    const TextLayoutResult &layout = cachedTextLayout(*font, textMaxWidth(frame.size));
+    const TextLayoutResult &layout = cachedTextLayout(*font, textMaxWidth(size));
     float lineHeight = layout.lineHeight;
     if (lineHeight <= 0.f) { lineHeight = font->getLineHeight() * (effectiveFontSize() / font->getPixelSize()); }
-    float x = m_appearance.contentInsets.left + textOriginX(layout, frame.size) - m_scrollOffsetX;
-    float y = m_appearance.contentInsets.top + textOriginY(frame.size, layout);
+    const EdgeInsets insets = textInsets();
+    float x = insets.left + textOriginX(layout, size) - m_scrollOffsetX;
+    float y = insets.top + textOriginY(size, layout);
     if (!layout.lines.empty()) {
         const size_t lineIndex = lineIndexForCaret(layout);
         x += caretXInLine(*font, layout.lines[lineIndex], m_caretIndex);
         y += (lineHeight + layout.lineSpacing) * static_cast<float>(lineIndex);
     }
     // A single line scrolls sideways inside the field when it is drawn: the caret is within it.
-    x = std::clamp(x, 0.f, std::max(0.f, frame.size.width - m_appearance.caretWidth));
-    return Rect(frame.origin.x + x, frame.origin.y + y, m_appearance.caretWidth, lineHeight);
+    x = std::clamp(x, 0.f, std::max(0.f, size.width - m_appearance.caretWidth));
+    return Rect(x, y, m_appearance.caretWidth, lineHeight);
 }
 
-Size TextField::intrinsicContentSize(Size availableSize) const {
+EdgeInsets TextField::textInsets() const {
+    const EdgeInsets padding = layout().getPadding();
+    const EdgeInsets &insets = m_appearance.contentInsets;
+    return EdgeInsets(
+        insets.top + padding.top,
+        insets.left + padding.left,
+        insets.bottom + padding.bottom,
+        insets.right + padding.right
+    );
+}
+
+Size TextField::intrinsicContentSize() const {
     std::shared_ptr<FontAtlas> font = resolveFont();
     if (!font) { return {160.f, m_appearance.minHeight}; }
 
-    const float availableTextWidth =
-        availableSize.width > 0.f ? std::max(0.f, availableSize.width - m_appearance.contentInsets.left - m_appearance.contentInsets.right)
-                                  : 0.f;
+    const EdgeInsets insets = textInsets();
+    const float room = ViewInternal::roomOf(*this).width;
+    const float maxWidth = isMultiline() ? std::max(0.f, room - insets.left - insets.right) : 0.f;
     const std::string_view measuredText = m_text.empty() ? std::string_view(m_placeholder) : std::string_view(m_text);
-    Size textSize = layoutText(*font, measuredText, isMultiline() ? availableTextWidth : 0.f).size;
+    Size textSize = layoutText(*font, measuredText, maxWidth).size;
     if (textSize.height <= 0.f) { textSize.height = font->getLineHeight() * (effectiveFontSize() / font->getPixelSize()); }
 
     return {
-        textSize.width + m_appearance.contentInsets.left + m_appearance.contentInsets.right,
-        std::max(m_appearance.minHeight, textSize.height + m_appearance.contentInsets.top + m_appearance.contentInsets.bottom),
+        textSize.width + insets.left + insets.right,
+        std::max(m_appearance.minHeight, textSize.height + insets.top + insets.bottom),
     };
 }
 
-void TextField::draw(Rect frame) {
+void TextField::draw(Rect bounds) {
     PANDA_UI_PROFILE_SCOPE_N("PandaUI::TextField::draw");
     Context *context = getContext();
     if (!context) { return; }
     std::shared_ptr<FontAtlas> font = resolveFont();
     if (!font) { return; }
 
-    const float maxWidth = textMaxWidth(frame.size);
-    // A single layout of m_text per frame serves the selection and caret, and — when the text is
+    const float maxWidth = textMaxWidth(bounds.size);
+    // A single layout of m_text per bounds serves the selection and caret, and — when the text is
     // non-empty — the body as well.
     const TextLayoutResult &textLayout = cachedTextLayout(*font, maxWidth);
 
@@ -459,10 +479,10 @@ void TextField::draw(Rect frame) {
     const TextLayoutResult &bodyLayout = showPlaceholder ? placeholderLayout : textLayout;
 
     // single-line: the caret is kept within the visible area, a long line is scrolled horizontally.
-    m_scrollOffsetX = clampedScrollOffsetX(*font, textLayout, frame.size);
-    const float textX =
-        frame.origin.x + m_appearance.contentInsets.left + textOriginX(bodyLayout, frame.size) - m_scrollOffsetX;
-    const float textY = frame.origin.y + m_appearance.contentInsets.top + textOriginY(frame.size, bodyLayout);
+    m_scrollOffsetX = clampedScrollOffsetX(*font, textLayout, bounds.size);
+    const EdgeInsets insets = textInsets();
+    const float textX = bounds.origin.x + insets.left + textOriginX(bodyLayout, bounds.size) - m_scrollOffsetX;
+    const float textY = bounds.origin.y + insets.top + textOriginY(bounds.size, bodyLayout);
     if (isFocused() && hasSelection() && !m_text.empty()) {
         drawSelection(*font, textLayout, {textX, textY});
     }
@@ -474,7 +494,7 @@ void TextField::draw(Rect frame) {
         const std::string_view lineText =
             line.displayText.empty() ? bodyText.substr(line.start, line.length) : std::string_view(line.displayText);
         const float lineY = textY + (bodyLayout.lineHeight + bodyLayout.lineSpacing) * static_cast<float>(lineIndex);
-        context->getRenderer().drawText(*font, lineText, {textX, lineY}, visibleColor, effectiveFontSize());
+        context->getRenderer().drawGlyphs(*font, lineText, {textX, lineY}, visibleColor, effectiveFontSize());
     }
 
     if (!isFocused() || !isEnabled() || hasSelection() || !m_caretVisible) { return; }
@@ -485,19 +505,20 @@ void TextField::draw(Rect frame) {
     const float caretX = textX + caretXInLine(*font, caretLine, m_caretIndex);
     const float caretY = textY + (textLayout.lineHeight + textLayout.lineSpacing) * static_cast<float>(caretLineIndex);
 
-    UIRenderer::RectData caret;
-    caret.center = {caretX + m_appearance.caretWidth * 0.5f, caretY + textLayout.lineHeight * 0.5f, 0.f};
-    caret.size = {m_appearance.caretWidth, textLayout.lineHeight};
-    caret.color = m_caretColor;
-    context->getRenderer().drawRect(caret);
+    context->getRenderer().drawRect(Rect(caretX, caretY, m_appearance.caretWidth, textLayout.lineHeight), m_caretColor);
 }
 
 void TextField::controlStateChanged(ControlState previousState, ControlState currentState) {
     updateAppearance();
     resetCaretBlink();
     // The field that takes the focus shows where the typing goes.
-    if (!contains(previousState, ControlState::Focused) && contains(currentState, ControlState::Focused)) {
+    const bool was = contains(previousState, ControlState::Focused);
+    const bool is = contains(currentState, ControlState::Focused);
+    if (!was && is) {
         caretDidMove();
+        sendActions(ControlEvent::EditingDidBegin);
+    } else if (was && !is) {
+        sendActions(ControlEvent::EditingDidEnd);
     }
 }
 
@@ -507,7 +528,7 @@ TextLayoutOptions TextField::makeLayoutOptions(float maxWidth) const {
     options.maxWidth = maxWidth;
     options.numberOfLines = m_numberOfLines;
     options.lineSpacing = m_lineSpacing;
-    options.overflowMode = TextOverflowMode::Clip;
+    options.lineBreakMode = LineBreakMode::ByClipping;
     options.trimsTrailingWhitespace = false;
     return options;
 }
@@ -546,27 +567,28 @@ void TextField::themeChanged() {
 }
 
 float TextField::effectiveFontSize() const {
-    const Context *context = getContext();
+    const Context *context = ViewInternal::textContext(*this);
     return m_appearance.font.size * (context ? context->textScale() : 1.f);
 }
 
 void TextField::updateAppearance() {
     // The recessed input plate; in the editor only the border reacts to the state.
-    const SurfaceStyle &style = hasControlState(ControlState::Disabled) ? m_appearance.disabled
-                                : hasControlState(ControlState::Focused)  ? m_appearance.focused
-                                : hasControlState(ControlState::Hovered)  ? m_appearance.hovered
-                                                                          : m_appearance.normal;
-    style.applyTo(surface());
+    const LayerStyle &style = hasState(ControlState::Disabled)  ? m_appearance.disabled
+                              : hasState(ControlState::Focused) ? m_appearance.focused
+                              : hasState(ControlState::Hovered) ? m_appearance.hovered
+                                                                : m_appearance.normal;
+    style.applyTo(layer());
 }
 
 void TextField::textDidChange() {
     invalidateTextLayout();
     invalidateIntrinsicContentSize();
-    sendActions(ControlEvent::ValueChanged);
+    sendActions(ControlEvent::EditingChanged);
     if (m_onTextChanged) { m_onTextChanged(*this); }
 }
 
 void TextField::submit() {
+    sendActions(ControlEvent::EditingDidEndOnExit);
     sendActions(ControlEvent::PrimaryActionTriggered);
     if (m_onSubmit) { m_onSubmit(*this); }
 }
@@ -761,22 +783,12 @@ void TextField::extendSelectionToRange(SelectionRange range) {
     setNeedsDisplay();
 }
 
-void TextField::placeCaret(Point position, bool extendsSelection) {
-    Rect worldFrame = getWorldFrame();
-    Point localContentPosition(
-        position.x - worldFrame.origin.x - m_appearance.contentInsets.left + m_scrollOffsetX,
-        position.y - worldFrame.origin.y - m_appearance.contentInsets.top
-    );
-    setCaretIndex(closestTextIndexAt(localContentPosition), extendsSelection);
+void TextField::placeCaret(Point point, bool extendsSelection) {
+    setCaretIndex(closestTextIndexAt(point), extendsSelection);
 }
 
-TextField::SelectionRange TextField::selectionRangeAt(Point position, int clickCount) const {
-    Rect worldFrame = getWorldFrame();
-    Point localContentPosition(
-        position.x - worldFrame.origin.x - m_appearance.contentInsets.left + m_scrollOffsetX,
-        position.y - worldFrame.origin.y - m_appearance.contentInsets.top
-    );
-    const size_t textIndex = closestTextIndexAt(localContentPosition);
+TextField::SelectionRange TextField::selectionRangeAt(Point point, int clickCount) const {
+    const size_t textIndex = closestTextIndexAt(point);
     if (clickCount <= 1) { return {textIndex, textIndex}; }
     if (clickCount == 2) { return wordRangeAt(textIndex); }
     return lineRangeAt(textIndex);
@@ -806,31 +818,27 @@ void TextField::drawSelection(const FontAtlas &font, const TextLayoutResult &lay
         const float width = std::max(1.f, x1 - x0);
         const float lineY = textOrigin.y + (layout.lineHeight + layout.lineSpacing) * static_cast<float>(lineIndex);
 
-        UIRenderer::RectData rect;
-        rect.center = {textOrigin.x + x0 + width * 0.5f, lineY + layout.lineHeight * 0.5f, 0.f};
-        rect.size = {width, layout.lineHeight};
-        rect.color = m_selectionColor;
-        context->getRenderer().drawRect(rect);
+        context->getRenderer().drawRect(Rect(textOrigin.x + x0, lineY, width, layout.lineHeight), m_selectionColor);
     }
 }
 
-size_t TextField::closestTextIndexAt(Point localContentPosition) const {
+size_t TextField::closestTextIndexAt(Point point) const {
     std::shared_ptr<FontAtlas> font = resolveFont();
     if (!font) { return m_caretIndex; }
 
-    const Rect frame = getFrame();
-    const TextLayoutResult &layout = cachedTextLayout(*font, textMaxWidth(frame.size));
+    const Size size = getFrame().size;
+    const TextLayoutResult &layout = cachedTextLayout(*font, textMaxWidth(size));
     if (layout.lines.empty()) { return 0; }
 
-    const float y = localContentPosition.y - textOriginY(frame.size, layout);
+    const float y = point.y - textInsets().top - textOriginY(size, layout);
     const float lineStep = layout.lineHeight + layout.lineSpacing;
     const int lineIndex = std::clamp(
         static_cast<int>(std::floor(y / std::max(1.f, lineStep))), 0, static_cast<int>(layout.lines.size() - 1)
     );
     const TextLine &line = layout.lines[static_cast<size_t>(lineIndex)];
 
-    // Account for the horizontal alignment: the position is relative to the actual text origin.
-    const float localX = localContentPosition.x - textOriginX(layout, frame.size);
+    // From where the text starts: past the inset, by its alignment and as far as it is scrolled.
+    const float localX = point.x - textInsets().left + m_scrollOffsetX - textOriginX(layout, size);
     const size_t lineEnd = line.start + line.length;
     size_t closestIndex = line.start;
     float bestDistance = std::abs(localX);
@@ -906,7 +914,8 @@ float TextField::caretXInLine(const FontAtlas &font, const TextLine &line, size_
 }
 
 float TextField::contentWidth(Size frameSize) const {
-    return std::max(0.f, frameSize.width - m_appearance.contentInsets.left - m_appearance.contentInsets.right);
+    const EdgeInsets insets = textInsets();
+    return std::max(0.f, frameSize.width - insets.left - insets.right);
 }
 
 float TextField::textMaxWidth(Size frameSize) const {
@@ -915,7 +924,8 @@ float TextField::textMaxWidth(Size frameSize) const {
 
 float TextField::textOriginY(Size frameSize, const TextLayoutResult &layout) const {
     if (isMultiline()) { return 0.f; }
-    const float contentHeight = std::max(0.f, frameSize.height - m_appearance.contentInsets.top - m_appearance.contentInsets.bottom);
+    const EdgeInsets insets = textInsets();
+    const float contentHeight = std::max(0.f, frameSize.height - insets.top - insets.bottom);
     return std::max(0.f, (contentHeight - layout.size.height) * 0.5f);
 }
 

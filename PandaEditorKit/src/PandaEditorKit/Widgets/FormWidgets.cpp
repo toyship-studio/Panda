@@ -34,7 +34,7 @@ Panda::AssetRef<Panda::Asset> assetRefOf(uint32_t id) {
 
 std::shared_ptr<Button> makeFormButton(const std::string &title, ButtonStyle style, std::function<void()> onClick) {
     auto button = std::make_shared<Button>(title);
-    button->setSize(ButtonSize::Small);
+    button->setButtonSize(ButtonSize::Small);
     button->setStyle(style);
     button->setOnClick([onClick = std::move(onClick)](Button &) {
         if (onClick) { onClick(); }
@@ -145,7 +145,8 @@ std::shared_ptr<PropertyRow> addNumberRow(
 ) {
     auto number = std::make_shared<NumberField>();
     number->setFont(Typo::Value);
-    number->setRange(min, max);
+    number->setMinimumValue(min);
+    number->setMaximumValue(max);
     number->setValue(value);
     number->setOnValueChanged([onChange = std::move(onChange)](NumberField &f) { onChange(f.getValue()); });
     auto row = named(std::make_shared<PropertyRow>(title, number), field);
@@ -159,8 +160,9 @@ std::shared_ptr<PropertyRow> addIntegerRow(
 ) {
     auto number = std::make_shared<NumberField>();
     number->setFont(Typo::Value);
-    number->setStep(1.f);
-    number->setRange(static_cast<float>(min), static_cast<float>(max));
+    number->setStepValue(1.f);
+    number->setMinimumValue(static_cast<float>(min));
+    number->setMaximumValue(static_cast<float>(max));
     number->setValue(static_cast<float>(value));
     number->setOnValueChanged([onChange = std::move(onChange)](NumberField &f) {
         onChange(static_cast<int>(std::lround(f.getValue())));
@@ -172,9 +174,9 @@ std::shared_ptr<PropertyRow> addIntegerRow(
 
 std::shared_ptr<PropertyRow>
 addToggleRow(CollapsibleSection &section, const char *title, bool value, std::function<void(bool)> onChange, const char *field) {
-    auto toggle = std::make_shared<Toggle>();
+    auto toggle = std::make_shared<Switch>();
     toggle->setOn(value);
-    toggle->setOnValueChanged([onChange = std::move(onChange)](Toggle &t) { onChange(t.isOn()); });
+    toggle->setOnValueChanged([onChange = std::move(onChange)](Switch &t) { onChange(t.isOn()); });
     auto row = named(std::make_shared<PropertyRow>(title, toggle, false), field);
     section.addContent(row);
     return row;
@@ -185,9 +187,9 @@ std::shared_ptr<PropertyRow> addColorRow(
     std::function<void(const Panda::Color &)> onChange, const char *field, bool alpha
 ) {
     auto well = std::make_shared<ColorWell>(Color(value.r, value.g, value.b, value.a));
-    well->setAlphaEditable(alpha);
+    well->setSupportsAlpha(alpha);
     well->setOnColorChanged([onChange = std::move(onChange)](ColorWell &w) {
-        const Color c = w.getColor();
+        const Color c = w.getSelectedColor();
         onChange(Panda::Color(c.r, c.g, c.b, c.a));
     });
     auto row = named(std::make_shared<PropertyRow>(title, well, false), field);
@@ -252,7 +254,7 @@ FormPageRow::FormPageRow(
     layout().setGap(10.f);
     layout().setPadding(Edge::Horizontal, 8.f);
     layout().setPadding(Edge::Vertical, 6.f);
-    surface().setCornerRadius(Radius::md);
+    layer().setCornerRadius(Radius::md);
 
     m_icon = makeIcon(icon, 26.f);
     m_icon->setUserInteractionEnabled(false);
@@ -324,7 +326,7 @@ void FormPageRow::applyStyle() {
     m_icon->setTintColor(m_dimmed ? theme.textDisabled : theme.textMuted);
     m_titleLabel->setTextRole(m_dimmed ? TextRole::Disabled : TextRole::Primary);
     m_chevron->setTintColor(theme.textDim);
-    setBackgroundColor(hasControlState(ControlState::Hovered) ? theme.rowHover : Color(0x00000000));
+    setBackgroundColor(hasState(ControlState::Hovered) ? theme.rowHover : Color(0x00000000));
 }
 
 std::shared_ptr<View> makeFormPath(std::vector<FormPathStep> steps) {
@@ -333,7 +335,7 @@ std::shared_ptr<View> makeFormPath(std::vector<FormPathStep> steps) {
     path->layout().setFlexDirection(FlexDirection::Column);
     path->layout().setGap(2.f);
     path->layout().setMargin(Edge::Bottom, 4.f);
-    path->setAccessibilityId("path");
+    path->setAccessibilityIdentifier("path");
     if (steps.empty()) { return path; }
 
     // The pages above: the arrow goes one page up, a name goes to its page.
@@ -349,7 +351,7 @@ std::shared_ptr<View> makeFormPath(std::vector<FormPathStep> steps) {
         const std::function<void()> up = steps[steps.size() - 2].open;
         auto back = std::make_shared<IconButton>(Ic::ChevronLeft, Ic::RowSize, 22.f);
         back->setTooltip("Back to " + steps[steps.size() - 2].title);
-        back->setAccessibilityId("back");
+        back->setAccessibilityIdentifier("back");
         back->setOnClick([up] {
             if (up) { up(); }
         });
@@ -361,7 +363,7 @@ std::shared_ptr<View> makeFormPath(std::vector<FormPathStep> steps) {
                 above->addSubview(separator);
             }
             auto ancestor = std::make_shared<Button>(steps[index].title);
-            ancestor->setSize(ButtonSize::Small);
+            ancestor->setButtonSize(ButtonSize::Small);
             ancestor->setStyle(ButtonStyle::Link);
             ancestor->layout().setPadding(Edge::Horizontal, 3.f);
             ancestor->setOnClick([open = std::move(steps[index].open)](Button &) {
@@ -376,7 +378,7 @@ std::shared_ptr<View> makeFormPath(std::vector<FormPathStep> steps) {
     auto title = std::make_shared<Label>(steps.back().title);
     title->setFont(Typo::DialogTitle);
     title->setNumberOfLines(0);
-    title->setAccessibilityId("title");
+    title->setAccessibilityIdentifier("title");
     path->addSubview(title);
     return path;
 }

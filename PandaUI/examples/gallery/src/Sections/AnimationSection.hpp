@@ -48,7 +48,7 @@ private:
     bool m_cardAtCorner = false;
 
     std::shared_ptr<PandaUI::Panel> m_swatch;
-    std::shared_ptr<PandaUI::ProgressBar> m_bar;
+    std::shared_ptr<PandaUI::ProgressView> m_bar;
     bool m_swatchWarm = false;
     int m_barStep = 0;
 

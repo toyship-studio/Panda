@@ -1,0 +1,14 @@
+{
+    "headers": [
+        "Bamboo/Physics3DAPI.hpp",
+        "Bamboo/CharacterMoverAPI.hpp",
+        "Bamboo/Joint3DAPI.hpp",
+        "Bamboo/Components/Rigidbody3DComponentAPI.hpp",
+        "Bamboo/Components/Rigidbody2DComponentAPI.hpp",
+        "Bamboo/Components/MeshCollider3DComponentAPI.hpp",
+        "Bamboo/Components/DistanceJoint3DComponentAPI.hpp",
+        "Bamboo/Components/MotorJoint3DComponentAPI.hpp",
+        "Bamboo/Components/PrismaticJoint3DComponentAPI.hpp",
+        "Bamboo/Components/WheelJoint3DComponentAPI.hpp"
+    ]
+}

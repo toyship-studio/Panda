@@ -32,14 +32,14 @@ void SettingsSectionsView::addSubviews() {
     m_body = std::make_shared<ScrollView>();
     m_body->setScrollDirection(ScrollDirection::Vertical);
     m_body->layout().setFlexGrow(1.f);
-    m_body->getContentView()->layout().setFlexDirection(FlexDirection::Column);
-    m_body->getContentView()->layout().setPadding(Edge::Horizontal, 4.f);
+    m_body->layout().setFlexDirection(FlexDirection::Column);
+    m_body->layout().setPadding(Edge::Horizontal, 4.f);
     addSubview(m_body);
 
     m_sections = std::make_shared<Panel>();
     m_sections->setBackgroundColor(Color(0x00000000));
     m_sections->layout().setFlexDirection(FlexDirection::Column);
-    m_body->addContentSubview(m_sections);
+    m_body->addSubview(m_sections);
 }
 
 void SettingsSectionsView::setStore(Panda::TypeContext *store) {

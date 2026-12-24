@@ -49,6 +49,7 @@ struct CompletionEntry {
 struct ThreadContext {
     bool isWorker = false;
     const Job *currentJob = nullptr;
+    const Context *currentContext = nullptr;
 };
 
 ThreadContext &threadContext() {
@@ -373,11 +374,13 @@ void Scheduler::runWorker() {
         if (!job.state->canceled.load()) {
             tc.currentJob = &job;
             Context ctx(job.id, job.group, job.name.c_str(), job.state.get());
+            tc.currentContext = &ctx;
             try {
                 completion = job.run(ctx);
             } catch (...) {
                 completion = nullptr; // failed work: no completion is queued.
             }
+            tc.currentContext = nullptr;
             tc.currentJob = nullptr;
         }
 
@@ -407,6 +410,10 @@ bool isWorkerThread() {
 const char *currentJobName() {
     const Job *job = threadContext().currentJob;
     return job ? job->name.c_str() : nullptr;
+}
+
+const Context *currentContext() {
+    return threadContext().currentContext;
 }
 
 bool Context::isCanceled() const {

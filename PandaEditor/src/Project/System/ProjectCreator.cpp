@@ -1,5 +1,5 @@
 #include "ProjectCreator.hpp"
-#include "PandaSdkLocator.hpp"
+#include "ProjectLanguages.hpp"
 
 #include "Project/Settings/ProjectSettings.hpp"
 #include "Project/System/JsonFiles.hpp"
@@ -7,6 +7,7 @@
 #include <Fern/Fern.hpp>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <vector>
 
@@ -55,6 +56,9 @@ std::string applyReplacements(std::string value, const TextReplacements &replace
     return value;
 }
 
+// A template laid over a folder: its files replace the ones that are there. An ignore list
+// (.gitignore) adds its lines instead: the template of a language names what the tools of the
+// language write, after the list every project has.
 void copyAndReplace(const path_t &src, const path_t &dest, const TextReplacements &replacements) {
     namespace fs = std::filesystem;
     for (const auto &entry : fs::recursive_directory_iterator(src)) {
@@ -68,17 +72,19 @@ void copyAndReplace(const path_t &src, const path_t &dest, const TextReplacement
         } else {
             fs::create_directories(newPath.parent_path());
             std::ifstream inFile(path, std::ios::binary);
-            std::ofstream outFile(newPath, std::ios::binary);
-
             std::stringstream buffer;
             buffer << inFile.rdbuf();
-            std::string content = buffer.str();
-
-            content = applyReplacements(content, replacements);
-
-            outFile << content;
-
+            std::string content = applyReplacements(buffer.str(), replacements);
             inFile.close();
+
+            if (path.filename() == ".gitignore") {
+                std::ifstream present(newPath, std::ios::binary);
+                std::string list((std::istreambuf_iterator<char>(present)), std::istreambuf_iterator<char>());
+                if (!list.empty()) { content = list + (list.back() == '\n' ? "\n" : "\n\n") + content; }
+            }
+
+            std::ofstream outFile(newPath, std::ios::binary);
+            outFile << content;
             outFile.close();
             auto permissions = fs::status(path).permissions();
             if (newPath.extension() == ".sh") {
@@ -104,7 +110,7 @@ void createZedTasks(const std::string &projectName, const path_t &projectPath) {
         return result;
     };
     // The export tasks open the project of a build target (macos-debug, ios-debug, …) in its IDE.
-    const std::vector<ZedTask> tasks = {
+    std::vector<ZedTask> tasks = {
         task("Configure " + projectName + " Debug", "configure_scripts.sh", "debug"),
         task("Build " + projectName + " Debug", "build_scripts.sh", "debug"),
         task("Configure " + projectName + " Release", "configure_scripts.sh", "release"),
@@ -113,8 +119,12 @@ void createZedTasks(const std::string &projectName, const path_t &projectPath) {
         task("Open Export Xcode iOS Simulator", "open_export_xcode.sh", "ios-debug", true),
         task("Open Export Xcode iOS Device", "open_export_xcode.sh", "ios-device-debug", true),
         task("Open Export Visual Studio Windows", "open_export_visual_studio.sh", "windows-debug", true),
-        task("Format Code", "format_code.sh", ""),
     };
+    // A language whose template brings a formatter has the task of it.
+    std::error_code found;
+    if (std::filesystem::exists(projectPath / "Scripts" / projectName / "scripts" / "format_code.sh", found)) {
+        tasks.push_back(task("Format Code", "format_code.sh", ""));
+    }
 
     const path_t zedDirectory = projectPath / ".zed";
     std::error_code created;
@@ -147,24 +157,44 @@ void createSession(const path_t &projectPath) {
 
 } // namespace
 
-void ProjectCreator::createProject(const std::string &name, const Panda::path_t &path) {
-    std::filesystem::create_directories(path);
+bool ProjectCreator::createProject(
+    const std::string &name, const path_t &path, const std::string &language, std::string *problem
+) {
+    const auto fail = [problem](std::string text) {
+        if (problem) { *problem = std::move(text); }
+        return false;
+    };
+    const ProjectLanguage *projectLanguage = ProjectLanguages::find(language);
+    if (!projectLanguage) {
+        return fail(
+            ProjectLanguages::all().empty() ? "The editor has no PandaSDK: a project cannot be made."
+                                            : "The PandaSDK of this editor is not packaged for the language \"" + language + "\"."
+        );
+    }
+    const path_t languageTemplate = projectLanguage->folder / "template";
+    std::error_code error;
+    if (!std::filesystem::is_directory(languageTemplate, error)) {
+        return fail("The PandaSDK of this editor has no template of a " + projectLanguage->title + " project.");
+    }
+    std::filesystem::create_directories(path, error);
+    if (error) { return fail("The folder of the project could not be made: " + error.message() + "."); }
 
     // No machine-specific paths in the project files: the editor resolves the SDK itself
     // (ProjectBuilder), the external scripts of the template — from the environment (PANDA_SDK_DIR).
-    copyAndReplace(
-        Fern::getStaticResourcesPath() / "Templates" / "GameProject",
-        path,
-        {
-            {"___PROJECTNAME___", name},
-            {"___BUNDLE_IDENTIFIER___", "com.company." + name},
-            {"___VERSION___", "1.0.0"},
-        }
-    );
+    const TextReplacements replacements = {
+        {"___PROJECTNAME___", name},
+        {"___LANGUAGE___", projectLanguage->id},
+        {"___LANGUAGE_TITLE___", projectLanguage->title},
+        {"___BUNDLE_IDENTIFIER___", "com.company." + name},
+        {"___VERSION___", "1.0.0"},
+    };
+    copyAndReplace(Fern::getStaticResourcesPath() / "Templates" / "GameProject", path, replacements);
+    copyAndReplace(languageTemplate, path, replacements);
 
     createZedTasks(name, path);
     createRuntimeCookedDirectories(path);
     createSession(path);
+    return true;
 }
 
 } // namespace Panda

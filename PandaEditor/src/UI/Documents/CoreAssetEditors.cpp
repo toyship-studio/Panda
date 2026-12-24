@@ -246,7 +246,7 @@ namespace {
                 const auto markSystem = [systemField, &section, &fieldName](std::shared_ptr<View> widget) {
                     if (!systemField) { return; }
                     widget->setEnabled(false);
-                    widget->surface().setOpacity(0.55f); // visually "non-editable"
+                    widget->layer().setOpacity(0.55f); // visually "non-editable"
                     auto hint = std::make_shared<Label>(std::string(Panda::MaterialSystemValues::hint(fieldName)));
                     hint->setFont(Typo::Caption);
                     hint->setTextRole(TextRole::Muted);
@@ -302,14 +302,14 @@ namespace {
                             markOverride(row);
                             continue;
                         }
-                        // A flag is a toggle, and its tooltip says what it turns on.
+                        // A flag is a switch, and its tooltip says what it turns on.
                         const char *flag = nullptr;
                         if (fieldName == "doubleSided") { flag = "both faces of the surface are drawn"; }
                         if (fieldName == "seasonal") { flag = "the leaves open, turn and fall with the year of the world"; }
                         if (flag != nullptr) {
-                            auto widget = std::make_shared<Toggle>();
+                            auto widget = std::make_shared<Switch>();
                             widget->setOn(value != 0);
-                            widget->setOnValueChanged([emitField](Toggle &toggle) {
+                            widget->setOnValueChanged([emitField](Switch &toggle) {
                                 emitField(static_cast<uint32_t>(toggle.isOn() ? 1 : 0));
                             });
                             row = std::make_shared<PropertyRow>(title, widget, false);
@@ -321,8 +321,9 @@ namespace {
                         }
                         auto widget = std::make_shared<NumberField>();
                         widget->setFont(Typo::Value);
-                        widget->setStep(1.f);
-                        widget->setRange(0.f, 4294967040.f); // the largest uint32 a float holds
+                        widget->setStepValue(1.f);
+                        widget->setMinimumValue(0.f);
+                        widget->setMaximumValue(4294967040.f); // the largest uint32 a float holds
                         widget->setValue(static_cast<float>(value));
                         widget->setOnValueChanged([emitField](NumberField &f) {
                             emitField(static_cast<uint32_t>(std::max(0.f, f.getValue())));
@@ -351,7 +352,7 @@ namespace {
                             component->layout().setFlexGrow(1.f);
                             component->layout().setFlexShrink(1.f);
                             component->layout().setFlexBasis(0.f); // the four split the width equally
-                            component->setAccessibilityId(COMPONENTS[i]);
+                            component->setAccessibilityIdentifier(COMPONENTS[i]);
                             components[i] = component.get();
                             widget->addSubview(component);
                         }
@@ -375,9 +376,9 @@ namespace {
                         auto widget = std::make_shared<ColorWell>(Color(v.x, v.y, v.z, v.w));
                         // The fourth component of a color field is its to keep and to edit:
                         // the opacity of a base color, a factor a shader reads from the alpha.
-                        widget->setAlphaEditable(true);
+                        widget->setSupportsAlpha(true);
                         widget->setOnColorChanged([emitField](ColorWell &w) {
-                            const Color c = w.getColor();
+                            const Color c = w.getSelectedColor();
                             emitField(Panda::Vec4(c.r, c.g, c.b, c.a));
                         });
                         row = std::make_shared<PropertyRow>(title, widget, false);
@@ -399,8 +400,12 @@ namespace {
                     row->setHelp(fieldName);
                     markOverride(row);
                     // A field of another alpha mode does nothing now.
-                    if (fieldName == "alphaCutoff") { row->setVisible(alphaMode == Panda::MaterialAlphaMode::Cutout); }
-                    if (fieldName == "transmissionFactor") { row->setVisible(alphaMode == Panda::MaterialAlphaMode::Blend); }
+                    if (fieldName == "alphaCutoff") {
+                        row->setCollapsed(alphaMode != Panda::MaterialAlphaMode::Cutout);
+                    }
+                    if (fieldName == "transmissionFactor") {
+                        row->setCollapsed(alphaMode != Panda::MaterialAlphaMode::Blend);
+                    }
                 }
             }
             container.addSubview(section);
@@ -520,11 +525,11 @@ namespace {
 
             // A chain with its own tonemap: the built-in fallback Tonemap is not added, passes
             // after the tonemap pass work in display space (glare/lens flare/afterimage). A single
-            // toggle of the asset, outside the undo stack of the passes.
+            // switch of the asset, outside the undo stack of the passes.
             {
-                auto ownTonemap = std::make_shared<Toggle>();
+                auto ownTonemap = std::make_shared<Switch>();
                 ownTonemap->setOn(asset ? asset->handlesTonemap() : false);
-                ownTonemap->setOnValueChanged([id](Toggle &t) {
+                ownTonemap->setOnValueChanged([id](Switch &t) {
                     Panda::AssetRef<Panda::PostprocessingAsset> target{id};
                     if (Panda::PostprocessingAsset *postprocessing = target.get()) {
                         postprocessing->setHandlesTonemap(t.isOn());
@@ -545,7 +550,7 @@ namespace {
             section->setHeaderAccessory(add);
 
             for (std::size_t i = 0; i < data->size(); ++i) {
-                // Toggle and the material well on the first line; the resolution and the buttons are one
+                // Switch and the material well on the first line; the resolution and the buttons are one
                 // block that moves under the well when the tab is too narrow for one line.
                 auto row = std::make_shared<Panel>();
                 row->setBackgroundColor(Color(0x00000000));
@@ -554,9 +559,9 @@ namespace {
                 row->layout().setAlignItems(Align::Center);
                 row->layout().setGap(6.f);
 
-                auto enabled = std::make_shared<Toggle>();
+                auto enabled = std::make_shared<Switch>();
                 enabled->setOn((*data)[i].enabled);
-                enabled->setOnValueChanged([data, emit, i](Toggle &t) {
+                enabled->setOnValueChanged([data, emit, i](Switch &t) {
                     (*data)[i].enabled = t.isOn();
                     emit();
                 });

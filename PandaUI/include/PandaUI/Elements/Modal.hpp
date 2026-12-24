@@ -44,14 +44,23 @@ public:
     void setDismissesOnOutsideClick(bool dismisses) {
         m_dismissesOnOutsideClick = dismisses;
     }
+    bool dismissesOnOutsideClick() const {
+        return m_dismissesOnOutsideClick;
+    }
     // Escape closes the modal (default: yes).
     void setDismissesOnEscape(bool dismisses) {
         m_dismissesOnEscape = dismisses;
+    }
+    bool dismissesOnEscape() const {
+        return m_dismissesOnEscape;
     }
     // Who gets the keyboard when shown; without it the modal itself takes the focus (Escape/Enter
     // work immediately, Tab moves to the first focusable element of the content).
     void setInitialFocus(View *view) {
         m_initialFocus = view;
+    }
+    View *initialFocus() const {
+        return m_initialFocus;
     }
 
     const std::shared_ptr<View> &getContent() const {
@@ -69,12 +78,12 @@ public:
 
 protected:
     bool keyDown(KeyEvent &event) override;
+    bool pointerDown(PointerEvent &event) override;
+    void didMoveToWindow() override;
 
 private:
     friend class ModalManager;
 
-    bool pointerDown(PointerEvent &event) override;
-    void contextAttached() override;
     void notifyDismissed(); // called by ModalManager exactly once
 
     ModalAppearance m_appearance;

@@ -30,13 +30,13 @@ namespace {
     ButtonAppearance fantasyButton(const SkinAssets &assets) {
         ButtonAppearance a;
         const EdgeInsets caps(SkinAssets::PLATE_CAP, SkinAssets::PLATE_CAP, SkinAssets::PLATE_CAP, SkinAssets::PLATE_CAP);
-        a.normal = {SurfaceStyle(kTransparent).withImage(SurfaceImage(assets.plateNormal, caps)), kIvory};
-        a.hovered = {SurfaceStyle(kTransparent).withImage(SurfaceImage(assets.plateHovered, caps)), kGoldLight};
-        a.pressed = {SurfaceStyle(kTransparent).withImage(SurfaceImage(assets.platePressed, caps)), kIvoryDim};
+        a.normal = {LayerStyle(kTransparent).withImage(LayerImage(assets.plateNormal, caps)), kIvory};
+        a.hovered = {LayerStyle(kTransparent).withImage(LayerImage(assets.plateHovered, caps)), kGoldLight};
+        a.highlighted = {LayerStyle(kTransparent).withImage(LayerImage(assets.platePressed, caps)), kIvoryDim};
         a.focused = a.hovered;
-        a.disabled = {SurfaceStyle(kTransparent).withImage(SurfaceImage(assets.plateDisabled, caps)), kIvoryDim};
+        a.disabled = {LayerStyle(kTransparent).withImage(LayerImage(assets.plateDisabled, caps)), kIvoryDim};
         a.font = displayFont(assets, 17.f, FontWeight::Bold);
-        a.padding = EdgeInsets(8.f, 22.f, 22.f, 8.f);
+        a.padding = EdgeInsets(8.f, 22.f, 8.f, 22.f);
         a.minHeight = 40.f;
         a.cornerRadius = CornerRadii(0.f); // the plate has its own shape
         a.borderWidth = 0.f;
@@ -44,13 +44,13 @@ namespace {
         return a;
     }
 
-    ToggleAppearance fantasyToggle(const SkinAssets &assets) {
-        ToggleAppearance a;
+    SwitchAppearance fantasyToggle(const SkinAssets &assets) {
+        SwitchAppearance a;
         const EdgeInsets caps(SkinAssets::TRACK_CAP, SkinAssets::TRACK_CAP, SkinAssets::TRACK_CAP, SkinAssets::TRACK_CAP);
         a.trackOn = kGold;
         a.trackOff = kWoodDark;
         a.trackDisabled = kWood;
-        a.trackOffImage = SurfaceImage(assets.track, caps);
+        a.trackOffImage = LayerImage(assets.track, caps);
         a.knob = kIvory;
         a.knobDisabled = kIvoryDim;
         a.focusBorder = kGoldLight;
@@ -66,9 +66,9 @@ namespace {
         SliderAppearance a;
         const EdgeInsets caps(SkinAssets::TRACK_CAP, SkinAssets::TRACK_CAP, SkinAssets::TRACK_CAP, SkinAssets::TRACK_CAP);
         a.track = kWoodDark;
-        a.trackImage = SurfaceImage(assets.track, caps);
+        a.trackImage = LayerImage(assets.track, caps);
         a.fill = kGold;
-        a.fillImage = SurfaceImage(assets.goldFill);
+        a.fillImage = LayerImage(assets.goldFill);
         a.fillDisabled = kWood;
         a.thumb = kIvory;
         a.thumbDisabled = kIvoryDim;
@@ -83,13 +83,13 @@ namespace {
         return a;
     }
 
-    ProgressBarAppearance fantasyProgress(const SkinAssets &assets) {
-        ProgressBarAppearance a;
+    ProgressViewAppearance fantasyProgress(const SkinAssets &assets) {
+        ProgressViewAppearance a;
         const EdgeInsets caps(SkinAssets::TRACK_CAP, SkinAssets::TRACK_CAP, SkinAssets::TRACK_CAP, SkinAssets::TRACK_CAP);
         a.track = kWoodDark;
-        a.trackImage = SurfaceImage(assets.track, caps);
+        a.trackImage = LayerImage(assets.track, caps);
         a.fill = kGold;
-        a.fillImage = SurfaceImage(assets.goldFill);
+        a.fillImage = LayerImage(assets.goldFill);
         a.height = 14.f;
         a.cornerRadius = 5.f;
         return a;
@@ -97,16 +97,16 @@ namespace {
 
     TextFieldAppearance fantasyTextField(const SkinAssets &assets) {
         TextFieldAppearance a;
-        a.normal = SurfaceStyle(kWoodDark, kWood);
-        a.hovered = SurfaceStyle(kWoodDark, ThemeColor(kGold).withShade(-0.3f));
-        a.focused = SurfaceStyle(kWoodDark, kGold);
-        a.disabled = SurfaceStyle(kWood, kWood);
+        a.normal = LayerStyle(kWoodDark, kWood);
+        a.hovered = LayerStyle(kWoodDark, ThemeColor(kGold).withShade(-0.3f));
+        a.focused = LayerStyle(kWoodDark, kGold);
+        a.disabled = LayerStyle(kWood, kWood);
         a.text = kIvory;
         a.placeholder = kIvoryDim;
         a.caret = kGoldLight;
         a.selection = Color(0xC9A22766);
         a.font = displayFont(assets, 16.f);
-        a.contentInsets = EdgeInsets(6.f, 12.f, 12.f, 6.f);
+        a.contentInsets = EdgeInsets(6.f, 12.f, 6.f, 12.f);
         a.minHeight = 36.f;
         a.cornerRadius = CornerRadii(6.f);
         a.borderWidth = 2.f;
@@ -117,7 +117,7 @@ namespace {
         SegmentedControlAppearance a;
         const EdgeInsets caps(SkinAssets::TRACK_CAP, SkinAssets::TRACK_CAP, SkinAssets::TRACK_CAP, SkinAssets::TRACK_CAP);
         a.track = kWoodDark;
-        a.trackImage = SurfaceImage(assets.track, caps);
+        a.trackImage = LayerImage(assets.track, caps);
         a.trackFocusBorder = kGold;
         a.segmentSelected = kGold;
         a.segmentHovered = kWood;
@@ -185,9 +185,9 @@ SkinsSection::SkinsSection(SkinAssets assets)
 std::shared_ptr<View> SkinsSection::makeEditorColumn() const {
     auto card = std::make_shared<Panel>();
     card->setBackgroundColor(ThemeColor::surface);
-    card->surface().setCornerRadius(Style::CardRadius);
-    card->surface().setBorderWidth(1.f);
-    card->surface().setBorderColor(ThemeColor::border);
+    card->layer().setCornerRadius(Style::CardRadius);
+    card->layer().setBorderWidth(1.f);
+    card->layer().setBorderColor(ThemeColor::border);
     card->layout().setFlexDirection(FlexDirection::Column);
     card->layout().setFlexGrow(1.f);
     card->layout().setFlexBasis(0.f);
@@ -208,7 +208,7 @@ std::shared_ptr<View> SkinsSection::makeEditorColumn() const {
     card->addSubview(buttons);
 
     auto controls = row();
-    auto toggle = std::make_shared<Toggle>();
+    auto toggle = std::make_shared<Switch>();
     toggle->setOn(true);
     controls->addSubview(toggle);
     auto slider = std::make_shared<Slider>();
@@ -217,7 +217,7 @@ std::shared_ptr<View> SkinsSection::makeEditorColumn() const {
     controls->addSubview(slider);
     card->addSubview(controls);
 
-    auto progress = std::make_shared<ProgressBar>();
+    auto progress = std::make_shared<ProgressView>();
     progress->setProgress(0.72f);
     card->addSubview(progress);
 
@@ -227,17 +227,17 @@ std::shared_ptr<View> SkinsSection::makeEditorColumn() const {
 
     auto segmented = std::make_shared<SegmentedControl>();
     segmented->setSegments({"Easy", "Normal", "Hard"});
-    segmented->setSelectedIndex(1);
+    segmented->setSelectedSegmentIndex(1);
     card->addSubview(segmented);
 
     auto listFrame = std::make_shared<Panel>();
     listFrame->setBackgroundColor(ThemeColor::input);
-    listFrame->surface().setCornerRadius(Radius::lg);
-    listFrame->surface().setBorderWidth(1.f);
-    listFrame->surface().setBorderColor(ThemeColor::borderMed);
+    listFrame->layer().setCornerRadius(Radius::lg);
+    listFrame->layer().setBorderWidth(1.f);
+    listFrame->layer().setBorderColor(ThemeColor::borderMed);
     listFrame->setClipsToBounds(true); // the rounded clip: the rows end at the rounded corners
     listFrame->layout().setFlexDirection(FlexDirection::Column);
-    listFrame->addSubview(sampleList(4.5f * ListView::kRowHeight));
+    listFrame->addSubview(sampleList(4.5f * ListView::defaultAppearance().rowHeight));
     card->addSubview(listFrame);
     return card;
 }
@@ -248,7 +248,7 @@ std::shared_ptr<View> SkinsSection::makeFantasyColumn() const {
     const float cap = SkinAssets::FRAME_CAP;
     // The frame image carries its own fill and rounded corners; a color under it would show at the corners.
     card->setBackgroundColor(kTransparent);
-    card->surface().setBackgroundImage(SurfaceImage(assets.frame, EdgeInsets(cap, cap, cap, cap)));
+    card->layer().setBackgroundImage(LayerImage(assets.frame, EdgeInsets(cap, cap, cap, cap)));
     card->layout().setFlexDirection(FlexDirection::Column);
     card->layout().setFlexGrow(1.f);
     card->layout().setFlexBasis(0.f);
@@ -281,7 +281,7 @@ std::shared_ptr<View> SkinsSection::makeFantasyColumn() const {
     card->addSubview(buttons);
 
     auto controls = row();
-    auto toggle = std::make_shared<Toggle>();
+    auto toggle = std::make_shared<Switch>();
     toggle->setAppearance(fantasyToggle(assets));
     toggle->setOn(true);
     controls->addSubview(toggle);
@@ -292,7 +292,7 @@ std::shared_ptr<View> SkinsSection::makeFantasyColumn() const {
     controls->addSubview(slider);
     card->addSubview(controls);
 
-    auto progress = std::make_shared<ProgressBar>();
+    auto progress = std::make_shared<ProgressView>();
     progress->setAppearance(fantasyProgress(assets));
     progress->setProgress(0.72f);
     card->addSubview(progress);
@@ -305,15 +305,15 @@ std::shared_ptr<View> SkinsSection::makeFantasyColumn() const {
     auto segmented = std::make_shared<SegmentedControl>();
     segmented->setAppearance(fantasySegmented(assets));
     segmented->setSegments({"Easy", "Normal", "Hard"});
-    segmented->setSelectedIndex(1);
+    segmented->setSelectedSegmentIndex(1);
     card->addSubview(segmented);
 
     // A gradient plate with a rounded clip: the list inside ends at the rounded corners.
     auto listFrame = std::make_shared<Panel>();
-    listFrame->surface().setBackgroundGradient(SurfaceGradient(kWood, kWoodDark, GradientDirection::TopToBottom));
-    listFrame->surface().setCornerRadii(CornerRadii(16.f, 4.f, 16.f, 4.f)); // differing radii: the tessellated path
-    listFrame->surface().setBorderWidth(2.f);
-    listFrame->surface().setBorderColor(kGold);
+    listFrame->layer().setBackgroundGradient(LayerGradient(kWood, kWoodDark, GradientDirection::TopToBottom));
+    listFrame->layer().setCornerRadii(CornerRadii(16.f, 4.f, 16.f, 4.f)); // differing radii: the tessellated path
+    listFrame->layer().setBorderWidth(2.f);
+    listFrame->layer().setBorderColor(kGold);
     listFrame->setClipsToBounds(true);
     listFrame->layout().setFlexDirection(FlexDirection::Column);
     const ListViewAppearance listLook = fantasyList(assets);
@@ -325,11 +325,14 @@ std::shared_ptr<View> SkinsSection::makeFantasyColumn() const {
 }
 
 void SkinsSection::addSubviews() {
-    addSubview(std::make_shared<PageHeader>(
-        "Skins", "The same controls with the editor look and with a game skin: Button::setAppearance and the "
-                 "appearances of the other widgets, nine-slice images in Surface, text outlines and shadows, gradients, "
-                 "per-corner radii and rounded clipping. Widget::defaultAppearance() restyles a whole game at start."
-    ));
+    addSubview(
+        std::make_shared<PageHeader>(
+            "Skins",
+            "The same controls with the editor look and with a game skin: Button::setAppearance and the "
+            "appearances of the other widgets, nine-slice images in Layer, text outlines and shadows, gradients, "
+            "per-corner radii and rounded clipping. Widget::defaultAppearance() restyles a whole game at start."
+        )
+    );
     auto columns = std::make_shared<Panel>();
     columns->setBackgroundColor(kTransparent);
     columns->layout().setFlexDirection(FlexDirection::Row);

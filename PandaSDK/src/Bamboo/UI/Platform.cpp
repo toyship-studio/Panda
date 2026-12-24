@@ -40,7 +40,7 @@ Platform::Viewport Platform::getViewport(PandaUI::WindowHandle handle) {
     viewport.valid = true;
     viewport.size = PandaUI::Size(width, height);
     viewport.dpi = PandaUI::Size(dpiX, dpiY);
-    viewport.safeArea = PandaUI::EdgeInsets(safeTop, safeLeft, safeRight, safeBottom);
+    viewport.safeArea = PandaUI::EdgeInsets(safeTop, safeLeft, safeBottom, safeRight);
     return viewport;
 }
 

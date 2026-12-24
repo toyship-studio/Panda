@@ -3,6 +3,7 @@
 #include "PandaUI/Runtime/Context.hpp"
 #include "PandaUI/Core/Profile.hpp"
 #include "PandaUI/Core/Theme.hpp"
+#include "PandaUI/Core/ViewInternal.hpp"
 #include "PandaUI/Rendering/TextLayout.hpp"
 #include "PandaUI/Rendering/UIRenderer.hpp"
 
@@ -29,13 +30,13 @@ Label::Label(std::string text)
     , m_lineSpacing(0.f)
     , m_textAlignment(TextAlignment::Left)
     , m_verticalTextAlignment(TextVerticalAlignment::Center)
-    , m_textOverflowMode(TextOverflowMode::TailEllipsis)
+    , m_lineBreakMode(LineBreakMode::ByTruncatingTail)
     , m_cachedFont(nullptr)
     , m_cachedLayoutOptions()
     , m_cachedLayout()
     , m_cachedLayoutValid(false) {
     setBackgroundColor(Color(0x00000000));
-    setUsesIntrinsicContentSize(true);
+    invalidateIntrinsicContentSize();
     layout().setFlexShrink(1.f);
     // The text is decorative: it does not take the hit-test, hover and cursor away from the container
     // control (Button/Combobox/list rows, etc.). Whoever needs interactive text enables it explicitly.
@@ -87,7 +88,7 @@ void Label::themeChanged() {
 }
 
 float Label::effectiveFontSize() const {
-    const Context *context = getContext();
+    const Context *context = ViewInternal::textContext(*this);
     return m_font.size * (context ? context->textScale() : 1.f);
 }
 
@@ -143,23 +144,22 @@ void Label::setTextOutline(TextOutline outline) {
     setNeedsDisplay();
 }
 
-void Label::setTextOverflowMode(TextOverflowMode overflowMode) {
-    if (m_textOverflowMode == overflowMode) { return; }
-    m_textOverflowMode = overflowMode;
+void Label::setLineBreakMode(LineBreakMode lineBreakMode) {
+    if (m_lineBreakMode == lineBreakMode) { return; }
+    m_lineBreakMode = lineBreakMode;
     invalidateLayoutCache();
     invalidateIntrinsicContentSize();
 }
 
-Size Label::measureText() const {
-    return intrinsicContentSize({});
-}
-
-Size Label::intrinsicContentSize(Size availableSize) const {
-    Context *context = getContext();
+Size Label::intrinsicContentSize() const {
+    const EdgeInsets padding = layout().getPadding();
+    const float insetX = padding.left + padding.right, insetY = padding.top + padding.bottom;
+    Context *context = ViewInternal::textContext(*this);
     std::shared_ptr<FontAtlas> font = context ? context->getFontAtlas(m_font.weight, m_font.family) : nullptr;
-    if (!font) { return {}; }
-
-    return getLayout(*font, makeLayoutOptions(availableSize.width)).size;
+    if (!font) { return Size(insetX, insetY); }
+    const float maxWidth = std::max(0.f, ViewInternal::roomOf(*this).width - insetX);
+    const Size text = getLayout(*font, makeLayoutOptions(maxWidth)).size;
+    return Size(text.width + insetX, text.height + insetY);
 }
 
 TextLayoutOptions Label::makeLayoutOptions(float maxWidth) const {
@@ -169,7 +169,7 @@ TextLayoutOptions Label::makeLayoutOptions(float maxWidth) const {
     options.numberOfLines = m_numberOfLines;
     options.lineSpacing = m_lineSpacing;
     options.letterSpacing = m_letterSpacing;
-    options.overflowMode = m_textOverflowMode;
+    options.lineBreakMode = m_lineBreakMode;
     return options;
 }
 
@@ -180,7 +180,7 @@ const TextLayoutResult &Label::getLayout(const FontAtlas &font, const TextLayout
                               m_cachedLayoutOptions.numberOfLines == options.numberOfLines &&
                               m_cachedLayoutOptions.lineSpacing == options.lineSpacing &&
                               m_cachedLayoutOptions.letterSpacing == options.letterSpacing &&
-                              m_cachedLayoutOptions.overflowMode == options.overflowMode &&
+                              m_cachedLayoutOptions.lineBreakMode == options.lineBreakMode &&
                               m_cachedLayoutOptions.trimsTrailingWhitespace == options.trimsTrailingWhitespace;
     if (!cacheMatches) {
         m_cachedFont = &font;
@@ -197,7 +197,7 @@ void Label::invalidateLayoutCache() {
     m_cachedLayoutValid = false;
 }
 
-void Label::draw(Rect frame) {
+void Label::draw(Rect bounds) {
     PANDA_UI_PROFILE_SCOPE_N("PandaUI::Label::draw");
     if (m_text.empty()) { return; }
     Context *context = getContext();
@@ -207,14 +207,11 @@ void Label::draw(Rect frame) {
 
     // The text lives in the content box: the padding of the label itself (Yoga accounts for it when
     // measuring, but the drawing is done here) shifts the origin and narrows the available width.
-    const float padLeft = this->layout().computedPadding(Edge::Left);
-    const float padTop = this->layout().computedPadding(Edge::Top);
-    const float contentWidth =
-        std::max(0.f, frame.size.width - padLeft - this->layout().computedPadding(Edge::Right));
-    const float contentHeight =
-        std::max(0.f, frame.size.height - padTop - this->layout().computedPadding(Edge::Bottom));
+    const EdgeInsets padding = this->layout().getPadding();
+    const float contentWidth = std::max(0.f, bounds.size.width - padding.left - padding.right);
+    const float contentHeight = std::max(0.f, bounds.size.height - padding.top - padding.bottom);
     const TextLayoutResult &layout = getLayout(*font, makeLayoutOptions(contentWidth));
-    float yOffset = padTop;
+    float yOffset = padding.top;
     switch (m_verticalTextAlignment) {
         case TextVerticalAlignment::Top:
             break;
@@ -241,7 +238,7 @@ void Label::draw(Rect frame) {
     const float fontSize = effectiveFontSize();
     UIRenderer &renderer = context->getRenderer();
     const auto drawPass = [&](std::string_view text, Point origin, Point offset, Color color) {
-        renderer.drawText(
+        renderer.drawGlyphs(
             *font, text, {origin.x + offset.x, origin.y + offset.y}, color, fontSize, m_letterSpacing, m_font.italic
         );
     };
@@ -250,7 +247,7 @@ void Label::draw(Rect frame) {
         const TextLine &line = layout.lines[lineIndex];
         if (line.length == 0 && line.displayText.empty()) { continue; }
 
-        float xOffset = padLeft;
+        float xOffset = padding.left;
         switch (m_textAlignment) {
             case TextAlignment::Left:
                 break;
@@ -266,7 +263,7 @@ void Label::draw(Rect frame) {
                                           ? std::string_view(m_text.data() + line.start, line.length)
                                           : std::string_view(line.displayText);
         const float lineY = yOffset + (layout.lineHeight + layout.lineSpacing) * static_cast<float>(lineIndex);
-        const Point origin(frame.origin.x + xOffset, frame.origin.y + lineY);
+        const Point origin(bounds.origin.x + xOffset, bounds.origin.y + lineY);
         if (outline) {
             const float w = m_textOutline.width;
             const float d = w * 0.7071f;

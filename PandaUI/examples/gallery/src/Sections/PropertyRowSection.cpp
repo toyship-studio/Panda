@@ -33,12 +33,14 @@ void PropertyRowSection::addSubviews() {
     column->addSubview(std::make_shared<PropertyRow>("Name", name));
 
     auto health = std::make_shared<NumberField>();
-    health->setRange(0.f, 100.f);
+    health->setMinimumValue(0.f);
+    health->setMaximumValue(100.f);
     health->setValue(75.f);
     column->addSubview(std::make_shared<PropertyRow>("Health", health));
 
     auto speed = std::make_shared<Slider>();
-    speed->setRange(0.f, 10.f);
+    speed->setMinimumValue(0.f);
+    speed->setMaximumValue(10.f);
     speed->setValue(5.f);
     column->addSubview(std::make_shared<PropertyRow>("Speed", speed));
 
@@ -47,7 +49,7 @@ void PropertyRowSection::addSubviews() {
     team->setSelectedIndex(1);
     column->addSubview(std::make_shared<PropertyRow>("Team", team));
 
-    auto visible = std::make_shared<Toggle>();
+    auto visible = std::make_shared<Switch>();
     visible->setOn(true);
     column->addSubview(std::make_shared<PropertyRow>("Visible", visible, false));
 

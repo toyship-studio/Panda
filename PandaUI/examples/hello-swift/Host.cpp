@@ -45,7 +45,7 @@ void showScreen(Window window) {
 // MARK: - The check
 
 View *find(View &view, const std::string &id) {
-    if (view.getAccessibilityId() == id) { return &view; }
+    if (view.getAccessibilityIdentifier() == id) { return &view; }
     for (const std::shared_ptr<View> &subview : view.getSubviews()) {
         if (View *found = find(*subview, id)) { return found; }
     }
@@ -72,7 +72,7 @@ bool writePicture(const std::filesystem::path &file, const GlfwOpenGL::Applicati
 bool click(Window window, View &root, const std::string &id) {
     View *view = find(root, id);
     if (view == nullptr) { return false; }
-    const Rect frame = view->convertToWindow(view->getWorldFrame());
+    const Rect frame = view->getWorldFrame();
     Event event;
     event.window = window.getHandle();
     event.pointer.button = PointerButton::Left;

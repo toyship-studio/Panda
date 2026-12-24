@@ -4,6 +4,10 @@
 
 - [The editor](editor.md)
 - [Scripting](scripting.md)
+  - [Scripts in C](scripting-c.md)
+  - [Scripts in Swift](scripting-swift.md)
+  - [Scripts in Rust](scripting-rust.md)
+  - [Scripts in Zig](scripting-zig.md)
 - [Networking from scripts](net.md)
 - [The UI of a game](ui.md)
 - [Assets and the project registry](assets.md)

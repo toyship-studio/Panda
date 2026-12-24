@@ -17,7 +17,7 @@ class NumberField;
 enum class PropertyRowPlacement {
     Fill,     // takes the column to the right of the label (fields)
     Leading,  // keeps its own size, at the start of that column (a color well)
-    Trailing, // keeps its own size at the right edge of the row; the label takes the rest (a toggle)
+    Trailing, // keeps its own size at the right edge of the row; the label takes the rest (a switch)
 };
 
 // The look of a form row: the label column, the row height, the gap and the label text.
@@ -38,14 +38,15 @@ struct PropertyRowAppearance {
     ThemeColor descriptionColor = ThemeColor::textDim;
     float descriptionGap = 2.f;       // between the title and the description
     float describedPadding = 5.f;     // above and below a row that has a description
-    bool trailingToggles = true;      // a toggle that does not fill sits at the right edge of the row
+    bool trailingSwitches = true;     // a switch that does not fill sits at the right edge of the row
 };
 
 // Property row: a label (left) + an editor (right) — the basis of the inspector and forms.
 // With a filling editor the label column is a share of the row (PropertyRowAppearance), the same
-// in neighboring rows of one form, which gives an aligned column of fields. fill=false keeps the editor's own size: a toggle goes to the right
-// edge of the row and the label takes the rest of it (PropertyRowPlacement::Trailing), anything
-// else stays at the start of the field column (Leading). setPlacement names the place directly.
+// in neighboring rows of one form, which gives an aligned column of fields. fill=false keeps the
+// editor's own size: a switch goes to the right edge of the row and the label takes the rest of
+// it (PropertyRowPlacement::Trailing), anything else stays at the start of the field column
+// (Leading). setPlacement names the place directly.
 //
 // A filling editor that says how narrow it may get (the minimum width of its layout: a reference
 // field with its name and buttons) goes under the label, the whole width of the row, in a form
@@ -79,15 +80,25 @@ public:
     PropertyRowPlacement placement() const {
         return m_placement;
     }
-    void setLabelWidth(float width); // a fixed label column for this row
+    // A label column of this width for this row, whatever the form is; 0 — the column of the
+    // appearance.
+    void setLabelWidth(float width);
+    float labelWidth() const {
+        return m_labelWidth;
+    }
     // Lines of the label: 0 by default — as many as the title needs, the row grows with it; 1 cuts
     // a long title with an ellipsis (a single-height row that must not grow).
     void setLabelNumberOfLines(int numberOfLines);
+    int labelNumberOfLines() const;
     // A dim line under the title: what the field does, what it costs. Empty — none. The label of
     // a row with a description wants room: use it with a trailing editor.
     void setDescription(std::string description);
+    const std::string &description() const;
     // What the field is, shown as a tooltip over the label.
     void setHelp(std::string help);
+    const std::string &help() const {
+        return m_labelColumn->getTooltip();
+    }
     // What the row edits, named the way the document of its form names it — in the form of a
     // component, the path of the field in the text of the component: `intensity`,
     // `camera/fieldOfView`, `gravity/1`. A form that compares the value with others (the other
@@ -102,6 +113,9 @@ public:
     // Mark that the value differs between the selected objects (multi-selection): a "* " marker
     // is added to the label. The "mixed" state of the editor itself is set on it separately.
     void setMixed(bool mixed);
+    bool isMixed() const {
+        return m_mixed;
+    }
     // The value is the object's own where it otherwise comes from elsewhere — an instance of a
     // placed world that differs from its world here: the label takes the accent color and a bar
     // stands at the start of the row.
@@ -115,11 +129,12 @@ public:
     void setOnContextMenu(std::function<void(PropertyRow &, Point)> onContextMenu) {
         m_onContextMenu = std::move(onContextMenu);
     }
-    // Shown or taken out of the form with its place (a field that does not apply now).
-    void setVisible(bool visible);
     // The label starts this far to the right, the editors stay in their column: a row that
-    // belongs to the one above it (the parameters of an effect under its toggle).
+    // belongs to the one above it (the parameters of an effect under its switch).
     void setIndent(float indent);
+    float indent() const {
+        return m_labelColumn->layout().getPadding().left;
+    }
     void describeAccessibility(Accessibility &accessibility) const override {
         accessibility.role = "property";
         accessibility.label = m_title;
@@ -140,7 +155,6 @@ private:
     void refreshLabel();
     void applyAppearance();
     void applyPlacement();
-    bool overLabel(Point position) const;
 
     PropertyRowAppearance m_appearance;
     std::shared_ptr<Panel> m_labelColumn; // the title and the description under it
@@ -151,6 +165,7 @@ private:
     std::string m_title;
     std::string m_field;
     PropertyRowPlacement m_placement = PropertyRowPlacement::Fill;
+    float m_labelWidth = 0.f; // of the column, when it is this row's own
     float m_scrubX = 0.f;
     bool m_scrubbing = false;
     bool m_mixed = false;

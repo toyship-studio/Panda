@@ -21,7 +21,7 @@ namespace {
     std::shared_ptr<Panel> makeChip(const std::string &text) {
         auto chip = std::make_shared<Panel>();
         chip->setBackgroundColor(ThemeColor::control);
-        chip->surface().setCornerRadius(6.f);
+        chip->layer().setCornerRadius(6.f);
         chip->layout().setPadding(Edge::Horizontal, 14.f);
         chip->layout().setPadding(Edge::Vertical, 8.f);
 
@@ -156,7 +156,7 @@ void AnimationSection::addCurveExample() {
     auto example = std::make_shared<DemoExample>(
         "The curve",
         "An Animation is how long a change takes and how it moves on the way: a timing curve or a spring. "
-        "setOffset and setOpacity go by it."
+        "setOffset and setAlpha go by it."
     );
     auto column = StackView::vertical(Style::ContentGap);
     column->setAlignment(Align::Start);
@@ -169,12 +169,12 @@ void AnimationSection::addCurveExample() {
 
     auto track = std::make_shared<Panel>();
     track->setBackgroundColor(ThemeColor::control);
-    track->surface().setCornerRadius(TRACK_HEIGHT * 0.5f);
+    track->layer().setCornerRadius(TRACK_HEIGHT * 0.5f);
     track->layout().setSize({TRACK_WIDTH, TRACK_HEIGHT});
 
     m_puck = std::make_shared<Panel>();
     m_puck->setBackgroundColor(ThemeColor::accent);
-    m_puck->surface().setCornerRadius(PUCK_SIZE * 0.5f);
+    m_puck->layer().setCornerRadius(PUCK_SIZE * 0.5f);
     m_puck->layout().setPositionType(PositionType::Absolute);
     m_puck->layout().setPosition(Edge::Left, Length::points(PUCK_INSET));
     m_puck->layout().setPosition(Edge::Top, Length::points(PUCK_INSET));
@@ -191,7 +191,7 @@ void AnimationSection::movePuck(const Animation &animation) {
     m_puckAtEnd = !m_puckAtEnd;
     animate(animation, [this] {
         m_puck->setOffset(Point(m_puckAtEnd ? TRACK_WIDTH - PUCK_SIZE - 2.f * PUCK_INSET : 0.f, 0.f));
-        m_puck->setOpacity(m_puckAtEnd ? 0.5f : 1.f);
+        m_puck->setAlpha(m_puckAtEnd ? 0.5f : 1.f);
     });
 }
 
@@ -235,7 +235,7 @@ void AnimationSection::addTransformExample() {
 
     m_card = std::make_shared<Panel>();
     m_card->setBackgroundColor(ThemeColor::control);
-    m_card->surface().setCornerRadius(10.f);
+    m_card->layer().setCornerRadius(10.f);
     m_card->setClipsToBounds(true);
     m_card->layout().setPadding(Edge::All, 14.f);
     m_card->layout().setGap(8.f);
@@ -249,7 +249,7 @@ void AnimationSection::addTransformExample() {
     // Half of it is outside the card: the rounded corner of the card cuts it, turned too.
     auto badge = std::make_shared<Panel>();
     badge->setBackgroundColor(ThemeColor::accent);
-    badge->surface().setCornerRadius(BADGE_SIZE * 0.5f);
+    badge->layer().setCornerRadius(BADGE_SIZE * 0.5f);
     badge->setUserInteractionEnabled(false);
     badge->layout().setPositionType(PositionType::Absolute);
     badge->layout().setPosition(Edge::Top, Length::points(-BADGE_SIZE * 0.5f));
@@ -268,19 +268,19 @@ void AnimationSection::addValueExample() {
     auto example = std::make_shared<DemoExample>(
         "Colors and values",
         "The colors of a surface set inside animate() go from one to the other. A view shows a value of its own on "
-        "its way by keeping it as Animated<T> and drawing from presented(): the share of a ProgressBar is one."
+        "its way by keeping it as Animated<T> and drawing from presented(): the share of a ProgressView is one."
     );
     auto column = StackView::vertical(Style::ContentGap);
     column->setAlignment(Align::Start);
 
     m_swatch = std::make_shared<Panel>();
     m_swatch->setBackgroundColor(ThemeColor::accent);
-    m_swatch->surface().setCornerRadius(8.f);
-    m_swatch->surface().setBorderWidth(2.f);
-    m_swatch->surface().setBorderColor(ThemeColor::border);
+    m_swatch->layer().setCornerRadius(8.f);
+    m_swatch->layer().setBorderWidth(2.f);
+    m_swatch->layer().setBorderColor(ThemeColor::border);
     m_swatch->layout().setSize({TRACK_WIDTH, TRACK_HEIGHT});
 
-    m_bar = std::make_shared<ProgressBar>();
+    m_bar = std::make_shared<ProgressView>();
     m_bar->layout().setWidth(Length::points(TRACK_WIDTH));
     m_bar->setProgress(0.25f);
 
@@ -289,7 +289,7 @@ void AnimationSection::addValueExample() {
         m_swatchWarm = !m_swatchWarm;
         animate(Animation::easeInOut(0.5f), [this] {
             m_swatch->setBackgroundColor(m_swatchWarm ? ThemeColor::warning : ThemeColor::accent);
-            m_swatch->surface().setBorderColor(m_swatchWarm ? ThemeColor::danger : ThemeColor::border);
+            m_swatch->layer().setBorderColor(m_swatchWarm ? ThemeColor::danger : ThemeColor::border);
         });
     }));
     buttons->addSubview(makeButton("Progress", [this](Button &) {
@@ -321,7 +321,7 @@ void AnimationSection::addSequenceExample() {
     row->addSubview(m_shaker);
     m_pulse = std::make_shared<Panel>();
     m_pulse->setBackgroundColor(ThemeColor::accent);
-    m_pulse->surface().setCornerRadius(PUCK_SIZE * 0.5f);
+    m_pulse->layer().setCornerRadius(PUCK_SIZE * 0.5f);
     m_pulse->layout().setSize({PUCK_SIZE, PUCK_SIZE});
     row->addSubview(m_pulse);
     m_finished = std::make_shared<Label>("Finished 0 times");

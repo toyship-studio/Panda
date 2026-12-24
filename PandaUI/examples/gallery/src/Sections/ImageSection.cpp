@@ -46,10 +46,10 @@ void ImageSection::addSubviews() {
     addSubview(std::make_shared<PageHeader>("Image", "ImageView and modes of fitting a texture into a given size."));
 
     auto example = std::make_shared<DemoExample>("Content modes", "ImageView::setContentMode.");
-    example->addContent(makeModeBox("Fit", ImageContentMode::Fit));
-    example->addContent(makeModeBox("Fill", ImageContentMode::Fill));
+    example->addContent(makeModeBox("Fit", ImageContentMode::ScaleAspectFit));
+    example->addContent(makeModeBox("Fill", ImageContentMode::ScaleAspectFill));
     example->addContent(makeModeBox("Center", ImageContentMode::Center));
-    example->addContent(makeModeBox("Stretch", ImageContentMode::Stretch));
+    example->addContent(makeModeBox("Stretch", ImageContentMode::ScaleToFill));
     addSubview(example);
 }
 

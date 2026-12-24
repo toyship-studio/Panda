@@ -34,8 +34,8 @@ namespace Typo {
     inline constexpr Font SectionCaps{15.f, FontWeight::Medium};    // Statistics sections
 
     // Monospaced values (numbers, paths, IDs, axes, FPS, versions, hotkeys)
-    inline constexpr Font Value = Font::monospaced(15.f);      // inspector/statistics values, axes
-    inline constexpr Font ValueSmall = Font::monospaced(14.f); // dense rows: the log, a path
+    inline constexpr Font Value = Font::monospacedSystemFont(15.f);      // inspector/statistics values, axes
+    inline constexpr Font ValueSmall = Font::monospacedSystemFont(14.f); // dense rows: the log, a path
 
     // Tracking of caps titles (px), paired with PanelTitle/ComponentTitle/SectionCaps.
     inline constexpr float PanelTitleTracking = 0.9f;

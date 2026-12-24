@@ -73,6 +73,10 @@ struct ScriptField {
     // Of an ASSET field: the kind of its assets, as the class of the built scripts says it (the
     // world file does not hold it). Empty for every other type and until the scripts are built.
     std::string kind;
+    // The class of the loaded scripts has this field, of this type. false — the value came with a
+    // world that is newer than the build of the scripts (ScriptEngine::isOutdated): it is kept and
+    // saved as it is, and the inspector and the game get it once a build has the field.
+    bool inBuild = true;
 
     bool isList() const {
         return isScriptFieldList(value);
@@ -204,9 +208,9 @@ public:
     }
 
     // Writes the field value into the script instance. Without an instance nothing is written:
-    // an instance gets every field when it is created.
+    // an instance gets every field when it is created. Nor is a value the class has no field for.
     void applyField(ScriptField &field) {
-        if (!id) { return; }
+        if (!id || !field.inBuild) { return; }
         const ScriptFieldItems items = scriptFieldItems(field.value);
         ExternalCalls::setFieldValue(entityId, id, field.fieldId, items.data, items.count);
     }

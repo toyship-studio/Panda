@@ -23,7 +23,8 @@ pull requests go to the engine repository.
 - **Events** (`Fern/Events`): a queue the program drains once a frame — keys with their modifiers,
   typed characters, the mouse, the wheel, the swipe and the pinch of a trackpad, touches with a
   stable id per finger, files dropped from the file manager, menu commands, focus, minimizing,
-  the close and quit requests. `waitEvents` lets a program with nothing to draw sleep.
+  the close and quit requests. Each carries the moment it happened (`Event::time`), whatever
+  time the program took to come to it. `waitEvents` lets a program with nothing to draw sleep.
 - **Network** (`Fern/Net`): an HTTP client on the stack of the system (NSURLSession, WinHTTP,
   libcurl) with downloads into a file that are resumed and checked by size and SHA-256; UDP and
   TCP sockets that never block; services of the local network (Bonjour on Apple systems, a UDP

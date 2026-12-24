@@ -86,7 +86,9 @@ public:
     const std::shared_ptr<FontAtlas> &fallback() const {
         return m_fallback;
     }
-    Size measureText(std::string_view text, float fontSize = 0.f) const;
+    // What a text takes at fontSize — that of the atlas when it is zero —, every character wider
+    // by the letter spacing.
+    Size measureText(std::string_view text, float fontSize = 0.f, float letterSpacing = 0.f) const;
 
     TextureHandle getTexture() const {
         return m_texture;
@@ -158,8 +160,18 @@ struct Font {
         copy.italic = newItalic;
         return copy;
     }
-    // Monospaced variant with the same point size/weight (like UIFont.monospacedSystemFont).
-    static constexpr Font monospaced(float pointSize, FontWeight fontWeight = FontWeight::Regular) {
+    // The fonts of the interface by their size, as UIFont names them: the sans face in a weight,
+    // its bold, its slanted one, and the monospaced face.
+    static constexpr Font systemFont(float pointSize, FontWeight fontWeight = FontWeight::Regular) {
+        return Font(pointSize, fontWeight, FontFamily::Sans);
+    }
+    static constexpr Font boldSystemFont(float pointSize) {
+        return Font(pointSize, FontWeight::Bold, FontFamily::Sans);
+    }
+    static constexpr Font italicSystemFont(float pointSize) {
+        return Font(pointSize, FontWeight::Regular, FontFamily::Sans).withItalic();
+    }
+    static constexpr Font monospacedSystemFont(float pointSize, FontWeight fontWeight = FontWeight::Regular) {
         return Font(pointSize, fontWeight, FontFamily::Mono);
     }
 };

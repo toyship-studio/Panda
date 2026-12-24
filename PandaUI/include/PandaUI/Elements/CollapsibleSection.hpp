@@ -32,7 +32,7 @@ struct CollapsibleSectionAppearance {
     ThemeColor headerBackground = ThemeColor::surface; // separates the header from the content
     ThemeColor headerHovered = ThemeColor::controlHover;
     ThemeColor headerFocused = ThemeColor::selection; // a soft focus background, like a selection
-    SurfaceImage headerImage;
+    LayerImage headerImage;
     ThemeColor chevron = ThemeColor::textDim;
     float chevronLong = 3.6f;
     float chevronShort = 1.9f;
@@ -60,10 +60,17 @@ public:
         return m_title;
     }
     void setTitleFont(Font font);
+    const Font &titleFont() const;
     void setTitleColor(ThemeColor color); // a token (ThemeColor::textMuted) follows the theme
+    const ThemeColor &titleColor() const;
     void setTitleLetterSpacing(float spacing);
+    float titleLetterSpacing() const;
     void setHeaderFill(bool fill); // false — flat header without a backing (inspector components)
-    void setHeaderAccessory(std::shared_ptr<View> view); // trailing widget in the header (e.g. a "..." menu)
+    bool headerFill() const;
+    // A view at the right edge of the header, in place of the one before (a "..." menu); null —
+    // none. A press on it is its own and does not open or close the section.
+    void setHeaderAccessory(std::shared_ptr<View> view);
+    const std::shared_ptr<View> &headerAccessory() const;
     void addContent(std::shared_ptr<View> view);
     std::shared_ptr<View> contentView() const {
         return m_body;

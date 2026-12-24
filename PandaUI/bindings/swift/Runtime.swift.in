@@ -1,0 +1,223 @@
+// What the generated source (@LIBRARY@.swift) is made of: the check of a call, the texts, the
+// lists and the closures that cross the border of the C ABI. Written by
+// bindings/swift/generate.py from Runtime.swift.in, under the names of this library; not edited
+// by hand.
+
+internal import @MODULE@
+
+/// A closure the library calls: held while the library keeps the callback, or for the time of
+/// the call that runs it.
+internal final class Kept<Body>: @unchecked Sendable {
+    let body: Body
+
+    init(_ body: Body) {
+        self.body = body
+    }
+}
+
+/// What a call made on the main actor gives back to the thread that made it: a value of the C ABI
+/// — an address, a string of the library — is only carried across.
+internal struct Unchecked<Value>: @unchecked Sendable {
+    let value: Value
+
+    init(_ value: Value) {
+        self.value = value
+    }
+}
+
+/// The one owner of a reference of the C ABI to a value: lets it go with the last structure that
+/// holds it.
+@MainActor
+internal final class Owned {
+    let handle: OpaquePointer
+    private let drop: @convention(c) (OpaquePointer?) -> Void
+
+    init(_ handle: OpaquePointer, _ drop: @escaping @convention(c) (OpaquePointer?) -> Void) {
+        self.handle = handle
+        self.drop = drop
+    }
+
+    isolated deinit {
+        drop(handle)
+    }
+}
+
+internal enum Runtime {
+    /// The library the module is linked with was made from the description of the API these
+    /// sources were. Checked once, before the first object is made.
+    static let verified: Bool = {
+        let library = String(cString: @API_SIGNATURE@())
+        guard @ABI_VERSION@() == Generated.abiVersion, library == Generated.apiSignature else {
+            fatalError("""
+                @LIBRARY@: the Swift module and the library it is linked with were made from different \
+                descriptions of the API (the module: \(Generated.abiVersion) \(Generated.apiSignature), \
+                the library: \(@ABI_VERSION@()) \(library)). Build both from the same sources.
+                """)
+        }
+        return true
+    }()
+
+    /// Stops the program with what the library said, when the last call failed: a failure of a
+    /// call made by these sources is a mistake of the program, not a state to go on from.
+    static func check() {
+        var message = @STRING@()
+        let code = @ERROR_TAKE@(&message)
+        if code != 0 {
+            fail(code, message)
+        }
+    }
+
+    static func fail(_ code: @ERROR@, _ message: @STRING@) -> Never {
+        var text = "error \(code)"
+        if let bytes = message.bytes {
+            text = String(decoding: UnsafeRawBufferPointer(start: bytes, count: message.length), as: UTF8.self)
+            @STRING_RELEASE@(message)
+        }
+        fatalError("@LIBRARY@: \(text)")
+    }
+
+    /// A reference a call returned for the caller to own: there, or the call failed.
+    static func owned(_ handle: OpaquePointer?) -> OpaquePointer {
+        guard let handle else {
+            var message = @STRING@()
+            fail(@ERROR_TAKE@(&message), message)
+        }
+        return handle
+    }
+
+    /// The object of the library a constructor of the C ABI makes for an object of Swift to own:
+    /// `begin` says the next object the thread makes is such a one. The reference is a part of
+    /// that object, good until the object of Swift lets it go.
+    static func peer(_ begin: () -> Void, _ make: () -> OpaquePointer?) -> OpaquePointer {
+        _ = verified
+        begin()
+        check()
+        return owned(make())
+    }
+
+    /// The text of a string a call returned; the string is released.
+    static func text(taking string: @STRING@) -> String {
+        guard let bytes = string.bytes else {
+            var message = @STRING@()
+            fail(@ERROR_TAKE@(&message), message)
+        }
+        defer { @STRING_RELEASE@(string) }
+        return String(decoding: UnsafeRawBufferPointer(start: bytes, count: string.length), as: UTF8.self)
+    }
+
+    /// The items of a list a call returned, each as Swift has it; the list is released.
+    static func list<Item, Value>(taking items: UnsafeMutablePointer<Item>?, _ count: Int, _ value: (Item) -> Value) -> [Value] {
+        guard let items else {
+            return []
+        }
+        defer { @LIST_RELEASE@(items) }
+        return UnsafeBufferPointer(start: items, count: count).map(value)
+    }
+
+    /// The texts of a list a call returned; the list is released, and its strings with it.
+    static func texts(taking items: UnsafeMutablePointer<@STRING@>?, _ count: Int) -> [String] {
+        guard let items else {
+            return []
+        }
+        defer { @LIST_RELEASE@(items) }
+        return UnsafeBufferPointer(start: items, count: count).map { text(lent: $0.bytes, $0.length) }
+    }
+
+    /// The items of a list the library lends for the time of a call, each as Swift has it.
+    static func list<Item, Value>(lent items: UnsafePointer<Item>?, _ count: Int, _ value: (Item) -> Value) -> [Value] {
+        UnsafeBufferPointer(start: items, count: items == nil ? 0 : count).map(value)
+    }
+
+    /// The numbers of an array a structure of C holds — to Swift a tuple of them, in a row.
+    static func items<Tuple, Item>(of tuple: Tuple) -> [Item] {
+        withUnsafeBytes(of: tuple) { Array($0.bindMemory(to: Item.self)) }
+    }
+
+    /// The same array from the numbers of Swift: as many as it has, the ones that are missing
+    /// zero.
+    static func tuple<Tuple, Item>(of items: [Item]) -> Tuple {
+        withUnsafeTemporaryAllocation(of: Tuple.self, capacity: 1) { made in
+            let bytes = UnsafeMutableRawBufferPointer(made)
+            bytes.initializeMemory(as: UInt8.self, repeating: 0)
+            let fitting = min(items.count, bytes.count / MemoryLayout<Item>.stride)
+            items.withUnsafeBytes { bytes.copyMemory(from: UnsafeRawBufferPointer(rebasing: $0.prefix(fitting * MemoryLayout<Item>.stride))) }
+            return made[0]
+        }
+    }
+
+    /// The text of bytes the library lends for the time of a call.
+    static func text(lent bytes: UnsafePointer<CChar>?, _ count: Int) -> String {
+        guard let bytes else {
+            return ""
+        }
+        return String(decoding: UnsafeRawBufferPointer(start: bytes, count: count), as: UTF8.self)
+    }
+
+    /// A string of the library with the text: what a callback returns, the library lets it go.
+    static func string(_ text: String) -> @STRING@ {
+        withText(text) { @STRING_CREATE@($0, $1) }
+    }
+
+    /// The texts of a list as the strings of the C ABI, for the time of a call.
+    static func withTexts<Result>(_ texts: [String], _ body: (UnsafePointer<@STRING@>?, Int) -> Result) -> Result {
+        var bytes: [CChar] = []
+        var ends: [Int] = []
+        for text in texts {
+            bytes.append(contentsOf: text.utf8.map { CChar(bitPattern: $0) })
+            ends.append(bytes.count)
+        }
+        return bytes.withUnsafeBufferPointer { buffer in
+            var start = 0
+            let strings = ends.map { end -> @STRING@ in
+                defer { start = end }
+                return @STRING@(bytes: buffer.baseAddress.map { $0 + start }, length: end - start)
+            }
+            return strings.withUnsafeBufferPointer { body($0.baseAddress, $0.count) }
+        }
+    }
+
+    /// The address of a value that may be absent, for the time of a call: none when it is.
+    static func withValue<Value, Result>(_ value: Value?, _ body: (UnsafePointer<Value>?) -> Result) -> Result {
+        guard let value else {
+            return body(nil)
+        }
+        return withUnsafePointer(to: value) { body($0) }
+    }
+
+    /// The bytes of a text and their count, for the time of a call.
+    static func withText<Result>(_ text: String, _ body: (UnsafePointer<CChar>?, Int) -> Result) -> Result {
+        var text = text
+        return text.withUTF8 { buffer in
+            buffer.withMemoryRebound(to: CChar.self) { body($0.baseAddress, $0.count) }
+        }
+    }
+
+    /// A case of an enum for the number the library gave.
+    static func enumeration<Enum: RawRepresentable>(_ rawValue: Enum.RawValue) -> Enum {
+        guard let value = Enum(rawValue: rawValue) else {
+            fatalError("@LIBRARY@: \(rawValue) is no value of \(Enum.self)")
+        }
+        return value
+    }
+
+    /// The context of a callback the library keeps: the closure, held until `release` is called.
+    static func keep<Body>(_ body: Body) -> UnsafeMutableRawPointer {
+        Unmanaged.passRetained(Kept(body)).toOpaque()
+    }
+
+    /// The `release` of every callback the library keeps, and of an object of Swift the library
+    /// holds for the object of the library it owns.
+    static let release: @convention(c) (UnsafeMutableRawPointer?) -> Void = { context in
+        if let context {
+            Unmanaged<AnyObject>.fromOpaque(context).release()
+        }
+    }
+
+    /// How the library holds an object of Swift that owns an object of the library, for as long as
+    /// something of the library holds that one.
+    static let retain: @convention(c) (UnsafeMutableRawPointer?) -> Void = { object in
+        if let object {
+            _ = Unmanaged<AnyObject>.fromOpaque(object).retain()
+        }
+    }
+}

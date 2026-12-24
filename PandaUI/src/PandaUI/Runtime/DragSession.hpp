@@ -47,7 +47,7 @@ private:
     void update(Point position);
     void finish(Point position, bool drop);
     View *findDropTarget(View *hit, Point position) const;
-    DragInfo makeInfo(View *target, Point windowPosition) const;
+    DragInfo makeInfo(Point position) const;
 
     Context &m_context;
     Point m_downPosition;

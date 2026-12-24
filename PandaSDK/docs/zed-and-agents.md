@@ -12,10 +12,10 @@ of the editor.
 | `Assets/**.world` | a world: the settings sections and the entities with their components, JSON ([the format](world-format.md)) |
 | `Assets/**.mat` | a material: its shader and the inputs of the shader, JSON ([assets](assets.md)) |
 | `Assets/**.pmeta` | the sidecar of an asset: its id and import settings; written by the editor |
-| `.Panda/project.json` | the name of the project (`name`: the folder of the scripts, the library and the game are called by it) and its settings |
+| `.Panda/project.json` | the name of the project (`name`: the folder of the scripts, the library and the game are called by it), its language and its settings |
 | `.mcp.json` | where an MCP client finds the editor of the project ([the editor for an agent](#the-editor-for-an-agent)) |
 | `.Panda/scripts-manifest.json` | the classes and fields of the loaded script bundle; written by the editor on every script load ([scripting](scripting.md)) |
-| `Scripts/<Project>/src/` | the gameplay: C++ against the Bamboo SDK |
+| `Scripts/<Project>/src/` | the gameplay, in the language of the project: C++ unless `"language"` of `project.json` names another ([scripting](scripting.md#the-language-of-a-project)) |
 | `Export/` | the CMake project of the standalone game |
 
 Binary assets (textures, glTF meshes) stay binary; the editor registers them and writes the
@@ -142,7 +142,18 @@ editor works, but a new project comes with `.zed/tasks.json`, so in Zed the proj
 | Format Code | `scripts/format_code.sh`: clang-format over the scripts |
 
 `.clangd` in the project root points at `Scripts/<Project>/cmake-build-debug`, so after the first
-configure the language server sees the SDK headers and the compile flags. The CMake panel of the
+configure the language server sees the SDK headers and the compile flags. A project in another
+language comes with what the language server of that language reads instead — after the first
+build of the scripts it completes and explains the API of the engine as the sources are written:
+
+| Language | The server | What the project has for it |
+| --- | --- | --- |
+| C++, C | clangd | `.clangd`, which names the build folder of the scripts |
+| Swift | SourceKit-LSP | `.sourcekit-lsp/config.json`, which names the folder the build writes the compile commands of the Swift sources into |
+| Rust | rust-analyzer | `Cargo.toml` at the root: a workspace of the crate of the scripts |
+| Zig | zls | `build.zig` at the root: the project as a Zig package, with the module of the engine in it; the errors of the compiler come when a file is saved |
+
+The CMake panel of the
 editor uses the same build directories, so the two never rebuild each other's work — as long as
 both use the same toolchain. The editor's is the Toolchain section of its settings (the defaults:
 what cmake finds); the shell scripts take theirs from the environment the way cmake does
@@ -154,8 +165,9 @@ deleted and configured again by the editor before it builds.
 An agent gets the project as files, and the files say everything it needs to change the game:
 
 - `AGENTS.md` in the project root: the working rules and the formats in short (worlds, script
-  fields, assets and materials, building scripts). `CLAUDE.md` imports it; `.claude/skills/`
-  carries the same rules as skills for Claude Code.
+  fields, assets and materials, building scripts), and `Scripts/<Project>/AGENTS.md`: how a
+  script and its fields are written in the language of the project. `CLAUDE.md` imports both;
+  `.claude/skills/` carries the same rules as skills for Claude Code.
 - `.Panda/scripts-manifest.json`: the exact `name`, `fieldId` and `type` of every script field
   (and `list` for a field that holds several values) for binding values in a world. An agent
   never computes a `fieldId`.
@@ -183,18 +195,19 @@ asset — a text file does that already; it has only what a file cannot do:
 
 | Tool | What it does |
 | --- | --- |
-| `status` | the project, Edit or Play (`playing`: the world the game is in), the open worlds, the unsaved documents, the viewports, the editor camera, the frame statistics, the shader features, the number of errors in the log |
+| `status` | the project and its language, Edit or Play (`playing`: the world the game is in), the open worlds, the unsaved documents, the viewports, the editor camera, the frame statistics, the shader features, the number of errors in the log, the languages a new project can be written in |
 | `reload` | the editor takes what changed on disk now, in front or not, and stops the game if it plays. Answers with what the editor logged |
 | `focus` | tells the editor that it is the application in front (`front: true`, it then takes what changes on disk by itself) or behind. An editor nobody is at (`--unattended`) is behind until told: for a test of what happens when the user comes back to the editor |
 | `screenshot` | a picture of a view of the world tab: `world` — the world through the editor camera, with the grid and the helper icons; `game` — the frame of the game through the main camera of the world, with the game UI; or `window` — the whole editor window with its panels. `width` scales it down (1280 by default), `wait` delays the shot, `file` also writes the PNG |
 | `logs` | the log of the editor and the engine: what the Output panel shows and the engine console. `since` returns only the new lines, `level` filters |
 | `play`, `stop` | Play and Stop. `play` starts the game in the world on screen; `from: "startWorld"` starts it in the start world of the project, as the exported game starts, whatever world is on screen |
-| `build` | builds the C++ of the project the way the editor does and answers when the build has ended, with how it ended and what cmake said — the compiler errors are in the answer. `target`: `scripts` (the default, as the CMake panel builds them) or `export` (the game, for the target and the configuration the Export window shows); `action`: `build` (the default), `configure`, `clean`. Scripts that were built are loaded by the editor: no `reload` is needed after it |
+| `build` | builds the code of the project the way the editor does and answers when the build has ended, with how it ended and what cmake said — the compiler errors are in the answer. `target`: `scripts` (the default, as the CMake panel builds them) or `export` (the game, for the target and the configuration the Export window shows); `action`: `build` (the default), `configure`, `clean`. Scripts that were built are loaded by the editor: no `reload` is needed after it |
 | `export` | the game as it will ship ([Exporting a game](export.md)). `action`: `cook` (the default) cooks the data of the game from the files of the project and answers with the account of it — the start world, what the pack holds by kind, its largest files, the warnings and the assets left out because nothing reaches them; `report` — the same account of the last cook; `files` — every file of the pack with its size (`filter`: a part of the path); `run` — plays the built game by itself for `frames` frames and answers with its log, how it ended and the picture of its last frame. A full check is `export` cook, `build` with `target: "export"`, `export` run |
 | `camera` | where the editor camera of the World view is; `position` moves it, `target` turns it to a point |
 | `save` | Save All: what the user changed in the editor reaches the files |
 | `open_world` | opens a world file in a tab and makes it the document in front — a level, or a world placed in other worlds (a lamp, a tree); `status` lists the open ones |
 | `open_project` | switches the editor to another project (`path`), the way File → Open Project does. `discard: true` when documents are unsaved |
+| `create_project` | makes a new project in the folder `path` and opens it, the way New Project of the start screen does: `name` (the name of the folder unless given) and `language` — one of `languages` of `status`, `cpp` unless given |
 | `show` | brings a part of the editor in front, for a `screenshot`: a `panel`, the `settings` (`project`, `editor`, `keymap` — a page of the Settings window, shot with the `settings` view; `close` closes that window), the tab of an `asset`, the inspector of an `entity` |
 | `command` | the commands of the editor — what its menus, its command palette and its keys run. Without arguments lists them (id, name, keys); with `id` runs one (`file.save`, `world.play`, `entity.duplicate`, `settings.open`); with `id` and `keys` or `reset` changes the keymap. Ask the editor by a command rather than by pressing keys. The commands of worlds placed in worlds act on the selection (`show` with `entity` selects one): `world.saveSelection` (the entity becomes a world file and an instance of it), `instance.unpack`, `instance.openWorld`, `instance.revert`, `instance.apply`, `instance.applyForced` (the whole instance the entity is a part of), `world.place` (the worlds selected in the Content Browser, as instances) |
 | `ui` | the editor window as elements instead of pixels: what every control is (`role`), the `id` it was given, the `label` it shows, the `value` it holds (the text of a field, on / off, the number of rows of a tree) and its `frame` in the coordinates of a `window` screenshot. `path` names elements — segments separated by `/`, each an element inside the one before it: `inspector/Transform/Position/X`, `hierarchy/Camera`, `menu/Duplicate`; a segment is an id, else a label, else a role, `role:name` and `name[2]` tell apart what a name alone does not. The call waits (`wait`, 2 s by default) for what the path names to be there, or for `gone`, `count`, `value`, `label` to hold, and fails saying what is there instead. For testing the editor's own UI |

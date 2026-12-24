@@ -36,7 +36,7 @@ struct AccessibilityElement {
     }
 };
 
-// The elements of everything the context shows, the lowest layer first (Context::layers): the
+// The elements of everything the context shows, the lowest first (Context::subviews): the
 // root view, then the overlays — popups, menus, modals — then the tooltip. A hidden view and what
 // is inside it are not elements. A view that is no element (a plain container) is not in the
 // tree: the elements inside it stand in its place.

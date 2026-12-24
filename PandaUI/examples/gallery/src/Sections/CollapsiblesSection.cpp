@@ -64,7 +64,7 @@ void CollapsiblesSection::addSubviews() {
     {
         auto appearance = std::make_shared<CollapsibleSection>("Appearance");
 
-        auto toggle = std::make_shared<Toggle>();
+        auto toggle = std::make_shared<Switch>();
         toggle->setOn(true);
         appearance->addContent(labeledRow("Cast Shadows", toggle));
 

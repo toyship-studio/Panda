@@ -94,8 +94,8 @@ void Combobox::applyAppearance() {
     layout().setHeight(Length::points(a.height));
     layout().setPadding(Edge::Left, a.paddingLeft);
     layout().setPadding(Edge::Right, a.paddingRight);
-    surface().setCornerRadii(a.cornerRadius);
-    surface().setBorderWidth(a.borderWidth);
+    layer().setCornerRadii(a.cornerRadius);
+    layer().setBorderWidth(a.borderWidth);
     m_label->setFont(a.font);
     applyStyle();
     setNeedsDisplay();
@@ -114,7 +114,7 @@ void Combobox::addItem(std::string item) {
     updateLabel();
 }
 
-void Combobox::clearItems() {
+void Combobox::removeAllItems() {
     m_items.clear();
     m_selectedIndex = -1;
     updateLabel();
@@ -157,15 +157,15 @@ void Combobox::themeChanged() {
     setNeedsDisplay();
 }
 
-void Combobox::draw(Rect frame) {
+void Combobox::draw(Rect bounds) {
     Context *context = getContext();
     if (!context) { return; }
     UIRenderer &renderer = context->getRenderer();
 
     const ComboboxAppearance &a = m_appearance;
-    const float cx = frame.origin.x + frame.size.width - a.paddingRight * 0.5f;
-    const float cy = frame.origin.y + frame.size.height * 0.5f;
-    const Color color = (hasControlState(ControlState::Disabled) ? a.chevronDisabled : a.chevron).resolve();
+    const float cx = bounds.origin.x + bounds.size.width - a.paddingRight * 0.5f;
+    const float cy = bounds.origin.y + bounds.size.height * 0.5f;
+    const Color color = (hasState(ControlState::Disabled) ? a.chevronDisabled : a.chevron).resolve();
 
     // Chevron down ⌄
     renderer.drawLine(Point(cx - a.chevronHalf, cy - a.chevronDrop), Point(cx, cy + a.chevronDrop), a.chevronThickness, color);
@@ -179,12 +179,12 @@ void Combobox::updateLabel() {
 
 void Combobox::applyStyle() {
     // The recessed field plate: the border reacts, the focus border wins over the hover.
-    const bool hot = hasControlState(ControlState::Hovered) || hasControlState(ControlState::Highlighted);
-    const SurfaceStyle &style = hasControlState(ControlState::Disabled) ? m_appearance.disabled
-                                : hasControlState(ControlState::Focused)  ? m_appearance.focused
-                                : hot                                     ? m_appearance.hovered
-                                                                          : m_appearance.normal;
-    style.applyTo(surface());
+    const bool hot = hasState(ControlState::Hovered) || hasState(ControlState::Highlighted);
+    const LayerStyle &style = hasState(ControlState::Disabled)  ? m_appearance.disabled
+                              : hasState(ControlState::Focused) ? m_appearance.focused
+                              : hot                             ? m_appearance.hovered
+                                                                : m_appearance.normal;
+    style.applyTo(layer());
 }
 
 void Combobox::openDropdown() {
@@ -201,7 +201,7 @@ void Combobox::openDropdown() {
     card->layout().setPadding(cardPadding);
 
     std::shared_ptr<TextField> search;
-    if (itemCount() > m_appearance.maxVisibleRows) {
+    if (numberOfItems() > m_appearance.maxVisibleRows) {
         search = std::make_shared<TextField>();
         search->setPlaceholder("Search…");
         search->setClearsOnEscape(true); // the first Escape takes the text back, the next closes
@@ -226,7 +226,7 @@ void Combobox::openDropdown() {
     list->setCommitsSelectionOnPointerDown(true);
     // The card keeps the size of the whole list while a search filters it: the field does not move
     // under the typing, and a card that opened above the combobox does not jump below it.
-    const int visible = std::min(itemCount(), m_appearance.maxVisibleRows);
+    const int visible = std::min(numberOfItems(), m_appearance.maxVisibleRows);
     const float listHeight = static_cast<float>(visible) * list->appearance().rowHeight;
     list->layout().setWidth(Length::points(width));
     list->layout().setHeight(Length::points(listHeight));
@@ -247,7 +247,7 @@ void Combobox::openDropdown() {
     rows->addSubview(empty);
     card->addSubview(rows);
 
-    auto popup = std::make_shared<Popup>(card, convertToWindow(getWorldFrame()));
+    auto popup = std::make_shared<Popup>(card, getWorldFrame());
     m_dropdown = popup.get();
     m_dropdownList = list.get();
     m_dropdownSearch = search.get();
@@ -269,6 +269,7 @@ void Combobox::openDropdown() {
         const int index = itemOfRow(sender.selectedIndex());
         if (index >= 0) {
             setSelectedIndex(index);
+            sendActions(ControlEvent::ValueChanged);
             if (m_onSelectionChanged) { m_onSelectionChanged(*this); }
         }
         closeDropdown();
@@ -283,7 +284,7 @@ void Combobox::filterDropdown(const std::string &query) {
     // the order of the items stays.
     m_dropdownRows.clear();
     std::vector<int> containing;
-    for (int index = 0; index < itemCount(); ++index) {
+    for (int index = 0; index < numberOfItems(); ++index) {
         const std::string &item = m_items[static_cast<size_t>(index)];
         if (query.empty() || startsWithIgnoringCase(item, query)) {
             m_dropdownRows.push_back(index);
@@ -292,7 +293,7 @@ void Combobox::filterDropdown(const std::string &query) {
         }
     }
     m_dropdownRows.insert(m_dropdownRows.end(), containing.begin(), containing.end());
-    m_dropdownList->clearItems();
+    m_dropdownList->removeAllItems();
     for (int index : m_dropdownRows) { m_dropdownList->addItem(m_items[static_cast<size_t>(index)]); }
 
     const int rows = static_cast<int>(m_dropdownRows.size());
@@ -307,7 +308,7 @@ void Combobox::filterDropdown(const std::string &query) {
     }
     m_dropdownList->setSelectedIndex(highlight);
     m_dropdownList->setContentOffset(Point(0.f, 0.f));
-    if (highlight >= 0) { m_dropdownList->scrollIndexIntoView(highlight); }
+    if (highlight >= 0) { m_dropdownList->scrollToRow(highlight); }
 }
 
 int Combobox::itemOfRow(int row) const {
@@ -360,7 +361,7 @@ void Combobox::moveDropdownHighlight(int delta) {
     if (current < 0) { current = delta > 0 ? -1 : rows; }
     const int next = std::clamp(current + delta, 0, rows - 1);
     m_dropdownList->setSelectedIndex(next); // does not call onSelectionChanged → highlight without commit
-    m_dropdownList->scrollIndexIntoView(next);
+    m_dropdownList->scrollToRow(next);
 }
 
 void Combobox::commitDropdown() {
@@ -368,6 +369,7 @@ void Combobox::commitDropdown() {
         const int index = itemOfRow(m_dropdownList->selectedIndex());
         if (index >= 0 && index != m_selectedIndex) {
             setSelectedIndex(index);
+            sendActions(ControlEvent::ValueChanged);
             if (m_onSelectionChanged) { m_onSelectionChanged(*this); }
         }
     }
@@ -377,10 +379,11 @@ void Combobox::commitDropdown() {
 void Combobox::stepSelection(int delta) {
     if (m_items.empty()) { return; }
     int current = m_selectedIndex;
-    if (current < 0) { current = delta > 0 ? -1 : itemCount(); }
-    const int next = std::clamp(current + delta, 0, itemCount() - 1);
+    if (current < 0) { current = delta > 0 ? -1 : numberOfItems(); }
+    const int next = std::clamp(current + delta, 0, numberOfItems() - 1);
     if (next != m_selectedIndex) {
         setSelectedIndex(next);
+        sendActions(ControlEvent::ValueChanged);
         if (m_onSelectionChanged) { m_onSelectionChanged(*this); }
     }
 }

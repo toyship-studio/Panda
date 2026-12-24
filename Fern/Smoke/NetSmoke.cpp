@@ -15,6 +15,7 @@
 #include <optional>
 #include <span>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <functional>
@@ -238,6 +239,10 @@ private:
                 if (!sendAll(connection, "x", 1)) { break; }
                 std::this_thread::sleep_for(20ms);
             }
+        } else if (path == "/silent") {
+            // Not a byte of an answer: only the total time of a request ends it.
+            auto start = std::chrono::steady_clock::now();
+            while (!m_stopping.load() && std::chrono::steady_clock::now() - start < 10s) { std::this_thread::sleep_for(20ms); }
         } else {
             respond(404, "Content-Type: text/plain\r\n", "nope");
         }
@@ -415,6 +420,20 @@ void testCancelAndPolicy(TestServer &server, PandaAsync::Scheduler &scheduler, F
     check(!completed, "a canceled request never completes");
     check(!handle.isActive(), "a canceled request is not active");
 
+    // The total time of a request is over whether the server sends bytes or not.
+    for (const char *path : {"/slow", "/silent"}) {
+        bool ended = false;
+        Fern::Net::Request limited;
+        limited.url = server.url(path);
+        limited.timeouts.totalSeconds = 0.3;
+        Fern::Net::RequestHandle limitedHandle = client.send(limited, [&](Fern::Net::Response &&response) {
+            check(response.error == Fern::Net::Error::Timeout, "the total time of a request ends it with Timeout");
+            ended = true;
+        });
+        check(pump(scheduler, [&] { return ended; }, 3s), "a request ends when its total time is over");
+        limitedHandle.cancel();
+    }
+
     bool done = false;
     Fern::Net::Request insecure;
     insecure.url = "http://example.com/";
@@ -590,14 +609,69 @@ void testSockets(PandaAsync::Scheduler &scheduler) {
         });
         check(client.state() == State::Closed && client.error() == Error::None, "the peer's close ends the stream without an error");
         check(!client.send(bytesOf("x")) && client.receive().empty(), "a closed stream sends and receives nothing");
-        // Nothing listens any more: the connect fails.
+        // A peer may end its half and wait for the answer (a program that sends a file and shuts
+        // the socket down): what came before the end is received, and what is sent after it, a
+        // megabyte, arrives whole.
+        std::vector<uint8_t> answer;
+        std::thread asker([&answer, port = listener.localAddress().port] {
+            const SocketHandle socket = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+            sockaddr_in address{};
+            address.sin_family = AF_INET;
+            address.sin_port = htons(port);
+            address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            if (::connect(socket, reinterpret_cast<const sockaddr *>(&address), sizeof(address)) == 0) {
+                sendAll(socket, "question", 8);
+                ::shutdown(socket, 1); // SHUT_WR, SD_SEND: nothing more comes from here
+                char buffer[4096];
+                while (true) {
+                    const auto count = ::recv(socket, buffer, sizeof(buffer), 0);
+                    if (count <= 0) { break; }
+                    answer.insert(answer.end(), buffer, buffer + count);
+                }
+            }
+            closeSocket(socket);
+        });
+        std::optional<TcpStream> asked;
+        waitFor([&] {
+            asked = listener.accept();
+            return asked.has_value();
+        });
+        std::this_thread::sleep_for(20ms); // the question and the end are both there
+        std::string question;
+        waitFor([&] {
+            question += textOf(asked->receive());
+            return question.size() >= 8;
+        });
+        const bool taken = asked->send(big);
+        waitFor(
+            [&] {
+                asked->receive();
+                return asked->state() == State::Closed;
+            },
+            10s
+        );
+        const bool ended = asked->state() == State::Closed && asked->error() == Error::None;
+        asked->close();
+        asker.join();
+        check(question == "question" && taken && answer == big, "a peer that ended its half gets the answer whole");
+        check(ended, "and the stream ends once the answer has left");
+
+        // Nothing listens any more: the connect fails. A program started meanwhile and still
+        // running does not hold the port (the editor starts builds and games).
+#if defined(_WIN32)
+        std::system("start /b ping -n 3 127.0.0.1 >nul");
+#else
+        std::system("sleep 2 &");
+#endif
         const Address closedPort = listener.localAddress();
         listener.close();
         TcpStream refused = TcpStream::connect(closedPort, &error);
         waitFor([&] { return refused.state() == State::Closed; });
-        check(refused.state() == State::Closed &&
-                  (refused.error() == Error::ConnectionRefused || refused.error() == Error::ConnectionFailed),
-              "a connect to a closed port fails");
+        check(
+            refused.state() == State::Closed &&
+                (refused.error() == Error::ConnectionRefused || refused.error() == Error::ConnectionFailed),
+            "a connect to a closed port fails, whatever this program started"
+        );
     }
 }
 

@@ -34,7 +34,8 @@ namespace {
     ) {
         auto field = std::make_shared<NumberField>();
         field->setFont(Typo::Value);
-        field->setRange(min, max);
+        field->setMinimumValue(min);
+        field->setMaximumValue(max);
         field->setDecimals(decimals);
         field->setValue(static_cast<float>(target));
         T *value = &target;
@@ -58,8 +59,8 @@ namespace {
             layout().setFlexBasis(0.f); // cards of a row have equal width
             layout().setPadding(12.f);
             layout().setGap(8.f);
-            surface().setCornerRadius(8.f);
-            surface().setBorderWidth(1.f);
+            layer().setCornerRadius(8.f);
+            layer().setBorderWidth(1.f);
 
             m_icon = makeIcon(icon, 64.f);
             addSubview(m_icon);
@@ -93,10 +94,10 @@ namespace {
         }
         void applyStyle() {
             const Theme &t = Theme::current();
-            const bool hot = hasControlState(ControlState::Hovered) || hasControlState(ControlState::Focused);
+            const bool hot = hasState(ControlState::Hovered) || hasState(ControlState::Focused);
             m_icon->setTintColor(m_picked ? t.accentText : (hot ? t.textPrimary : t.textMuted));
             setBackgroundColor(m_picked ? t.accentSoft : (hot ? t.control : t.input));
-            surface().setBorderColor(m_picked ? t.accent : (hot ? t.borderStrong : t.borderMed));
+            layer().setBorderColor(m_picked ? t.accent : (hot ? t.borderStrong : t.borderMed));
         }
 
         std::function<void()> m_onPick;
@@ -285,7 +286,7 @@ void showImportHeightmapDialog(
     fileLabel->layout().setFlexShrink(1.f);
     fileRow->addSubview(fileLabel);
     auto browse = std::make_shared<Button>("Browse…");
-    browse->setSize(ButtonSize::Small);
+    browse->setButtonSize(ButtonSize::Small);
     browse->layout().setFlexShrink(0.f);
     fileRow->addSubview(browse);
     form->addSubview(std::make_shared<PropertyRow>("Image", fileRow));
@@ -344,9 +345,9 @@ void showScatterTreesDialog(
         ->setHelp("The share of the ground the trees take, in patches");
     addNumberRow(*form, "Seed", 1.f, 100000.f, state->rules.seed, 0);
 
-    auto replace = std::make_shared<Toggle>();
+    auto replace = std::make_shared<Switch>();
     replace->setOn(state->replaceExisting);
-    replace->setOnValueChanged([state](Toggle &t) { state->replaceExisting = t.isOn(); });
+    replace->setOnValueChanged([state](Switch &t) { state->replaceExisting = t.isOn(); });
     form->addSubview(std::make_shared<PropertyRow>("Replace Existing", replace, false));
     dialog->setBody(form);
 

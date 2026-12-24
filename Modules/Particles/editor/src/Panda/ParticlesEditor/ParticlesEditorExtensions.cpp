@@ -65,8 +65,10 @@ namespace {
         };
         auto rows = std::make_shared<Rows>();
         auto showRows = [data, rows] {
-            if (auto row = rows->material.lock()) { row->setVisible(data->world.getId() == 0); }
-            if (auto row = rows->spin.lock()) { row->setVisible(data->orientation == Panda::ParticleOrientation::Random); }
+            if (auto row = rows->material.lock()) { row->setCollapsed(data->world.getId() != 0); }
+            if (auto row = rows->spin.lock()) {
+                row->setCollapsed(data->orientation != Panda::ParticleOrientation::Random);
+            }
         };
         addAssetRow(section, "World", "world", static_cast<uint32_t>(data->world.getId()), [data, emit, showRows](uint32_t id) {
             data->world = assetRefOf(id);

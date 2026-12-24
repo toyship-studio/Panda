@@ -40,7 +40,7 @@ void ColorPickerSection::addSubviews() {
 
         auto well = std::make_shared<ColorWell>(Color(0x2E7DFFFF));
         well->setOnColorChanged([labelPtr](ColorWell &sender) {
-            Color color = sender.getColor();
+            Color color = sender.getSelectedColor();
             char buffer[8];
             std::snprintf(
                 buffer, sizeof(buffer), "#%02X%02X%02X", static_cast<int>(color.r * 255.f + 0.5f),
@@ -59,16 +59,16 @@ void ColorPickerSection::addSubviews() {
         auto example = std::make_shared<DemoExample>("ColorPicker", "Drag on the palette/hue, or type HEX (#RRGGBB).");
 
         auto picker = std::make_shared<ColorPicker>();
-        picker->setColor(Color(0x2E7DFFFF));
+        picker->setSelectedColor(Color(0x2E7DFFFF));
 
         m_preview = std::make_shared<Panel>();
         m_preview->layout().setSize({72.f, 72.f});
-        m_preview->setBackgroundColor(picker->getColor());
-        m_preview->surface().setCornerRadius(10.f);
-        m_preview->surface().setBorderWidth(1.f);
+        m_preview->setBackgroundColor(picker->getSelectedColor());
+        m_preview->layer().setCornerRadius(10.f);
+        m_preview->layer().setBorderWidth(1.f);
 
         picker->setOnColorChanged([preview = m_preview.get()](ColorPicker &sender) {
-            preview->setBackgroundColor(sender.getColor());
+            preview->setBackgroundColor(sender.getSelectedColor());
         });
 
         example->addContent(picker);
@@ -84,7 +84,7 @@ void ColorPickerSection::setupLayout() {
 
 void ColorPickerSection::setupStyle() {
     setBackgroundColor(Color(0x00000000));
-    if (m_preview) { m_preview->surface().setBorderColor(ThemeColor::border); }
+    if (m_preview) { m_preview->layer().setBorderColor(ThemeColor::border); }
 }
 
 } // namespace PandaUI::Gallery

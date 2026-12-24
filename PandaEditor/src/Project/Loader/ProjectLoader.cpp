@@ -6,6 +6,7 @@
 #include "Project/Modules/ProjectModules.hpp"
 #include "Project/System/JsonFiles.hpp"
 #include "Project/System/PandaSdkLocator.hpp"
+#include "Project/System/ProjectLanguages.hpp"
 #include "Project/System/SystemTools.hpp"
 #include "AssetHandlerEditor.hpp"
 
@@ -17,6 +18,7 @@
 #include <cctype>
 #include <fstream>
 #include <iterator>
+#include <regex>
 #include <sstream>
 
 namespace Panda {
@@ -48,6 +50,8 @@ ProjectLoader::ProjectLoader(FileDocuments &documents, ProjectLoaderOutput *outp
     , m_session()
     , m_assetHandler(nullptr) {
     GameContext::setScriptEngine(&m_scriptEngine);
+    // The worlds keep the values the next build of the scripts may have fields for.
+    m_scriptEngine.setOutdated([this] { return isScriptsChangedOnDisk() || isScriptsBuildBehind(); });
     m_assetHandler = AssetHandlerEditor::current();
     StaticResources::initStaticResources();
 }
@@ -312,13 +316,23 @@ bool ProjectLoader::isScriptsBuildBehind() {
         return !error && written > built;
     };
     if (newer(root / "CMakeLists.txt")) { return true; }
-    // The files a build compiles: another file there (a note) would ask for a build that links
-    // nothing new, at every Play. A project is written in C++ or in another language of the SDK.
-    static const char *const SOURCES[] = {".cpp", ".cc", ".cxx", ".c", ".hpp", ".hh", ".hxx", ".h", ".inl", ".swift"};
+    // The files a build compiles — the sources of the language of the project: another file
+    // there (a note) would ask for a build that links nothing new, at every Play.
+    const ProjectLanguage *language = ProjectLanguages::find(m_documents.projectSettings().language);
+    if (!language) { return false; } // the SDK of this editor does not build the project at all
+    // What a build of the language reads besides them: the manifest of a crate.
+    for (std::string file : language->buildFiles) {
+        static const std::string placeholder = "___PROJECTNAME___";
+        for (size_t at = file.find(placeholder); at != std::string::npos; at = file.find(placeholder, at)) {
+            file.replace(at, placeholder.size(), projectName());
+            at += projectName().size();
+        }
+        if (newer(projectPath() / file)) { return true; }
+    }
+    const std::vector<std::string> &sources = language->extensions;
     for (std::filesystem::recursive_directory_iterator it(root / "src", errorCode), end; !errorCode && it != end;
          it.increment(errorCode)) {
-        const std::string extension = it->path().extension().string();
-        const bool source = std::find(std::begin(SOURCES), std::end(SOURCES), extension) != std::end(SOURCES);
+        const bool source = std::find(sources.begin(), sources.end(), it->path().extension().string()) != sources.end();
         if (source && it->is_regular_file(errorCode) && newer(it->path())) { return true; }
     }
     // The SDK they are built against changed since — another editor: an update, a build of the
@@ -327,16 +341,28 @@ bool ProjectLoader::isScriptsBuildBehind() {
     if (const std::optional<path_t> config = findPandaSdkConfigDirectory()) {
         const path_t sdk = config->parent_path().parent_path().parent_path();
 #if defined(PLATFORM_WINDOWS)
-        const path_t library = sdk / "lib" / "windows" / "PandaSDK.lib";
+        const auto library = [&sdk](const char *name) { return sdk / "lib" / "windows" / (std::string(name) + ".lib"); };
 #elif defined(PLATFORM_MACOS)
-        const path_t library = sdk / "lib" / "macos" / "libPandaSDK.a";
+        const auto library = [&sdk](const char *name) { return sdk / "lib" / "macos" / ("lib" + std::string(name) + ".a"); };
 #else
-        const path_t library = sdk / "lib" / "linux" / "libPandaSDK.a";
+        const auto library = [&sdk](const char *name) { return sdk / "lib" / "linux" / ("lib" + std::string(name) + ".a"); };
 #endif
-        if (newer(library)) { return true; }
-        for (std::filesystem::recursive_directory_iterator it(sdk / "include" / "Bamboo", errorCode), end;
-             !errorCode && it != end; it.increment(errorCode)) {
-            if (it->is_regular_file(errorCode) && newer(it->path())) { return true; }
+        if (newer(library("PandaSDK"))) { return true; }
+        // A project in another language is built against more of the SDK: the C form of the API
+        // (its headers and libraries), the modules of the languages, the folder of its language.
+        std::vector<path_t> folders = {sdk / "include" / "Bamboo"};
+        if (language->id != ProjectLanguages::DEFAULT) {
+            folders.insert(
+                folders.end(),
+                {sdk / "include" / "CBamboo", sdk / "include" / "CPandaUI", sdk / "bindings", language->folder}
+            );
+            if (newer(library("CBamboo")) || newer(library("CPandaUI"))) { return true; }
+        }
+        for (const path_t &folder : folders) {
+            for (std::filesystem::recursive_directory_iterator it(folder, errorCode), end; !errorCode && it != end;
+                 it.increment(errorCode)) {
+                if (it->is_regular_file(errorCode) && newer(it->path())) { return true; }
+            }
         }
     }
     return false;
@@ -344,46 +370,45 @@ bool ProjectLoader::isScriptsBuildBehind() {
 
 namespace {
 
-    // The classes the sources of a script project register: REGISTER_SCRIPT(Name) → the file. The
-    // build folders and what an IDE keeps next to the sources are not sources.
-    std::unordered_map<std::string, path_t> readScriptSources(const path_t &scriptsFolder) {
+    // The classes the sources of a script project declare → the file of each: found the way the
+    // language of the project says (the expression of its language.json — REGISTER_SCRIPT(Name)
+    // in C++). The build folders and what an IDE keeps next to the sources are not sources.
+    std::unordered_map<std::string, path_t> readScriptSources(const path_t &scriptsFolder, const ProjectLanguage &language) {
         std::unordered_map<std::string, path_t> sources;
         std::error_code error;
-        if (!std::filesystem::is_directory(scriptsFolder, error)) { return sources; }
+        if (language.scriptClass.empty() || !std::filesystem::is_directory(scriptsFolder, error)) { return sources; }
+        std::regex declaration;
+        try {
+            declaration = std::regex(language.scriptClass, std::regex::ECMAScript | std::regex::optimize);
+        } catch (const std::regex_error &problem) {
+            LOG_WARN_EDITOR(
+                "The scripts of the project are not found in its sources: \"scriptClass\" of %s is no regular expression (%s).",
+                (language.folder / "language.json").string().c_str(),
+                problem.what()
+            );
+            return sources;
+        }
         constexpr uintmax_t MAX_SOURCE_SIZE = 2 * 1024 * 1024;
-        const std::string macro = "REGISTER_SCRIPT";
         for (auto it = std::filesystem::recursive_directory_iterator(scriptsFolder, error);
              !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error)) {
             const std::string name = it->path().filename().string();
             if (it->is_directory(error)) {
-                if (name == "bin" || name == "build" || name.rfind("cmake-build", 0) == 0 || name.rfind('.', 0) == 0) {
+                if (name == "bin" || name == "build" || name == "target" || name.rfind("cmake-build", 0) == 0 ||
+                    name.rfind('.', 0) == 0) {
                     it.disable_recursion_pending();
                 }
                 continue;
             }
             const std::string extension = it->path().extension().string();
-            if (extension != ".cpp" && extension != ".hpp" && extension != ".h" && extension != ".cc") { continue; }
+            if (std::find(language.extensions.begin(), language.extensions.end(), extension) == language.extensions.end()) {
+                continue;
+            }
             if (it->file_size(error) > MAX_SOURCE_SIZE) { continue; }
             std::ifstream file(it->path(), std::ios::binary);
             const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-            for (size_t at = text.find(macro); at != std::string::npos; at = text.find(macro, at + macro.size())) {
-                size_t cursor = at + macro.size();
-                while (cursor < text.size() && std::isspace(static_cast<unsigned char>(text[cursor]))) { cursor++; }
-                if (cursor >= text.size() || text[cursor] != '(') { continue; }
-                cursor++;
-                while (cursor < text.size() && std::isspace(static_cast<unsigned char>(text[cursor]))) { cursor++; }
-                size_t end = cursor;
-                while (end < text.size() &&
-                       (std::isalnum(static_cast<unsigned char>(text[end])) || text[end] == '_' || text[end] == ':')) {
-                    end++;
-                }
-                if (end == cursor) { continue; }
-                // The engine knows a class by its bare name; the first file that registers it stands.
-                std::string className = text.substr(cursor, end - cursor);
-                if (const size_t scope = className.rfind("::"); scope != std::string::npos) {
-                    className = className.substr(scope + 2);
-                }
-                sources.emplace(std::move(className), it->path());
+            for (std::sregex_iterator match(text.begin(), text.end(), declaration), none; match != none; ++match) {
+                // The engine knows a class by its bare name; the first file that declares it stands.
+                if (match->size() > 1 && (*match)[1].matched) { sources.emplace((*match)[1].str(), it->path()); }
             }
         }
         return sources;
@@ -394,7 +419,9 @@ namespace {
 path_t ProjectLoader::scriptSource(const std::string &className) {
     if (!hasOpenedProject()) { return {}; }
     if (!m_scriptSourcesRead) {
-        m_scriptSources = readScriptSources(projectPath() / "Scripts");
+        const ProjectLanguage *language = ProjectLanguages::find(m_documents.projectSettings().language);
+        m_scriptSources = language ? readScriptSources(projectPath() / "Scripts", *language)
+                                   : std::unordered_map<std::string, path_t>();
         m_scriptSourcesRead = true;
     }
     const auto found = m_scriptSources.find(className);
@@ -446,9 +473,10 @@ const path_t &ProjectLoader::getOpenedProjectPath() {
     return projectPath();
 }
 
-bool ProjectLoader::createProject(const std::string &name, const path_t &path, std::string *problem) {
-    m_projectCreator.createProject(name, path);
-    return openProject(path, problem);
+bool ProjectLoader::createProject(
+    const std::string &name, const path_t &path, const std::string &language, std::string *problem
+) {
+    return m_projectCreator.createProject(name, path, language, problem) && openProject(path, problem);
 }
 
 void ProjectLoader::appendRecentProject() {
@@ -472,6 +500,18 @@ void ProjectLoader::appendRecentProject() {
 
 void ProjectLoader::finalizeOpenedProject() {
     m_assetHandler->openProject(projectPath());
+    // A project in a language this editor cannot build opens all the same — its worlds and
+    // assets are edited as any — and says what is missing before the first build does.
+    const std::string &languageId = m_documents.projectSettings().language;
+    if (const ProjectLanguage *language = ProjectLanguages::find(languageId); !language) {
+        LOG_WARN_EDITOR(
+            "The project is written in \"%s\", and the PandaSDK of this editor is not packaged for that language: its "
+            "scripts cannot be built here.",
+            languageId.c_str()
+        );
+    } else if (!language->tool.empty() && !SystemTools::findExecutable(language->tool)) {
+        LOG_WARN_EDITOR("The project is written in %s: %s", language->title.c_str(), language->toolHint.c_str());
+    }
     reloadScriptsDll();
     appendRecentProject();
     saveSession();

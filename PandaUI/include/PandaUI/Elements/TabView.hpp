@@ -39,7 +39,7 @@ struct TabViewAppearance {
     ThemeColor barBackground = ThemeColor::surfaceVariant;
     ThemeColor tabSelected = ThemeColor::windowBackground; // the active tab merges with the content below
     ThemeColor tabNormal = Color(0.f, 0.f, 0.f, 0.f);      // the strip shows through; no hover plate
-    SurfaceImage tabSelectedImage;
+    LayerImage tabSelectedImage;
     ThemeColor textSelected = ThemeColor::textPrimary;
     ThemeColor textNormal = ThemeColor::textMuted;
     ThemeColor separator = ThemeColor::border;
@@ -96,18 +96,20 @@ public:
     // focus last, and in a tab that did not have it yet — to the first view that takes it (a text
     // field only when there is nothing else). A click on a tab does the same. Nothing is scrolled.
     void focusSelectedContent();
-    void setTabTitle(int index, std::string title);
-    void setTabDirty(int index, bool dirty); // "unsaved" indicator (a dot next to the title)
+    // What a tab shows, by its index; an index with no tab is nothing to set.
+    void setTitle(std::string title, int tab);
+    std::string titleForTab(int tab) const; // empty — there is no such tab
+    void setDirty(bool dirty, int tab);     // "unsaved" indicator (a dot next to the title)
     // Preview tab (unpinned, the VS Code/Zed model): the title is in italics (a synthetic slant done
     // by the renderer — the font set has no italic faces). Clearing/setting it is application policy
-    // (a double-click usually pins: setOnTabDoubleClicked → setTabPreview(false)).
-    void setTabPreview(int index, bool preview);
-    bool tabPreview(int index) const;
-    void setTabIcon(int index, TextureHandle icon); // change/remove (invalid) the tab icon
+    // (a double-click usually pins: setOnTabDoubleClicked → setPreview(false, tab)).
+    void setPreview(bool preview, int tab);
+    bool isPreview(int tab) const;
+    void setIcon(TextureHandle icon, int tab); // change/remove (invalid) the tab icon
     // Replaces the tab content IN PLACE (a preview tab shows a different object): the old content is
     // detached from the hierarchy and returned; the tab/selection/order are left untouched.
-    std::shared_ptr<View> replaceTabContent(int index, std::shared_ptr<View> content);
-    int tabCount() const {
+    std::shared_ptr<View> setContent(std::shared_ptr<View> content, int tab);
+    int numberOfTabs() const {
         return static_cast<int>(m_tabs.size());
     }
     std::uint64_t tabId(int index) const; // stable id of tab index (0 if out of range)
@@ -126,18 +128,30 @@ public:
 
     // Right accessory in the tab bar (pinned to the right edge) — e.g. the "+"/maximize buttons. Survives rebuild.
     void setTrailingAccessory(std::shared_ptr<View> accessory);
+    const std::shared_ptr<View> &trailingAccessory() const {
+        return m_trailingAccessory;
+    }
     // What the content area shows while there is no tab (a hint, a way to open something);
     // null — nothing. It fills the area and steps aside as soon as a tab is added.
     void setEmptyView(std::shared_ptr<View> view);
+    const std::shared_ptr<View> &emptyView() const {
+        return m_emptyView;
+    }
 
     // Removes tab index and returns its content (for docking — transfer to another TabView). onClose is NOT called.
     std::shared_ptr<View> removeTab(int index);
     void removeAllTabs();
     // Hides the tab bar when there is a single tab (a lone dock looks like a panel without a bar — as in the design).
     void setHidesTabBarWhenSingle(bool hide);
+    bool hidesTabBarWhenSingle() const {
+        return m_hidesTabBarWhenSingle;
+    }
     // Docking group: tab transfer is allowed between TabViews with the same NON-empty group. Empty by
     // default — no transfer between bars, only reorder within itself.
     void setTabDragGroup(std::string group);
+    const std::string &tabDragGroup() const {
+        return m_dragGroup;
+    }
 
     bool canAcceptDrop(const DragInfo &drag) override; // accepts "tabview.tab" from itself or from its group
     void dragUpdated(const DragInfo &drag) override;   // indicator line of the insertion position
@@ -146,6 +160,7 @@ public:
 
 protected:
     void themeChanged() override;
+    void layoutSubviews() override; // deferred scroll to the active tab (frames are ready)
 
 private:
     class Tab;
@@ -157,6 +172,7 @@ private:
         std::uint64_t id = 0;
     };
 
+    Tab *tabAt(int index) const; // null — there is no such tab
     void selectTab(Tab *tab);
     void closeTab(Tab *tab);
     // The menu of a tab → callback with the index; false — the tabs have no menu.
@@ -164,15 +180,13 @@ private:
     void tabDoubleClicked(Tab *tab); // double-click → callback with the index
     int indexOfTab(Tab *tab) const;
     int indexOfTabId(std::uint64_t id) const;
-    int computeInsertIndex(float windowX) const; // insertion position from the cursor X (0..tabCount)
-    void showDropLine(int insertIndex);           // show/reposition the vertical line
+    int computeInsertIndex(const DragInfo &drag) const; // the place among the tabs under the cursor (0..numberOfTabs)
+    void showDropLine(int insertIndex);                 // show/reposition the vertical line
     void hideDropLine();
     void rebuildTabBar();         // rearrange the headers in the bar in the current m_tabs order
     void applySelection();        // highlight of the selected tab
     void applyContent();          // show the content of the selected tab, hide the rest
     void applyTabBarVisibility(); // hide/show the bar based on m_hidesTabBarWhenSingle and the tab count
-
-    void viewDidCalculateLayout() override; // deferred scroll to the active tab (frames are ready)
 
     void applyAppearance();
 

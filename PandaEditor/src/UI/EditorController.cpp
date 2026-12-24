@@ -208,6 +208,9 @@ void EditorController::openGameView() {
     m_worldTabs->showActive();
     showView(true);
     focusGameView(); // the keys go to the game
+    // The Game view has its place when this returns: a game that starts now is told the size of
+    // its window — not the one the view was left with while it was out of the layout.
+    if (PandaUI::Context *context = m_gameView->getContext()) { context->layoutIfNeeded(); }
 }
 
 EditorController::SidePanels EditorController::shownSidePanels() const {
@@ -775,13 +778,13 @@ void EditorController::buildLayout() {
 
     // What a UI test finds the parts of the window by (PandaUI/Core/Accessibility.hpp): a panel
     // by its id, the same one `show` of the MCP server takes.
-    for (const DockPanel &panel : panels) { panel.content->setAccessibilityId(panel.id); }
-    m_toolbarView->setAccessibilityId("toolbar");
-    m_hierarchyView->setAccessibilityId("hierarchy");
-    m_viewportView->setAccessibilityId("viewport");
-    m_inspectorView->setAccessibilityId("inspector");
-    m_worldView->setAccessibilityId("worldEditor");
-    m_gameView->setAccessibilityId("game");
+    for (const DockPanel &panel : panels) { panel.content->setAccessibilityIdentifier(panel.id); }
+    m_toolbarView->setAccessibilityIdentifier("toolbar");
+    m_hierarchyView->setAccessibilityIdentifier("hierarchy");
+    m_viewportView->setAccessibilityIdentifier("viewport");
+    m_inspectorView->setAccessibilityIdentifier("inspector");
+    m_worldView->setAccessibilityIdentifier("worldEditor");
+    m_gameView->setAccessibilityIdentifier("game");
 
     m_dockManager = std::make_unique<DockManager>(m_toolbarView, centerTabs, std::move(panels));
     // The output of the builds waits under the center until it is asked for: a build shows it, and
@@ -1036,7 +1039,7 @@ void EditorController::play(Panda::PlayFrom from) {
         if (Context *context = m_root ? m_root->getContext() : nullptr) {
             showConfirmDialog(
                 context, "The scripts are not built",
-                "The game is the world plus the C++ scripts of the project, and the scripts have not been built "
+                "The game is the world plus the scripts of the project, and the scripts have not been built "
                 "yet. The build runs in the CMake panel; the editor loads the scripts when it is done, and "
                 "Play works from then on.",
                 "Build Scripts", /*destructive*/ false,

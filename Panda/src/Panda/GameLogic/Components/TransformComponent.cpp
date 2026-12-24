@@ -15,8 +15,10 @@ void TransformComponent::setRotationEuler(glm::vec3 degrees) {
 }
 
 void TransformComponent::rotateEuler(glm::vec3 degrees) {
-    glm::vec3 currentEuler = glm::eulerAngles(rotation);
-    rotation = glm::normalize(glm::quat(currentEuler + glm::radians(degrees)));
+    // A turn after the one the entity has, about its own axes. Adding to the angles the
+    // rotation decomposes into would stop a turn about Y at a quarter: the angle about Y comes
+    // back within ±90°, and past it the two others flip, so the same step turns back.
+    rotation = glm::normalize(rotation * glm::quat(glm::radians(degrees)));
 }
 
 glm::vec3 TransformComponent::getRotationEuler() const {

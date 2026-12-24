@@ -138,8 +138,14 @@ EventQueue* getEventQueue();
     return 0;
 }
 
+// What is posted of a touch happened when the screen noted it, not when the view was told.
+- (void)takeMomentOf:(UITouch *)touch {
+    getEventQueue()->setEventAge([[NSProcessInfo processInfo] systemUptime] - touch.timestamp);
+}
+
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     for (UITouch *touch in touches) {
+        [self takeMomentOf:touch];
         const void *key = (__bridge const void *)touch;
         // A finger whose end never came (it cannot, but the table must not grow by it).
         fingers.erase(
@@ -150,15 +156,18 @@ EventQueue* getEventQueue();
         CGPoint touchLocation = [touch locationInView:self];
         getEventQueue()->postTouchBeganEvent(lastTouchId, touchLocation.x, touchLocation.y, nullptr);
     }
+    getEventQueue()->setEventAge(0.0);
 }
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     for (UITouch *touch in touches) {
         const int touchId = [self idOfFinger:touch];
         if (touchId == 0) { continue; }
+        [self takeMomentOf:touch];
         CGPoint touchLocation = [touch locationInView:self];
         getEventQueue()->postTouchMovedEvent(touchId, touchLocation.x, touchLocation.y, nullptr);
     }
+    getEventQueue()->setEventAge(0.0);
 }
 
 // A finger left the screen, or the system took the touches away (a call, a gesture of its own):
@@ -171,8 +180,10 @@ EventQueue* getEventQueue();
         fingers.erase(
             std::remove_if(fingers.begin(), fingers.end(), [key](const auto &finger) { return finger.first == key; }), fingers.end()
         );
+        [self takeMomentOf:touch];
         getEventQueue()->postTouchEndedEvent(touchId, nullptr);
     }
+    getEventQueue()->setEventAge(0.0);
 }
 
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {

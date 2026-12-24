@@ -43,9 +43,10 @@ void SliderSection::addSubviews() {
         addSubview(example);
     }
     {
-        auto example = std::make_shared<DemoExample>("Range", "setRange(0, 100), setValue(50).");
+        auto example = std::make_shared<DemoExample>("Range", "minimumValue 0, maximumValue 100, setValue(50).");
         auto slider = std::make_shared<Slider>();
-        slider->setRange(0.f, 100.f);
+        slider->setMinimumValue(0.f);
+        slider->setMaximumValue(100.f);
         slider->setValue(50.f);
         auto value = std::make_shared<Label>("50");
         value->setFont(Font(Style::BodyFont));

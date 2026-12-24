@@ -32,9 +32,22 @@ endif()
 # The actual backend recorded when the SDK was packaged. Overrides the platform
 # default: the game is linked with the same defines and shaders the libraries
 # are built for (for example, a Windows SDK built for OpenGL). The same file says
-# whether the libraries carry the editor-side API (_PANDA_SDK_EDITOR_API, below).
+# whether the libraries carry the editor-side API (_PANDA_SDK_EDITOR_API, below), and the oldest
+# macOS or iOS they run on (_PANDA_SDK_DEPLOYMENT_TARGET).
 set(_PANDA_SDK_EDITOR_API OFF)
+set(_PANDA_SDK_DEPLOYMENT_TARGET "")
 include("${_PANDA_SDK_PLATFORM_LIB_DIR}/PandaSDKBackend.cmake" OPTIONAL)
+
+# A game runs on nothing older than its libraries do: what is built with this SDK is built for
+# the system the libraries are built for, unless it asks for a newer one
+# (-DCMAKE_OSX_DEPLOYMENT_TARGET, or a set() of it before find_package). A project that asks for
+# none would be built for the newest system the machine knows, and one that asks for an older
+# would say it runs where its libraries do not. Everything of the build reads this one value:
+# the compilers, Xcode, and the tools of the languages (swiftc, cargo, zig).
+if(APPLE AND _PANDA_SDK_DEPLOYMENT_TARGET AND (NOT CMAKE_OSX_DEPLOYMENT_TARGET
+        OR CMAKE_OSX_DEPLOYMENT_TARGET VERSION_LESS _PANDA_SDK_DEPLOYMENT_TARGET))
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "${_PANDA_SDK_DEPLOYMENT_TARGET}")
+endif()
 
 set(PandaSDK_ENGINE_COMMON_RESOURCES_DIR "${_PANDA_SDK_PREFIX}/resources/common")
 set(PandaSDK_ENGINE_SHADER_RESOURCES_DIR "${_PANDA_SDK_PREFIX}/resources/shaders/${_PANDA_SDK_SHADER_BACKEND}")
@@ -61,6 +74,13 @@ function(_panda_sdk_add_static_library TARGET_NAME LIB_NAME)
         SYSTEM FALSE
         INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_PANDA_SDK_VENDOR_INCLUDE_DIR}"
     )
+    # The headers of the engine and the sources of a project are UTF-8. MSVC would read them in the
+    # code page of the machine and write the text of a literal in it.
+    if(MSVC)
+        set_property(TARGET ${TARGET_NAME} PROPERTY
+            INTERFACE_COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>"
+        )
+    endif()
 endfunction()
 
 # The archives of the engine, each an imported target. A game links PandaSDK::PandaRuntime and
@@ -93,11 +113,15 @@ _panda_sdk_add_static_library(PandaSDK::stb_image stb_image)
 _panda_sdk_add_static_library(PandaSDK::bc7decomp bc7decomp)
 _panda_sdk_add_static_library(PandaSDK::yogacore yogacore)
 
-# The C ABI of PandaUI (CPandaUI/CPandaUI.h; CPandaUI/Host.hpp for the host of an interface): in
-# a package built with the bindings of PandaUI, for a project in another language than C++.
+# The C ABI of PandaUI (CPandaUI/CPandaUI.h) and of the game API (CBamboo/CBamboo.h), in a
+# package made for a language besides C++: what a project in such a language is linked with.
 if(EXISTS "${_PANDA_SDK_PLATFORM_LIB_DIR}/@CMAKE_STATIC_LIBRARY_PREFIX@CPandaUI@CMAKE_STATIC_LIBRARY_SUFFIX@")
     _panda_sdk_add_static_library(PandaSDK::CPandaUI CPandaUI)
     set_property(TARGET PandaSDK::CPandaUI APPEND PROPERTY INTERFACE_LINK_LIBRARIES PandaSDK::PandaUI)
+endif()
+if(EXISTS "${_PANDA_SDK_PLATFORM_LIB_DIR}/@CMAKE_STATIC_LIBRARY_PREFIX@CBamboo@CMAKE_STATIC_LIBRARY_SUFFIX@")
+    _panda_sdk_add_static_library(PandaSDK::CBamboo CBamboo)
+    set_property(TARGET PandaSDK::CBamboo APPEND PROPERTY INTERFACE_LINK_LIBRARIES PandaSDK::PandaSDK)
 endif()
 
 # The loader of the desktop OpenGL: a phone takes OpenGL ES from its SDK.
@@ -161,10 +185,26 @@ elseif(APPLE)
 elseif(UNIX)
     set_property(TARGET PandaSDK::Fern APPEND PROPERTY INTERFACE_LINK_LIBRARIES curl pthread)
 endif()
+# The window of Fern on Linux is GLFW, as in the engine tree (Fern/CMakeLists.txt). Said here, the
+# archive follows Fern on every link line: a linker of Linux reads the archives in their order,
+# and a game in another language than C++ names Fern once more after the runtime (the C form of
+# the API stands on PandaSDK::PandaSDK). A script bundle takes nothing of it: the network objects
+# of Fern do not name GLFW.
+if(TARGET PandaSDK::glfw)
+    set_property(TARGET PandaSDK::Fern APPEND PROPERTY INTERFACE_LINK_LIBRARIES PandaSDK::glfw)
+endif()
 
 set_property(TARGET PandaSDK::PandaSDK APPEND PROPERTY
     INTERFACE_LINK_LIBRARIES PandaSDK::PandaUI PandaSDK::PandaAsync PandaSDK::Fern
 )
+# The libraries of the engine name each other, so a link line has some of them twice. The linker
+# of Xcode 15 and newer needs no library twice and says so at every build of a game: it is asked
+# not to.
+if(APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 15)
+    set_property(TARGET PandaSDK::PandaSDK APPEND PROPERTY
+        INTERFACE_LINK_OPTIONS "LINKER:-no_warn_duplicate_libraries"
+    )
+endif()
 
 if(UNIX AND NOT APPLE AND NOT ANDROID)
     list(APPEND _PANDA_RUNTIME_LINK_LIBRARIES PandaSDK::glfw)

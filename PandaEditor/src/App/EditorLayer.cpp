@@ -4,6 +4,7 @@
 
 #include "Project/Loader/AssetHandlerEditor.hpp"
 #include "Project/Modules/ProjectModules.hpp"
+#include "Project/System/ProjectLanguages.hpp"
 #include "Project/System/SystemColorSampler.hpp"
 #include "Project/System/SystemTools.hpp"
 #include "UI/EditorDialogs.hpp"
@@ -587,7 +588,8 @@ void EditorLayer::onEvent(Fern::Event *event) {
     m_editorUI.handleEvent(event); // WindowResize syncs the viewport of the chrome
     if (event->type == Fern::EventType::QuitRequest ||
         (event->type == Fern::EventType::WindowCloseRequest && event->getWindow() == m_window)) {
-        closeAppRequest();
+        const bool quit = event->type == Fern::EventType::QuitRequest;
+        closeAppRequest(quit ? "Quit of the application was chosen" : "its window was closed");
         event->isHandled = true;
     } else if (event->type == Fern::EventType::WindowResize && event->getWindow() == m_window) {
         windowSizeChanged();
@@ -723,11 +725,11 @@ void EditorLayer::scriptsWereBuilt() {
 bool EditorLayer::buildBeforePlay(bool ask, PlayFrom from) {
     if (m_playAfterBuild) { return true; }
     // Another build runs (an export): the game does not wait for what it did not ask.
-    if (m_builds.isRunning() || !m_loader.isScriptsBuildBehind()) { return false; }
+    if (m_builds.isRunning() || !m_builds.isScriptsBuildBehind()) { return false; }
     m_playAfterBuild = true;
     m_playAfterBuildAsks = ask;
     m_playAfterBuildFrom = from;
-    LOG_INFO_EDITOR("The scripts changed since they were built: the game starts when the build is done.");
+    LOG_INFO_EDITOR("The scripts or the engine changed since they were built: the game starts when the build is done.");
     if (m_editorController) { m_editorController->showBuildBeforePlay(); }
     m_builds.start(BuildTargetKind::Scripts, BuildAction::Build);
     return true;
@@ -1237,8 +1239,11 @@ void EditorLayer::closeProject() {
     m_loader.closeProject(); // loaderWillCloseProject lets go of what names the project
 }
 
-void EditorLayer::closeAppRequest() {
-    m_documentActions.runAfterUnsavedQuestion([this]() { closeApp(); });
+void EditorLayer::closeAppRequest(const char *asked) {
+    m_documentActions.runAfterUnsavedQuestion([this, asked]() {
+        LOG_INFO_EDITOR("The editor closes: %s", asked);
+        closeApp();
+    });
 }
 
 void EditorLayer::closeApp() {
@@ -1397,9 +1402,9 @@ void EditorLayer::registerCommands() {
     command("file.newWindow", "File", "New Window", [this] { newWindow(); }, anywhere);
     command("file.openProject", "File", "Open Project", [this] { openProjectRequest(); }, anywhere);
     command("file.saveAll", "File", "Save All", [this] { m_documentActions.saveAll(); });
-    command("file.showCppProject", "File", "Show C++ Project", [this] { m_builds.showFolder(BuildTargetKind::Scripts); });
+    command("file.showScriptProject", "File", "Show Script Project", [this] { m_builds.showFolder(BuildTargetKind::Scripts); });
     command("file.closeProject", "File", "Close Project", [this] { closeProjectRequest(); });
-    command("app.exit", "File", "Exit", [this] { closeAppRequest(); }, anywhere);
+    command("app.exit", "File", "Exit", [this] { closeAppRequest("the command File, Exit"); }, anywhere);
     // The scripts in the configuration the CMake panel shows; the panel has the Export project too.
     const auto scripts = [this](BuildAction action) {
         m_editorController->showPanel("cmake");
@@ -1493,12 +1498,15 @@ void EditorLayer::openInExternalEditor(const std::filesystem::path &path, int li
         ".cmake",
         ".gltf",
         ".pmeta",
-        ".swift"
     };
     const std::string extension = path.extension().string();
     bool text = false;
     for (const char *known : TEXT_EXTENSIONS) {
         if (extension == known) { text = true; }
+    }
+    // The sources of a language the SDK has (.swift, .rs) are text as well.
+    for (const ProjectLanguage &language : ProjectLanguages::all()) {
+        text = text || std::find(language.extensions.begin(), language.extensions.end(), extension) != language.extensions.end();
     }
     path_t target = path;
     if (!text) {

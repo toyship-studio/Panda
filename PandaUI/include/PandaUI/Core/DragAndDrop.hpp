@@ -8,6 +8,8 @@
 
 namespace PandaUI {
 
+class View;
+
 // Drag payload. PandaUI does not interpret it:
 //  type      — the application tag and the compatibility KEY ("treeview.nodes", "asset.texture",
 //              "entity", "tabview.tab", ...): the drop target decides by it in canAcceptDrop whether
@@ -31,10 +33,10 @@ struct DragPayload {
 // Information the drop target receives: what is being dragged and where the cursor is.
 struct DragInfo {
     DragPayload payload;
-    // The cursor in the coordinates the target works in, as the position of an event it is
-    // handed (View::convertToWindow leads out of them).
-    Point position;
-    Point localPosition; // the same, counted from the top left corner of the target
+    Point position; // in the window, as that of an event (PointerEvent)
+    // In the coordinates of a view — the target asks for itself (the location(in:) of a
+    // UIDropSession); null — in those of the window.
+    Point locationInView(const View *view) const;
 };
 
 } // namespace PandaUI

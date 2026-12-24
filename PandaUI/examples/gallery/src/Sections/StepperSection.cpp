@@ -22,7 +22,8 @@ void StepperSection::addSubviews() {
     {
         auto example = std::make_shared<DemoExample>("Value", "Stepper::setOnValueChanged. Range 0..10.");
         auto stepper = std::make_shared<Stepper>();
-        stepper->setRange(0.f, 10.f);
+        stepper->setMinimumValue(0.f);
+        stepper->setMaximumValue(10.f);
         stepper->setValue(3.f);
         m_valueLabel = std::make_shared<Label>("3");
         m_valueLabel->setFont(Font(Style::BodyFont));
@@ -39,10 +40,11 @@ void StepperSection::addSubviews() {
         addSubview(example);
     }
     {
-        auto example = std::make_shared<DemoExample>("Fractional step", "setStep(0.5), range 0..5.");
+        auto example = std::make_shared<DemoExample>("Fractional step", "setStepValue(0.5), range 0..5.");
         auto stepper = std::make_shared<Stepper>();
-        stepper->setRange(0.f, 5.f);
-        stepper->setStep(0.5f);
+        stepper->setMinimumValue(0.f);
+        stepper->setMaximumValue(5.f);
+        stepper->setStepValue(0.5f);
         stepper->setValue(2.5f);
         example->addContent(stepper);
         addSubview(example);
@@ -50,7 +52,8 @@ void StepperSection::addSubviews() {
     {
         auto example = std::make_shared<DemoExample>("Bounds", "At the range edge the button dims (here — at 10).");
         auto stepper = std::make_shared<Stepper>();
-        stepper->setRange(0.f, 10.f);
+        stepper->setMinimumValue(0.f);
+        stepper->setMaximumValue(10.f);
         stepper->setValue(10.f);
         example->addContent(stepper);
         addSubview(example);

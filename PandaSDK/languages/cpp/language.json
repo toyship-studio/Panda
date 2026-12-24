@@ -1,0 +1,5 @@
+{
+    "title": "C++",
+    "extensions": [".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx", ".h", ".inl"],
+    "scriptClass": "REGISTER_SCRIPT\\(\\s*(?:\\w+\\s*::\\s*)*(\\w+)\\s*\\)"
+}

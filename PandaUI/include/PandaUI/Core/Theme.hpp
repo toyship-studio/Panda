@@ -54,7 +54,7 @@ struct Theme {
     Color focusRing;    // #6FC1FF
 
     // Other
-    Color knob;             // toggle knob / slider handle
+    Color knob;             // the knob of a switch, the handle of a slider
     Color textSelection;    // semi-transparent text selection highlight
     Color selection;        // selected row/cell background when the list is focused (soft orange ~0.14)
     Color selectionInactive; // same, when the list is NOT focused (soft gray)
@@ -125,6 +125,11 @@ struct ThemeColor {
     constexpr bool isLiteral() const {
         return token == nullptr;
     }
+    // The two are one color: the same token or the same literal, with the same alpha and shade —
+    // not two colors that happen to look alike in the theme of the moment.
+    constexpr bool isEqual(const ThemeColor &other) const {
+        return *this == other;
+    }
     constexpr bool operator==(const ThemeColor &other) const {
         return token == other.token && literal == other.literal && alpha == other.alpha && shade == other.shade;
     }
@@ -142,9 +147,5 @@ struct ThemeColor {
     static const ThemeColor knob, textSelection, selection, selectionInactive, rowHover;
     static const ThemeColor success, warning, danger;
 };
-
-// The runtime layer installs a handler to update the contexts when the theme changes: PandaUI Core
-// does not depend on Context, so the link goes through this hook (as with the clipboard).
-void setThemeChangedHandler(std::function<void()> handler);
 
 } // namespace PandaUI

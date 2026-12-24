@@ -30,13 +30,11 @@ struct ListViewAppearance {
     ThemeColor selection = ThemeColor::selection; // when the list is focused
     ThemeColor selectionInactive = ThemeColor::selectionInactive;
     ThemeColor hover = ThemeColor::rowHover;
-    SurfaceImage selectionImage;
+    LayerImage selectionImage;
 };
 
 class ListView : public ScrollView {
 public:
-    static constexpr float kRowHeight = 30.f; // the row height of the default appearance
-
     using SelectionChangedCallback = std::function<void(ListView &)>;
     using ItemActivatedCallback = std::function<void(ListView &, int index)>;
 
@@ -52,8 +50,8 @@ public:
 
     int addItem(std::string text);
     int addRow(std::shared_ptr<View> content);
-    void clearItems();
-    int rowCount() const {
+    void removeAllItems();
+    int numberOfRows() const {
         return static_cast<int>(m_rows.size());
     }
 
@@ -84,9 +82,12 @@ public:
     // release never reaches the row (the row is destroyed together with the overlay between down
     // and up).
     void setCommitsSelectionOnPointerDown(bool commits);
+    bool commitsSelectionOnPointerDown() const {
+        return m_commitsOnPointerDown;
+    }
 
-    // Scroll so that the row at index is visible (for external navigation, e.g. Combobox dropdown).
-    void scrollIndexIntoView(int index);
+    // Scrolls as little as it takes for the row to be in sight, on its way when `animated`.
+    void scrollToRow(int index, bool animated = false);
 
     bool keyDown(KeyEvent &event) override; // ↑/↓ — change the selection (when the list is focused)
     void describeAccessibility(Accessibility &accessibility) const override {

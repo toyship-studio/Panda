@@ -44,9 +44,9 @@ void OverviewSection::addSubviews() {
     if (m_applyTheme) {
         auto control = std::make_shared<SegmentedControl>();
         control->setSegments({"Dark", "Light"});
-        control->setSelectedIndex(isLight(Theme::current()) ? 1 : 0);
+        control->setSelectedSegmentIndex(isLight(Theme::current()) ? 1 : 0);
         control->setOnSelectionChanged([this](SegmentedControl &segmented) {
-            m_applyTheme(segmented.selectedIndex() == 1 ? Theme::light() : Theme::dark());
+            m_applyTheme(segmented.selectedSegmentIndex() == 1 ? Theme::light() : Theme::dark());
         });
         themes->addContent(control);
     }

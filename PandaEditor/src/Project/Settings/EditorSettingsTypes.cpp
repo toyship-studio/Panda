@@ -21,6 +21,7 @@ void registerEditorSettingsTypes(SettingsRegistry &registry) {
     s_registered = true;
     // In the order the files are written in.
     registry.add(editorOwn(settingsField<&ProjectSettings::name>(SettingsScope::Project, "name")));
+    registry.add(editorOwn(settingsField<&ProjectSettings::language>(SettingsScope::Project, "language")));
     registry.add(editorOwn(settingsField<&ProjectSettings::startWorld>(SettingsScope::Project, "startWorld")));
     registry.add(editorOwn(settingsField<&ProjectSettings::shaderFeatures>(SettingsScope::Project, "shaderFeatures")));
     registry.add(editorOwn(settingsField<&ProjectSettings::disabledModules>(SettingsScope::Project, "disabledModules")));

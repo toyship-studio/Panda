@@ -190,6 +190,13 @@ Workflows in the engine repository:
   `PandaSmoke`, `PandaSDKCorePackage`) and run `PandaSmoke` where the runner has a GPU (macOS;
   the Windows and Ubuntu runners have none, so they build only). Dependencies are cached (shader
   tools through `scripts/fetch_shader_tools`); the Linux job installs the packages of the README.
+- `languages.yml` (pull requests and main, when PandaUI, the SDK, the modules or the build
+  changed): the languages of a project (`context/bindings.md`). `PandaUI/bindings/check.py` on
+  macOS and on Linux — a signature without a rule stops it by its name —, and on macOS
+  (`macos-26`: Xcode 26 has the Swift of the modules) the SDK packaged with every language. The
+  same package on Windows is built by the button alone until it has passed once: nothing of the
+  languages was built by MSVC yet. What only the engine shows — the scripts of a language in Play
+  and in an exported game — needs an editor with a window and stays with a developer machine.
 - `release.yml` (run by hand for `preview`; later by a tag `vX.Y.Z` for `stable`): three build
   jobs and a publish job. The work is in `scripts/release/`, so every step also runs on a
   developer machine:
@@ -197,7 +204,12 @@ Workflows in the engine repository:
     `PandaEditor` target and then the Release SDK (`scripts/build_panda_sdk_release.*`: a second
     tree without the editor API), so the SDK is inside every build. The iOS SDK packages stay out
     of the preview for now (`PANDA_SDK_IOS=0` for `build_panda_sdk_common.sh`; the switch leaves
-    the workflow when iOS joins).
+    the workflow when iOS joins). The input `languages` of the run is `PANDA_SDK_LANGUAGES`: the
+    languages besides C++ the SDK of the build is packaged with, none by default. With languages
+    the headers are read by the Clang of the machine, which the container of Linux installs for
+    it. The package is the same whether a machine of the release has the compiler of a language or
+    not: the modules go into it as sources, and are compiled there as a check where there is one
+    (none of the three has Swift 6.2; the job of `languages.yml` on macOS does).
   - The version of every build is `ENGINE_VERSION` of `Panda/include/Panda/Base/Version.hpp`
     (edited by hand on a release; the root CMakeLists reads it for the bundles and the manifest).
     The build number and the commit are `-DPANDA_BUILD_NUMBER=<run number>` and

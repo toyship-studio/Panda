@@ -138,12 +138,20 @@ public:
         clazz.name = name;
         clazz.order = order;
         addFieldsIfHas<T>(clazz);
-        clazz.instantiateFunc = [](Bamboo::EntityHandle entity) {
-            Bamboo::Shared<T> script = Bamboo::makeShared<T>();
-            script->m_entity = entity;
-            return Bamboo::SharedCast<Script>(script);
+        clazz.instantiateFunc = [](Bamboo::EntityHandle) {
+            return Bamboo::SharedCast<Script>(Bamboo::makeShared<T>());
         };
         m_scriptClasses.emplace_back(clazz);
+    }
+
+    // A class the caller describes itself: one written in another language, whose instances are
+    // made and whose fields are written by its own functions (PandaSDK/bindings). The name and
+    // the names of the fields live as long as the registry. A name already registered is ignored.
+    void registerScriptClass(ScriptClass clazz) {
+        for (const auto &known : m_scriptClasses) {
+            if (strCmp(clazz.name, known.name) == 0) { return; }
+        }
+        m_scriptClasses.emplace_back(std::move(clazz));
     }
 
     EntityScripts getEntityScripts(EntityHandle entityHandle) {
@@ -171,6 +179,12 @@ public:
                 return field.handle == fieldId;
             });
         if (fieldIt == clazz.fields.end()) { return; }
+        if (clazz.assignField) {
+            clazz.assignField(
+                *scriptEntry.script, static_cast<uint32_t>(fieldIt - clazz.fields.begin()), values, count
+            );
+            return;
+        }
         const ScriptFieldInfo &info = fieldIt->info;
         if (!info.assign) {
             LOG_ERROR("BAMBOO: the field %s is of a type a script field cannot have", info.name);
@@ -201,10 +215,12 @@ public:
         for (Handle classId = 0; classId < m_scriptClasses.size(); classId++) {
             ScriptClass &clazz = m_scriptClasses[classId];
             if (Bamboo::strCmp(name, clazz.name) == 0) {
-                m_lastHandle++;
                 ScriptEntry entry;
                 entry.classHandle = classId;
                 entry.script = clazz.instantiateFunc(entity);
+                if (!entry.script) { return 0; }
+                entry.script->m_entity = entity;
+                m_lastHandle++;
                 m_entityScripts[entity.id].instances[m_lastHandle] = entry;
                 return m_lastHandle;
             }
@@ -217,5 +233,13 @@ private:
 };
 
 ScriptRegistry *getScriptRegistry();
+
+// A class of C++ registers itself when the library of the scripts is loaded (REGISTER_SCRIPT). A
+// library written in a language that runs nothing at load registers its classes in a function of
+// its own (PandaSDK/bindings: pandaRegisterScripts): the function is named here when the library
+// is loaded and called once when the engine takes the bundle — after everything the library
+// runs at load has run.
+void setScriptRegistration(void (*registration)());
+void runScriptRegistration();
 
 } // namespace Bamboo

@@ -20,7 +20,10 @@ public:
         layout().setFlexDirection(FlexDirection::Row);
         layout().setAlignItems(Align::Center);
 
+        // The title takes what the accessory leaves: the accessory stands at the right edge.
         m_title = std::make_shared<Label>(std::move(title));
+        m_title->layout().setFlexGrow(1.f);
+        m_title->layout().setFlexShrink(1.f);
         addSubview(m_title);
         applyAppearance();
     }
@@ -31,7 +34,7 @@ public:
         layout().setHeight(Length::points(a.headerHeight));
         layout().setPadding(Edge::Left, a.headerPadLeft + a.disclosureSize + a.labelGap);
         layout().setPadding(Edge::Right, a.headerPadRight);
-        surface().setCornerRadius(a.headerRadius);
+        layer().setCornerRadius(a.headerRadius);
         if (!m_hasTitleFont) { m_title->setFont(a.titleFont); }
         applyStyle();
         setNeedsDisplay();
@@ -65,13 +68,19 @@ public:
         applyStyle();
     }
     void setAccessory(std::shared_ptr<View> view) {
-        // Trailing slot: a spacer pushes the accessory to the right edge of the header (on top of the toggle
-        // click — the child control catches the click itself and does not let it reach the section toggle).
-        auto spacer = std::make_shared<Panel>();
-        spacer->setBackgroundColor(Color(0x00000000));
-        spacer->layout().setFlexGrow(1.f);
-        addSubview(spacer);
-        addSubview(std::move(view));
+        if (m_accessory == view) { return; }
+        if (m_accessory) { m_accessory->removeFromSuperview(); }
+        m_accessory = std::move(view);
+        if (m_accessory) { addSubview(m_accessory); }
+    }
+    const Label &title() const {
+        return *m_title;
+    }
+    bool headerFill() const {
+        return m_headerFill;
+    }
+    const std::shared_ptr<View> &accessory() const {
+        return m_accessory;
     }
 
 protected:
@@ -85,14 +94,14 @@ protected:
         applyStyle();
         setNeedsDisplay();
     }
-    void draw(Rect frame) override {
+    void draw(Rect bounds) override {
         Context *context = getContext();
         if (!context) { return; }
         UIRenderer &renderer = context->getRenderer();
 
         const CollapsibleSectionAppearance &a = m_owner->appearance();
-        const float cx = frame.origin.x + a.headerPadLeft + a.disclosureSize * 0.5f;
-        const float cy = frame.origin.y + frame.size.height * 0.5f;
+        const float cx = bounds.origin.x + a.headerPadLeft + a.disclosureSize * 0.5f;
+        const float cy = bounds.origin.y + bounds.size.height * 0.5f;
         drawDisclosure(
             renderer,
             Point(cx, cy),
@@ -109,23 +118,24 @@ private:
         const CollapsibleSectionAppearance &a = m_owner->appearance();
         if (!m_headerFill) {
             setBackgroundColor(Color(0x00000000)); // flat header (inspector components): no backing
-        } else if (hasControlState(ControlState::Focused)) {
+        } else if (hasState(ControlState::Focused)) {
             setBackgroundColor(a.headerFocused);
-        } else if (hasControlState(ControlState::Hovered) || hasControlState(ControlState::Highlighted)) {
+        } else if (hasState(ControlState::Hovered) || hasState(ControlState::Highlighted)) {
             setBackgroundColor(a.headerHovered);
         } else {
             setBackgroundColor(a.headerBackground);
         }
         if (m_headerFill && a.headerImage) {
-            surface().setBackgroundImage(a.headerImage);
+            layer().setBackgroundImage(a.headerImage);
         } else {
-            surface().clearBackgroundImage();
+            layer().clearBackgroundImage();
         }
         if (!m_hasTitleColor) { m_title->setTextColor(a.titleColor); }
     }
 
     CollapsibleSection *m_owner;
     std::shared_ptr<Label> m_title;
+    std::shared_ptr<View> m_accessory; // at the right edge; null — none
     bool m_expanded = true;
     Animated<float> m_open{*this, 1.f}; // how far the arrow is turned to "open"
     bool m_headerFill = true;
@@ -185,20 +195,40 @@ void CollapsibleSection::setTitleFont(Font font) {
     m_header->setTitleFont(font);
 }
 
+const Font &CollapsibleSection::titleFont() const {
+    return m_header->title().getFont();
+}
+
 void CollapsibleSection::setTitleColor(ThemeColor color) {
     m_header->setTitleColor(color);
+}
+
+const ThemeColor &CollapsibleSection::titleColor() const {
+    return m_header->title().getTextColor();
 }
 
 void CollapsibleSection::setTitleLetterSpacing(float spacing) {
     m_header->setTitleLetterSpacing(spacing);
 }
 
+float CollapsibleSection::titleLetterSpacing() const {
+    return m_header->title().getLetterSpacing();
+}
+
 void CollapsibleSection::setHeaderFill(bool fill) {
     m_header->setHeaderFill(fill);
 }
 
+bool CollapsibleSection::headerFill() const {
+    return m_header->headerFill();
+}
+
 void CollapsibleSection::setHeaderAccessory(std::shared_ptr<View> view) {
     m_header->setAccessory(std::move(view));
+}
+
+const std::shared_ptr<View> &CollapsibleSection::headerAccessory() const {
+    return m_header->accessory();
 }
 
 void CollapsibleSection::addContent(std::shared_ptr<View> view) {

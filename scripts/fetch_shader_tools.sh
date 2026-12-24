@@ -37,6 +37,10 @@ case "$PLATFORM/$ARCH" in
         ASSET="slang-$SLANG_VERSION-linux-x86_64-glibc-2.28.tar.gz"
         SHA256="07cf4274f5f1f976d75554cc5c1cc4bd993a9a92442a7726fa701aa457183a26"
         ;;
+    linux/aarch64)
+        ASSET="slang-$SLANG_VERSION-linux-aarch64.tar.gz"
+        SHA256="438325c6529ba658f571614d9d551cdff09e730836d29c26c290afc8ed996985"
+        ;;
     *) echo "No pinned Slang asset for $PLATFORM/$ARCH" >&2; exit 1 ;;
 esac
 

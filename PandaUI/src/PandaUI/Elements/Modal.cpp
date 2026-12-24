@@ -65,7 +65,7 @@ bool Modal::keyDown(KeyEvent &event) {
     return false;
 }
 
-void Modal::contextAttached() {
+void Modal::didMoveToWindow() {
     Context *context = getContext();
     if (!context) { return; }
     context->setFocusedView(m_initialFocus ? m_initialFocus : this);

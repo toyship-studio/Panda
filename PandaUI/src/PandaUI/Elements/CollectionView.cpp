@@ -80,8 +80,8 @@ public:
 
 protected:
     bool contextMenu(PointerEvent &event) override {
-        // The menu of the cell: no click on it. A menu is a layer of the window.
-        return m_owner->handleContextMenu(m_index, convertToWindow(event.position));
+        // The menu of the cell: no click on it.
+        return m_owner->handleContextMenu(m_index, event.position);
     }
     bool pointerDown(PointerEvent &event) override {
         if (!event.isPrimaryButton()) { return false; } // the other buttons of a mouse do nothing to a cell
@@ -110,20 +110,20 @@ private:
     void applyStyle() {
         const CollectionViewAppearance &a = m_owner->appearance();
         const bool selectable = m_owner->selectionMode() != CollectionSelectionMode::None;
-        surface().setCornerRadius(a.cellRadius);
-        surface().setBorderWidth(m_dropHighlight ? a.dropBorderWidth : 0.f);
-        surface().setBorderColor(a.dropBorder);
+        layer().setCornerRadius(a.cellRadius);
+        layer().setBorderWidth(m_dropHighlight ? a.dropBorderWidth : 0.f);
+        layer().setBorderColor(a.dropBorder);
         if (selectable && m_selected) {
             setBackgroundColor(m_active ? a.selection : a.selectionInactive); // soft plate; brighter in focus
-        } else if (selectable && hasControlState(ControlState::Hovered)) {
+        } else if (selectable && hasState(ControlState::Hovered)) {
             setBackgroundColor(a.hover);
         } else {
             setBackgroundColor(Color(0x00000000));
         }
         if (selectable && m_selected && a.selectionImage) {
-            surface().setBackgroundImage(a.selectionImage);
+            layer().setBackgroundImage(a.selectionImage);
         } else {
-            surface().clearBackgroundImage();
+            layer().clearBackgroundImage();
         }
     }
 
@@ -150,9 +150,9 @@ void CollectionView::setAppearance(const CollectionViewAppearance &appearance) {
     for (auto &entry : m_visibleCells) { entry.second->refreshStyle(); }
 }
 
-CollectionView::CollectionView(std::shared_ptr<CollectionViewLayout> layout)
+CollectionView::CollectionView(std::shared_ptr<CollectionViewLayout> collectionViewLayout)
     : m_appearance(defaultAppearance())
-    , m_layout(std::move(layout)) {
+    , m_layout(std::move(collectionViewLayout)) {
     setScrollDirection(ScrollDirection::Vertical);
     setFocusable(true);             // the collection accepts focus → the arrow keys and the focus ring work
     setContentSize(Size(0.f, 0.f)); // disables auto-adjust: the content size is computed here from the layout
@@ -165,7 +165,7 @@ void CollectionView::setDataSource(CollectionViewDataSource dataSource) {
     reloadData();
 }
 
-void CollectionView::setLayout(std::shared_ptr<CollectionViewLayout> layout) {
+void CollectionView::setCollectionViewLayout(std::shared_ptr<CollectionViewLayout> layout) {
     m_layout = std::move(layout);
     reloadData();
 }
@@ -226,7 +226,7 @@ void CollectionView::setOnContextMenu(ContextMenuCallback callback) {
 
 bool CollectionView::contextMenu(PointerEvent &event) {
     // Asked here when no cell answered, on an empty area: the menu of the background.
-    return handleContextMenu(-1, convertToWindow(event.position));
+    return handleContextMenu(-1, event.position);
 }
 
 void CollectionView::setSelectionMode(CollectionSelectionMode mode) {
@@ -249,7 +249,7 @@ bool CollectionView::viewportChanged() const {
     return viewport.width != m_lastViewport.width || viewport.height != m_lastViewport.height;
 }
 
-void CollectionView::flashIndex(int index) {
+void CollectionView::flashItem(int index) {
     m_pendingFlash = index;
     setNeedsDisplay();
 }
@@ -264,12 +264,12 @@ void CollectionView::update(double deltaTime) {
     if (m_needsReload || viewportChanged() || offsetY != m_lastOffsetY) {
         updateVisibleCells(m_needsReload || viewportChanged());
     }
-    // flashIndex waits for the data and the size, then scrolls to the cell and starts the blink.
+    // flashItem waits for the data and the size, then scrolls to the cell and starts the blink.
     if (m_pendingFlash >= 0 && getFrame().size.height > 0.f) {
         m_flashIndex = m_pendingFlash < m_itemCount ? m_pendingFlash : -1;
         m_pendingFlash = -1;
         m_flashElapsed = 0.0;
-        if (m_flashIndex >= 0) { scrollIndexIntoView(m_flashIndex); }
+        if (m_flashIndex >= 0) { scrollToItem(m_flashIndex); }
     }
     if (m_flashIndex >= 0) {
         m_flashElapsed += deltaTime;
@@ -327,9 +327,9 @@ void CollectionView::updateVisibleCells(bool forceRebuild) {
         cell->setItemIndex(index);
         m_dataSource.configureCell(cell->content(), index);
         cell->setCellSelected(showsSelected(index), isFocused() || (m_flashOn && index == m_flashIndex));
-        cell->setDropHighlight(index == m_dropHighlightIndex);
+        cell->setDropHighlight(index == m_dropHighlight);
         cell->setFrameRect(m_layout->frameForItem(index, viewport));
-        addContentSubview(cell);
+        addSubview(cell);
         m_visibleCells[index] = cell;
     }
     updatePrefetch(first, last);
@@ -364,7 +364,7 @@ std::shared_ptr<CollectionView::Cell> CollectionView::acquireCell() {
 }
 
 void CollectionView::recycle(const std::shared_ptr<Cell> &cell) {
-    getContentView()->removeSubview(cell);
+    removeSubview(cell);
     cell->setCellSelected(false, false);
     m_recyclePool.push_back(cell);
 }
@@ -374,11 +374,11 @@ void CollectionView::handleCellClicked(int index, bool additive) {
 }
 
 void CollectionView::handleCellActivated(int index) {
-    if (m_onActivate) { m_onActivate(index); }
+    if (m_onItemActivated) { m_onItemActivated(*this, index); }
 }
 
-void CollectionView::setOnActivate(std::function<void(int)> callback) {
-    m_onActivate = std::move(callback);
+void CollectionView::setOnItemActivated(ItemActivatedCallback callback) {
+    m_onItemActivated = std::move(callback);
 }
 
 void CollectionView::handleCellClicked(int index, bool additive, bool range) {
@@ -422,29 +422,33 @@ bool CollectionView::beginCellDrag(int index, DragPayload &payload) {
     return !payload.type.empty();
 }
 
-int CollectionView::indexAt(Point position) const {
-    for (const auto &[index, cell] : m_visibleCells) {
-        if (cell && cell->isShown() && cell->getWorldFrame().contains(position)) { return index; }
+int CollectionView::indexForItemAt(Point point) const {
+    if (!m_layout || m_itemCount <= 0) { return -1; }
+    const Size viewport = getFrame().size;
+    int first = 0;
+    int last = -1;
+    m_layout->itemRange(Rect(point, Size(1.f, 1.f)), m_itemCount, viewport, first, last);
+    for (int index = std::max(0, first); index <= std::min(m_itemCount - 1, last); ++index) {
+        if (m_layout->frameForItem(index, viewport).contains(point)) { return index; }
     }
     return -1;
 }
 
-void CollectionView::setDropHighlightIndex(int index) {
-    if (index == m_dropHighlightIndex) { return; }
-    m_dropHighlightIndex = index;
+void CollectionView::setDropHighlightItem(int index) {
+    if (index == m_dropHighlight) { return; }
+    m_dropHighlight = index;
     for (const auto &[cellIndex, cell] : m_visibleCells) {
-        if (cell) { cell->setDropHighlight(cellIndex == m_dropHighlightIndex); }
+        if (cell) { cell->setDropHighlight(cellIndex == m_dropHighlight); }
     }
     setNeedsDisplay();
 }
 
-Rect CollectionView::frameOfIndex(int index) const {
-    const auto it = m_visibleCells.find(index);
-    if (it == m_visibleCells.end() || !it->second || !it->second->isShown()) { return Rect(); }
-    return it->second->convertToWindow(it->second->getWorldFrame());
+Rect CollectionView::frameForItem(int index) const {
+    if (!m_layout || index < 0 || index >= m_itemCount) { return Rect(); }
+    return m_layout->frameForItem(index, getFrame().size);
 }
 
-bool CollectionView::handleContextMenu(int index, Point position) {
+bool CollectionView::handleContextMenu(int index, Point windowPosition) {
     if (!m_onContextMenu) { return false; } // a collection with no menu: the press is a press
     // The menu of an unselected item makes it the selection (as in file managers); index<0 — background.
     if (index >= 0 && m_selectionMode != CollectionSelectionMode::None && !isSelected(index)) {
@@ -454,7 +458,7 @@ bool CollectionView::handleContextMenu(int index, Point position) {
         applySelectionToVisible();
         if (m_onSelectionChanged) { m_onSelectionChanged(*this); }
     }
-    m_onContextMenu(*this, index, position);
+    m_onContextMenu(*this, index, windowPosition);
     return true;
 }
 
@@ -510,7 +514,7 @@ void CollectionView::moveSelection(NavDirection direction, bool extend) {
         next = m_layout->nextIndex(current, direction, m_itemCount, getFrame().size); // the layout decides where to
     }
     m_cursorIndex = next;
-    scrollIndexIntoView(next); // scrolling realizes the cell (virtualization) and applies the selection
+    scrollToItem(next); // scrolling realizes the cell (virtualization) and applies the selection
     if (extend && m_selectionMode == CollectionSelectionMode::Multiple) {
         if (m_anchorIndex < 0) { m_anchorIndex = next; }
         selectRange(m_anchorIndex, next);
@@ -533,24 +537,14 @@ bool CollectionView::revealAccessibilityElement(const std::string &name) {
     for (int index = 0; index < m_itemCount; ++index) {
         if (m_visibleCells.count(index) != 0) { continue; } // it exists already
         if (m_dataSource.titleForItem(index) != name) { continue; }
-        scrollIndexIntoView(index);
+        scrollToItem(index);
         return true;
     }
     return false;
 }
 
-void CollectionView::scrollIndexIntoView(int index) {
-    if (!m_layout || index < 0 || index >= m_itemCount) { return; }
-    const Size viewport = getFrame().size;
-    const Rect itemFrame = m_layout->frameForItem(index, viewport);
-    const float top = itemFrame.origin.y;
-    const float bottom = top + itemFrame.size.height;
-    const float viewTop = getContentOffset().y;
-    if (top < viewTop) {
-        setContentOffset(Point(0.f, top));
-    } else if (bottom > viewTop + viewport.height) {
-        setContentOffset(Point(0.f, bottom - viewport.height));
-    }
+void CollectionView::scrollToItem(int index, bool animated) {
+    if (m_layout && index >= 0 && index < m_itemCount) { scrollRectToVisible(frameForItem(index), animated); }
 }
 
 } // namespace PandaUI

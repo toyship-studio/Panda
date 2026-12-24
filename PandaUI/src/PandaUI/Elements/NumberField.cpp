@@ -139,9 +139,16 @@ void NumberField::setMixed(bool mixed) {
     syncText();
 }
 
-void NumberField::setRange(float minimum, float maximum) {
+void NumberField::setMinimumValue(float minimum) {
     m_minimum = minimum;
+    m_maximum = std::max(m_maximum, minimum);
+    m_value = clampValue(m_value);
+    syncText();
+}
+
+void NumberField::setMaximumValue(float maximum) {
     m_maximum = maximum;
+    m_minimum = std::min(m_minimum, maximum);
     m_value = clampValue(m_value);
     syncText();
 }
@@ -168,7 +175,7 @@ void NumberField::setDecimals(int decimals) {
     syncText();
 }
 
-void NumberField::setStep(float step) {
+void NumberField::setStepValue(float step) {
     m_step = std::max(step, 0.f);
     m_value = clampValue(m_value);
     syncText();
@@ -176,7 +183,6 @@ void NumberField::setStep(float step) {
 
 float NumberField::clampValue(float value) const {
     if (m_step > 0.f) { value = std::round(value / m_step) * m_step; }
-    if (m_maximum <= m_minimum) { return value; }
     return std::clamp(value, m_minimum, m_maximum);
 }
 
@@ -199,9 +205,7 @@ void NumberField::scrub(float pixels, bool coarse, bool fine) {
     if (!m_scrubbing) { beginScrub(); }
     const double unit = m_scrubUnit * (coarse ? 10.0 : fine ? 0.1 : 1.0);
     m_scrubValue += static_cast<double>(pixels) * unit;
-    if (m_maximum > m_minimum) {
-        m_scrubValue = std::clamp(m_scrubValue, static_cast<double>(m_minimum), static_cast<double>(m_maximum));
-    }
+    m_scrubValue = std::clamp(m_scrubValue, static_cast<double>(m_minimum), static_cast<double>(m_maximum));
     // The value lands on round numbers of the size of a pixel's worth: 3.54, not 3.5349998.
     const double quantum = std::pow(10.0, std::floor(std::log10(unit) + 1.0e-9));
     const float value = clampValue(static_cast<float>(std::round(m_scrubValue / quantum) * quantum));

@@ -74,7 +74,7 @@ namespace {
         label->setFont(font);
         label->setTextRole(role);
         label->setNumberOfLines(lines);
-        if (lines == 1) { label->setTextOverflowMode(TextOverflowMode::TailEllipsis); }
+        if (lines == 1) { label->setLineBreakMode(LineBreakMode::ByTruncatingTail); }
         label->layout().setFlexShrink(1.f);
         label->layout().setMinWidth(Length::points(0.f));
         return label;
@@ -105,7 +105,7 @@ namespace {
         tag->layout().setAlignItems(Align::Center);
         tag->layout().setPadding(Edge::Horizontal, 10.f);
         tag->layout().setPadding(Edge::Vertical, 4.f);
-        tag->surface().setCornerRadius(Radius::sm);
+        tag->layer().setCornerRadius(Radius::sm);
         tag->setBackgroundColor(accent ? ThemeColor::accentSoft : ThemeColor::control);
         auto label = std::make_shared<Label>(text);
         label->setFont(Font(kChipFont, FontWeight::Medium));
@@ -149,10 +149,10 @@ PluginCard::PluginCard(const PluginCardActions *actions)
     layout().setAlignItems(Align::Start);
     layout().setGap(16.f);
     layout().setPadding(16.f);
-    surface().setCornerRadius(kCardRadius);
-    surface().setBorderWidth(1.f);
+    layer().setCornerRadius(kCardRadius);
+    layer().setBorderWidth(1.f);
     setBackgroundColor(ThemeColor::surface);
-    surface().setBorderColor(ThemeColor::borderMed);
+    layer().setBorderColor(ThemeColor::borderMed);
 }
 
 void PluginCard::setModel(const PluginCardModel &model) {
@@ -181,12 +181,12 @@ void PluginCard::rebuild() {
     iconBox->layout().setFlexShrink(0.f);
     iconBox->layout().setJustifyContent(Justify::Center);
     iconBox->layout().setAlignItems(Align::Center);
-    iconBox->surface().setCornerRadius(Radius::md);
+    iconBox->layer().setCornerRadius(Radius::md);
     iconBox->setBackgroundColor(ThemeColor::control);
     iconBox->setClipsToBounds(true);
     if (m.icon) {
         auto image = std::make_shared<ImageView>(m.icon);
-        image->setContentMode(ImageContentMode::Fit);
+        image->setContentMode(ImageContentMode::ScaleAspectFit);
         image->layout().setSize(Size(kIconSize, kIconSize));
         iconBox->addSubview(image);
     } else {
@@ -210,11 +210,12 @@ void PluginCard::rebuild() {
     header->addSubview(makeLabel(m.name.empty() ? m.id : m.name, Typo::DialogTitle, TextRole::Primary, 1));
     const bool updateAvailable = m.status == Status::UpdateAvailable || m.status == Status::Updating;
     if (!m.version.empty()) {
-        auto version = makeLabel("v" + m.version, Font::monospaced(15.f), TextRole::Muted, 1);
+        auto version = makeLabel("v" + m.version, Font::monospacedSystemFont(15.f), TextRole::Muted, 1);
         header->addSubview(version);
     }
     if (!m.installedVersion.empty() && (updateAvailable || m.installedVersion != m.version)) {
-        auto installed = makeLabel("installed v" + m.installedVersion, Font::monospaced(15.f), TextRole::Dim, 1);
+        auto installed =
+            makeLabel("installed v" + m.installedVersion, Font::monospacedSystemFont(15.f), TextRole::Dim, 1);
         header->addSubview(installed);
     }
     if (m.status == Status::BuiltIn) { header->addSubview(makeTag("Built in", false)); }
@@ -258,7 +259,7 @@ void PluginCard::rebuild() {
             auto button = makeButton(active ? "✓ " + themeName : themeName, active ? ButtonStyle::AccentOutline : ButtonStyle::Neutral, [this, themeId] {
                 if (m_actions && m_actions->selectTheme) { m_actions->selectTheme(themeId); }
             });
-            button->setSize(ButtonSize::Small);
+            button->setButtonSize(ButtonSize::Small);
             button->setFont(Font(kChipFont));
             themes->addSubview(button);
         }
@@ -267,7 +268,7 @@ void PluginCard::rebuild() {
 
     const bool downloading = m.status == Status::Installing || m.status == Status::Updating;
     if (downloading) {
-        auto progress = std::make_shared<ProgressBar>();
+        auto progress = std::make_shared<ProgressView>();
         progress->layout().setHeight(Length::points(4.f));
         if (m.progress >= 0.f) {
             progress->setProgress(m.progress);
@@ -421,11 +422,11 @@ void PluginsView::addSubviews() {
     searchRow->addSubview(m_searchField);
     m_filterControl = std::make_shared<SegmentedControl>();
     m_filterControl->setSegments({"All", "Installed", "Not Installed"});
-    m_filterControl->setSelectedIndex(0);
+    m_filterControl->setSelectedSegmentIndex(0);
     m_filterControl->layout().setWidth(Length::points(360.f));
     m_filterControl->layout().setFlexShrink(0.f);
     m_filterControl->setOnSelectionChanged([this](SegmentedControl &control) {
-        switch (control.selectedIndex()) {
+        switch (control.selectedSegmentIndex()) {
             case 1: m_filter = Filter::Installed; break;
             case 2: m_filter = Filter::NotInstalled; break;
             default: m_filter = Filter::All; break;
@@ -451,21 +452,21 @@ void PluginsView::addSubviews() {
     m_list->layout().setFlexGrow(1.f);
     m_list->layout().setFlexShrink(1.f);
     m_list->layout().setMinHeight(Length::points(0.f));
-    m_list->getContentView()->layout().setFlexDirection(FlexDirection::Column);
-    m_list->getContentView()->layout().setAlignItems(Align::Stretch);
-    m_list->getContentView()->layout().setGap(12.f);
-    m_list->getContentView()->layout().setPadding(Edge::Bottom, 24.f);
-    m_list->getContentView()->layout().setPadding(Edge::Right, 4.f);
+    m_list->layout().setFlexDirection(FlexDirection::Column);
+    m_list->layout().setAlignItems(Align::Stretch);
+    m_list->layout().setGap(12.f);
+    m_list->layout().setPadding(Edge::Bottom, 24.f);
+    m_list->layout().setPadding(Edge::Right, 4.f);
     addSubview(m_list);
 
     m_cards = makeColumn(12.f);
-    m_list->addContentSubview(m_cards);
+    m_list->addSubview(m_cards);
 
     m_empty = makeLabel("", Typo::Body, TextRole::Muted, 3);
     m_empty->setTextAlignment(TextAlignment::Center);
     m_empty->layout().setPadding(Edge::Vertical, 24.f);
     m_empty->setHidden(true);
-    m_list->addContentSubview(m_empty);
+    m_list->addSubview(m_empty);
 
     m_footer = makeRow(16.f);
     m_footer->layout().setJustifyContent(Justify::Center);
@@ -481,7 +482,7 @@ void PluginsView::addSubviews() {
     });
     m_footer->addSubview(m_retry);
     m_footer->setHidden(true);
-    m_list->addContentSubview(m_footer);
+    m_list->addSubview(m_footer);
 }
 
 void PluginsView::setupLayout() {
@@ -499,7 +500,7 @@ void PluginsView::setupStyle() {
 
 std::shared_ptr<Button> PluginsView::makeChip(const std::string &title, bool selected, std::function<void()> onClick) {
     auto chip = makeButton(title, selected ? ButtonStyle::Accent : ButtonStyle::Neutral, std::move(onClick));
-    chip->setSize(ButtonSize::Small);
+    chip->setButtonSize(ButtonSize::Small);
     chip->setFont(Font(kChipFont, FontWeight::Medium));
     chip->layout().setPadding(Edge::Horizontal, 14.f);
     chip->layout().setPadding(Edge::Vertical, 6.f);

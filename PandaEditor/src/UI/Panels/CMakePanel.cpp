@@ -52,9 +52,11 @@ void CMakePanelView::addSubviews() {
 
     m_config = std::make_shared<SegmentedControl>();
     m_config->setSegments({"Debug", "Release"});
-    m_config->setSelectedIndex(m_builds.scriptsConfig() == Panda::BuildConfig::Release ? 1 : 0);
+    m_config->setSelectedSegmentIndex(m_builds.scriptsConfig() == Panda::BuildConfig::Release ? 1 : 0);
     m_config->setOnSelectionChanged([this](SegmentedControl &config) {
-        m_builds.setScriptsConfig(config.selectedIndex() == 1 ? Panda::BuildConfig::Release : Panda::BuildConfig::Debug);
+        m_builds.setScriptsConfig(
+            config.selectedSegmentIndex() == 1 ? Panda::BuildConfig::Release : Panda::BuildConfig::Debug
+        );
     });
     bar->addSubview(m_config);
 
@@ -111,7 +113,7 @@ void CMakePanelView::addSubviews() {
 
     // What the actions do: shown while there is no output.
     m_help = std::make_shared<Label>(
-        "The C++ scripts of the project: Scripts/<name>.\nBuild compiles them and the editor loads the result. "
+        "The scripts of the project: Scripts/<name>.\nBuild compiles them and the editor loads the result. "
         "Configure runs cmake again — after a source file was added or the toolchain changed. Clean deletes the "
         "build folder; the next Build starts from nothing.\nThe game itself is exported in its own window: File, "
         "Export Game."
@@ -141,7 +143,7 @@ void CMakePanelView::update(double deltaTime) {
 void CMakePanelView::buildStarted() {
     m_log->clear(); // each run starts with a clean output
     m_log->setFolders({m_builds.buildFolder(SCRIPTS), m_builds.folder(SCRIPTS)});
-    m_config->setSelectedIndex(m_builds.scriptsConfig() == Panda::BuildConfig::Release ? 1 : 0);
+    m_config->setSelectedSegmentIndex(m_builds.scriptsConfig() == Panda::BuildConfig::Release ? 1 : 0);
     updateActions();
     showOutput();
 }

@@ -13,9 +13,12 @@ class World;
 // budget for applying the scripts' background tasks.
 namespace ScriptSystem {
 
-    // Classes and fields of the containers — by the manifest: unknown classes are logged, fields
-    // missing from the manifest are removed, new ones get the default, those whose type changed
-    // are reset.
+    // Classes and fields of the containers — by the manifest: unknown classes are logged, a field
+    // the class has and the container has not gets the default, and a value the class has no
+    // field for (there is none of its name, or it is of another type) is dropped. Not while the
+    // loaded scripts are behind their sources (ScriptEngine::isOutdated): the next build may have
+    // the field — a pull brings a script and the worlds that use it together —, so the value is
+    // kept, out of sight, and written to the file of the world as it came (ScriptField::inBuild).
     void syncWithManifest(World &world);
     // Play start: script instances, id binding and passing field values to the DLL.
     void instantiate(World &world);

@@ -37,7 +37,7 @@ void SegmentedControlSection::addSubviews() {
         auto example = std::make_shared<DemoExample>("Two segments", "Often used as a mode switch.");
         auto segmented = std::make_shared<SegmentedControl>();
         segmented->setSegments({"Local", "World"});
-        segmented->setSelectedIndex(1);
+        segmented->setSelectedSegmentIndex(1);
         example->addContent(segmented);
         addSubview(example);
     }
@@ -45,7 +45,7 @@ void SegmentedControlSection::addSubviews() {
         auto example = std::make_shared<DemoExample>("Disabled", "setEnabled(false).");
         auto segmented = std::make_shared<SegmentedControl>();
         segmented->setSegments({"One", "Two", "Three"});
-        segmented->setSelectedIndex(1);
+        segmented->setSelectedSegmentIndex(1);
         segmented->setEnabled(false);
         example->addContent(segmented);
         addSubview(example);

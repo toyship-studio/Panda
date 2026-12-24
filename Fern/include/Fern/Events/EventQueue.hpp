@@ -19,6 +19,11 @@ class EventQueue {
 public:
     EventQueue();
     void reset();
+    // How long ago, in seconds, what is posted from here on happened (Event::time). A platform
+    // says it before it hands over an event of the system, and 0 after it.
+    void setEventAge(double seconds) {
+        m_eventAge = seconds > 0.0 ? seconds : 0.0;
+    }
     // The input events carry the modifier keys held at their moment (Key.hpp, Modifiers): the
     // platform fills them from the state the OS reports with the event.
     // The input of the machine — its mouse, keyboard and touch screen, the files dropped on a
@@ -52,7 +57,12 @@ public:
     }
 
 private:
+    // Every event goes in here: with its moment.
+    template<typename EventType>
+    void write(EventType &event);
+
     Foundation::CommandBuffer m_events;
+    double m_eventAge = 0.0;
     // The paths of the drops of this frame: an event is copied byte for byte into the buffer, so
     // it carries the index of its list. Cleared with the events (reset).
     std::vector<std::vector<std::string>> m_droppedFiles;

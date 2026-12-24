@@ -17,7 +17,7 @@
 #include "Sections/ModalSection.hpp"
 #include "Sections/NumberFieldSection.hpp"
 #include "Sections/OverviewSection.hpp"
-#include "Sections/ProgressBarSection.hpp"
+#include "Sections/ProgressViewSection.hpp"
 #include "Sections/PropertyRowSection.hpp"
 #include "Sections/ScrollViewSection.hpp"
 #include "Sections/SegmentedControlSection.hpp"
@@ -25,10 +25,10 @@
 #include "Sections/SliderSection.hpp"
 #include "Sections/StackViewSection.hpp"
 #include "Sections/StepperSection.hpp"
-#include "Sections/SurfaceSection.hpp"
+#include "Sections/LayerSection.hpp"
 #include "Sections/TextFieldSection.hpp"
 #include "Sections/TextSection.hpp"
-#include "Sections/ToggleSection.hpp"
+#include "Sections/SwitchSection.hpp"
 #include "Sections/TooltipSection.hpp"
 #include "Sections/TreeViewSection.hpp"
 #include "Sections/WindowsSection.hpp"
@@ -66,13 +66,13 @@ void GalleryView::buildSections() {
     m_sections.push_back({"Overview", [this] { return std::make_shared<OverviewSection>(m_host.applyTheme); }});
     m_sections.push_back({"Text & Labels", [] { return std::make_shared<TextSection>(); }});
     m_sections.push_back({"Buttons", [] { return std::make_shared<ButtonsSection>(); }});
-    m_sections.push_back({"Toggle", [] { return std::make_shared<ToggleSection>(); }});
+    m_sections.push_back({"Switch", [] { return std::make_shared<SwitchSection>(); }});
     m_sections.push_back({"Slider", [] { return std::make_shared<SliderSection>(); }});
     m_sections.push_back({"TextField", [] { return std::make_shared<TextFieldSection>(); }});
     m_sections.push_back({"NumberField", [] { return std::make_shared<NumberFieldSection>(); }});
     m_sections.push_back({"Combobox", [] { return std::make_shared<ComboboxSection>(); }});
     m_sections.push_back({"Segmented", [] { return std::make_shared<SegmentedControlSection>(); }});
-    m_sections.push_back({"Progress", [] { return std::make_shared<ProgressBarSection>(); }});
+    m_sections.push_back({"Progress", [] { return std::make_shared<ProgressViewSection>(); }});
     m_sections.push_back({"Tooltip", [] { return std::make_shared<TooltipSection>(); }});
     m_sections.push_back({"Stepper", [] { return std::make_shared<StepperSection>(); }});
     m_sections.push_back({"Drag & Drop", [] { return std::make_shared<DragDropSection>(); }});
@@ -86,7 +86,7 @@ void GalleryView::buildSections() {
     if (m_host.logo) {
         m_sections.push_back({"Image", [this] { return std::make_shared<ImageSection>(m_host.logo); }});
     }
-    m_sections.push_back({"Surface", [] { return std::make_shared<SurfaceSection>(); }});
+    m_sections.push_back({"Layer", [] { return std::make_shared<LayerSection>(); }});
     if (m_host.createTexture) {
         m_sections.push_back({"Skins", [this] { return std::make_shared<SkinsSection>(m_skinAssets); }});
     }
@@ -114,8 +114,8 @@ void GalleryView::addSubviews() {
 
     m_content = std::make_shared<ScrollView>();
     m_content->setScrollDirection(ScrollDirection::Vertical);
-    m_content->getContentView()->layout().setFlexDirection(FlexDirection::Column);
-    m_content->getContentView()->layout().setPadding(Style::PagePadding);
+    m_content->layout().setFlexDirection(FlexDirection::Column);
+    m_content->layout().setPadding(Style::PagePadding);
     addSubview(m_content);
 }
 
@@ -131,8 +131,8 @@ void GalleryView::setupStyle() {
 
 void GalleryView::selectSection(int index) {
     if (index < 0 || index >= static_cast<int>(m_sections.size())) { return; }
-    m_content->getContentView()->removeAllSubviews();
-    m_content->addContentSubview(m_sections[index].make());
+    m_content->removeAllSubviews();
+    m_content->addSubview(m_sections[index].make());
     m_content->setContentOffset(Point(0.f, 0.f));
     m_sidebar->setSelectedIndex(index);
 }

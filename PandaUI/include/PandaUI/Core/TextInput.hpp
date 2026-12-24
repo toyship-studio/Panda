@@ -18,7 +18,8 @@ public:
     // Text the user typed, in UTF-8: it goes in at the caret, over the selection. What the input
     // does not take is left out (a line break in a field of one line). false — nothing went in.
     virtual bool insertText(std::string_view text) = 0;
-    // The caret in the window, as high as its line.
+    // The caret in the coordinates of the view, as high as its line (the caretRect(for:) of a
+    // UITextInput).
     virtual Rect caretRect() const = 0;
 };
 

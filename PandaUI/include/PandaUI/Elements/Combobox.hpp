@@ -25,10 +25,10 @@ class TextField;
 // The look of a combobox: the recessed plate per state (as a text field), the chevron, the font and
 // the geometry; the dropdown card is a popover (Elevation::Popover) with a list.
 struct ComboboxAppearance {
-    SurfaceStyle normal{ThemeColor::input, ThemeColor::borderMed};
-    SurfaceStyle hovered{ThemeColor::input, ThemeColor::borderStrong};
-    SurfaceStyle focused{ThemeColor::input, ThemeColor::focusRing};
-    SurfaceStyle disabled{ThemeColor::inputDeep, ThemeColor::borderMed};
+    LayerStyle normal{ThemeColor::input, ThemeColor::borderMed};
+    LayerStyle hovered{ThemeColor::input, ThemeColor::borderStrong};
+    LayerStyle focused{ThemeColor::input, ThemeColor::focusRing};
+    LayerStyle disabled{ThemeColor::inputDeep, ThemeColor::borderMed};
     ThemeColor chevron = ThemeColor::textDim;
     ThemeColor chevronDisabled = ThemeColor::textDisabled;
     Font font = Font(16.f);
@@ -59,9 +59,12 @@ public:
     }
 
     void setItems(std::vector<std::string> items);
+    const std::vector<std::string> &items() const {
+        return m_items;
+    }
     void addItem(std::string item);
-    void clearItems();
-    int itemCount() const {
+    void removeAllItems();
+    int numberOfItems() const {
         return static_cast<int>(m_items.size());
     }
 
@@ -72,6 +75,9 @@ public:
     std::string selectedText() const; // current item or placeholder
 
     void setPlaceholder(std::string text);
+    const std::string &placeholder() const {
+        return m_placeholder;
+    }
     void setOnSelectionChanged(SelectionChangedCallback callback);
 
     bool keyDown(KeyEvent &event) override; // open: ↑/↓ highlight, Enter — select, Esc — close; closed: ↑/↓ change the selection, Enter — open
@@ -80,15 +86,16 @@ public:
         accessibility.value = selectedText();
         accessibility.atomic = true;
     }
-
-private:
-    class DropdownCard;
-
     void performPrimaryAction() override;
+
+protected:
     void controlStateChanged(ControlState previous, ControlState current) override;
     void themeChanged() override;
     void focusChanged(bool focused) override; // losing focus closes the dropdown; focus border
-    void draw(Rect frame) override;
+    void draw(Rect bounds) override;
+
+private:
+    class DropdownCard;
 
     void openDropdown();
     void filterDropdown(const std::string &query); // the rows of the open list: the items that match

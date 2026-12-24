@@ -1,0 +1,15 @@
+# PandaUI for Rust. The sources of the crate are src/lib.rs, written by hand, and two modules the
+# build of the bindings writes next to it (bindings/rust/generate.py): generated.rs, the API of
+# the library, and runtime.rs, what it stands on. The crate links nothing itself: the program it
+# is a part of is linked with the C ABI of the library (CPandaUI).
+
+[package]
+name = "pandaui"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "PandaUI for Rust: the views, the controls and the animations of the library, over its C ABI."
+publish = false
+
+[lib]
+path = "src/lib.rs"

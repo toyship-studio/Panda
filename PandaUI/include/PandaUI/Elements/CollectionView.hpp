@@ -53,8 +53,8 @@ struct CollectionViewAppearance {
     ThemeColor selection = ThemeColor::selection; // when the collection is focused
     ThemeColor selectionInactive = ThemeColor::selectionInactive;
     ThemeColor hover = ThemeColor::rowHover;
-    SurfaceImage selectionImage;
-    ThemeColor dropBorder = ThemeColor::accent; // "drop into this item" (setDropHighlightIndex)
+    LayerImage selectionImage;
+    ThemeColor dropBorder = ThemeColor::accent; // "drop into this item" (setDropHighlightItem)
     float dropBorderWidth = 1.5f;
 };
 
@@ -63,8 +63,9 @@ public:
     using SelectionChangedCallback = std::function<void(CollectionView &)>;
     // index<0 — the backdrop; the position is of the window: where to show the menu.
     using ContextMenuCallback = std::function<void(CollectionView &, int index, Point windowPosition)>;
+    using ItemActivatedCallback = std::function<void(CollectionView &, int index)>;
 
-    explicit CollectionView(std::shared_ptr<CollectionViewLayout> layout);
+    explicit CollectionView(std::shared_ptr<CollectionViewLayout> collectionViewLayout);
     ~CollectionView() override;
 
     // The look of the collections created from now on (Appearance.hpp).
@@ -75,12 +76,17 @@ public:
     }
 
     void setDataSource(CollectionViewDataSource dataSource);
-    void setLayout(std::shared_ptr<CollectionViewLayout> layout);
+    // Where the items are: a list, a grid, a layout of one's own. (The place of the collection
+    // itself is layout(), as of any view.)
+    void setCollectionViewLayout(std::shared_ptr<CollectionViewLayout> layout);
+    const std::shared_ptr<CollectionViewLayout> &collectionViewLayout() const {
+        return m_layout;
+    }
     void reloadData();     // re-read count, recompute sizes, rebind the visible cells
     void reconfigureItem(int index); // rebind ONE visible cell (the item's data was updated)
     void scrollToBottom(); // scroll to the end (e.g. console after adding rows)
 
-    int itemCount() const {
+    int numberOfItems() const {
         return m_itemCount;
     }
 
@@ -98,19 +104,25 @@ public:
     // The menu was asked for (View::contextMenu: the secondary button, a held finger) on a cell
     // (index) or on the background (index<0).
     void setOnContextMenu(ContextMenuCallback callback);
-    void setOnActivate(std::function<void(int index)> callback); // double-click on a cell
+    void setOnItemActivated(ItemActivatedCallback callback); // double-click on a cell
+    // Scrolls as little as it takes for the item to be in sight, on its way when `animated`.
+    void scrollToItem(int index, bool animated = false);
     // "Here it is": scrolls the item into view and blinks its cell for a moment. The selection is
     // not touched. May follow reloadData in the same frame — applied in the next update.
-    void flashIndex(int index);
-    // The item whose cell is under a point; -1 — none (the background, or outside). The point is
-    // in the coordinates of the collection, as the position of an event it is handed.
-    int indexAt(Point position) const;
-    // The frame of the cell of an item in the window while it is in sight (a popover opens at it);
-    // an empty Rect — the item is out of sight.
-    Rect frameOfIndex(int index) const;
+    void flashItem(int index);
+    // The item at a point of the content, in sight or not (the indexPathForItem(at:) of a
+    // UICollectionView); -1 — none is there. A point of the window has to be over the collection
+    // first (pointInside).
+    int indexForItemAt(Point point) const;
+    // The frame of the cell of an item in the content, in sight or not; a zero one — there is no
+    // such item. In the window, for a popover that opens at the cell: convertRectToView.
+    Rect frameForItem(int index) const;
     // The item a drag would drop into wears the drop border; -1 — none. The drop itself is the
-    // application's (a target above the collection decides by indexAt).
-    void setDropHighlightIndex(int index);
+    // application's (a target above the collection decides by indexForItemAt).
+    void setDropHighlightItem(int index);
+    int dropHighlightItem() const {
+        return m_dropHighlight;
+    }
 
     void update(double deltaTime) override;
     bool keyDown(KeyEvent &event) override; // ↑/↓ — change the selection (when the collection is focused)
@@ -137,11 +149,10 @@ private:
     void handleCellActivated(int index); // double-click → m_onActivate
     bool beginCellDrag(int index, DragPayload &payload); // drag source: build the payload (multi-selection-aware)
     // Selects the item (if index>=0) and calls the callback; false — the collection has no menu.
-    bool handleContextMenu(int index, Point position);
+    bool handleContextMenu(int index, Point windowPosition);
     void applySelectionToVisible();
     void selectRange(int anchor, int target);
     void moveSelection(NavDirection direction, bool extend); // arrow-key navigation (the layout decides where to)
-    void scrollIndexIntoView(int index); // scroll so that the item at index is visible
     bool viewportChanged() const;
     void updatePrefetch(int firstVisible, int lastVisible); // buffer zone diff → prefetch/cancel
 
@@ -151,7 +162,7 @@ private:
     int m_itemCount = 0;
 
     std::unordered_map<int, std::shared_ptr<Cell>> m_visibleCells; // index → visible cell
-    int m_dropHighlightIndex = -1;
+    int m_dropHighlight = -1;                                      // the item with the drop border
     std::vector<std::shared_ptr<Cell>> m_recyclePool;              // free cells available for reuse
 
     CollectionSelectionMode m_selectionMode = CollectionSelectionMode::None;
@@ -159,10 +170,10 @@ private:
     int m_anchorIndex = -1;
     int m_cursorIndex = -1;
     SelectionChangedCallback m_onSelectionChanged;
-    std::function<void(int)> m_onActivate;
+    ItemActivatedCallback m_onItemActivated;
     ContextMenuCallback m_onContextMenu;
 
-    int m_pendingFlash = -1;          // flashIndex: waits for the reload
+    int m_pendingFlash = -1;          // flashItem: waits for the reload
     int m_flashIndex = -1;            // the cell that blinks
     double m_flashElapsed = 0.0;
     bool m_flashOn = false;           // the blink is in its lit phase

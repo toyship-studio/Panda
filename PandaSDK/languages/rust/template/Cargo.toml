@@ -1,0 +1,9 @@
+# The Rust of the project as a workspace, so that cargo and an editor with rust-analyzer work from
+# the root of the project: `cargo check`, `cargo clippy`, `cargo fmt`, and `cargo doc --open` for
+# the API of the engine. The game itself is built by the editor
+# (Scripts/___PROJECTNAME___/CMakeLists.txt). The profiles of the build ([profile.release] and
+# the others) are written here: cargo reads them from the root of a workspace.
+
+[workspace]
+members = ["Scripts/___PROJECTNAME___"]
+resolver = "3"

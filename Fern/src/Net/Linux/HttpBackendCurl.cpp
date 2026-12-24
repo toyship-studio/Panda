@@ -147,7 +147,7 @@ private:
             curl_easy_setopt(easy, CURLOPT_LOW_SPEED_LIMIT, 1L);
             curl_easy_setopt(easy, CURLOPT_LOW_SPEED_TIME, long(timeouts.idleSeconds));
         }
-        if (timeouts.totalSeconds > 0) { curl_easy_setopt(easy, CURLOPT_TIMEOUT_MS, long(timeouts.totalSeconds * 1000)); }
+        // The total time is kept for every backend alike (Client::Impl::runLauncher).
 
         switch (request.method) {
             case Method::Get: break;

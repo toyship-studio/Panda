@@ -29,9 +29,9 @@ void ContextMenuArea::setupLayout() {
 
 void ContextMenuArea::setupStyle() {
     setBackgroundColor(ThemeColor::surfaceVariant);
-    surface().setCornerRadius(Style::CardRadius);
-    surface().setBorderWidth(1.f);
-    surface().setBorderColor(ThemeColor::border);
+    layer().setCornerRadius(Style::CardRadius);
+    layer().setBorderWidth(1.f);
+    layer().setBorderColor(ThemeColor::border);
 }
 
 bool ContextMenuArea::contextMenu(PointerEvent &event) {

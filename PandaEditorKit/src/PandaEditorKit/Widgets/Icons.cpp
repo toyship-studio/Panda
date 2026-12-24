@@ -39,7 +39,7 @@ const IconLibrary &icons() {
 std::shared_ptr<ImageView> makeIcon(const std::string &name, float size, ThemeColor color) {
     auto view = std::make_shared<ImageView>(icons().get(name));
     view->setTintColor(color);
-    view->setContentMode(ImageContentMode::Fit);
+    view->setContentMode(ImageContentMode::ScaleAspectFit);
     view->layout().setSize({size, size});
     view->layout().setFlexShrink(0.f);
     view->setUserInteractionEnabled(false); // the icon is decorative (clicks are caught by the container control)
@@ -58,7 +58,7 @@ IconButton::IconButton(const std::string &iconName, float iconSize, float button
     layout().setFlexShrink(0.f);
     layout().setJustifyContent(Justify::Center);
     layout().setAlignItems(Align::Center);
-    surface().setCornerRadius(Radius::sm);
+    layer().setCornerRadius(Radius::sm);
     m_icon = makeIcon(iconName, iconSize, m_restColor);
     addSubview(m_icon);
     applyStyle();
@@ -88,7 +88,7 @@ void IconButton::setIconColor(ThemeColor rest) {
 }
 
 void IconButton::setIconName(const std::string &name) {
-    if (m_icon) { m_icon->setTexture(icons().get(name)); } // the tint is preserved (set separately by applyStyle)
+    if (m_icon) { m_icon->setImage(icons().get(name)); } // the tint is preserved (set separately by applyStyle)
 }
 
 void IconButton::setFixedColor(ThemeColor color) {
@@ -104,7 +104,7 @@ void IconButton::setActive(bool active) {
 }
 
 void IconButton::setCornerRadius(float radius) {
-    surface().setCornerRadius(radius);
+    layer().setCornerRadius(radius);
 }
 
 void IconButton::describeAccessibility(PandaUI::Accessibility &accessibility) const {
@@ -143,7 +143,7 @@ void IconButton::themeChanged() {
 }
 
 void IconButton::applyStyle() {
-    if (hasControlState(ControlState::Disabled)) {
+    if (hasState(ControlState::Disabled)) {
         setBackgroundColor(Color(0x00000000));
         if (m_icon) { m_icon->setTintColor(ThemeColor::textDisabled); }
         if (m_title) { m_title->setTextColor(ThemeColor::textDisabled); }
@@ -155,7 +155,7 @@ void IconButton::applyStyle() {
         if (m_title) { m_title->setTextColor(ThemeColor::accentText); }
         return;
     }
-    const bool hovered = hasControlState(ControlState::Hovered) || hasControlState(ControlState::Highlighted);
+    const bool hovered = hasState(ControlState::Hovered) || hasState(ControlState::Highlighted);
     setBackgroundColor(hovered ? ThemeColor::control : ThemeColor(Color(0x00000000)));
     const ThemeColor iconColor = m_hasFixedColor ? m_fixedColor : (hovered ? ThemeColor::textPrimary : m_restColor);
     if (m_icon) { m_icon->setTintColor(iconColor); }

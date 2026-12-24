@@ -127,6 +127,42 @@ bool sampleSurface(EntityHandle terrainEntity, float x, float z, float &outHeigh
 - A Bamboo header documents units and conventions for the script author (world coordinates,
   degrees, what a failure returns); the engine side is not visible to projects.
 
+## Other languages
+
+A project is written in C++, C, Swift, Rust or Zig ([Scripting](../scripting.md)), and its
+scripts call the API of a module as they call the core's. Nothing is written per language: when
+the SDK is packaged for the languages, the C form of the API and the modules of Swift and Rust
+are written from the Bamboo headers, the comments of the headers included. The SDK part names
+the headers that are its API in `sdk/bindings.json`:
+
+```json
+{
+    "headers": ["Bamboo/AudioAPI.hpp", "Bamboo/Components/AudioSourceComponentAPI.hpp"],
+    "handles": ["AudioClipHandle"]
+}
+```
+
+- `headers` — every public header of the SDK part. One that is not named stops that build of
+  the SDK with its name (`Bamboo/TerrainAPI.hpp: the header is a part of the library and the
+  rules do not say it`), and so does an SDK part without the file: no language is left without
+  a part of an API because nobody remembered it.
+- `handles` — the types that are a number naming a thing the engine keeps: a handle made with
+  `BAMBOO_ASSET_HANDLE`.
+- Functions of a namespace, enums and structures of public fields need no line: they are taken
+  for what they are. A class held by reference, a value that is more than its fields and what
+  is left out, each with its reason, have lists of their own — the ones of the rules of the
+  core, `PandaSDK/bindings/rules.json` (the keys: `PandaUI/bindings/README.md`, "What is
+  exported").
+- A function is written with the types of Bamboo — numbers, `bool`, texts, enums, handles,
+  `Vec3` and the other structures, a `std::vector` or a `std::optional` of those, a
+  `std::function`. A signature with a type that has no rule (a `std::map`, a template, a type
+  of GLM) stops that build with the name of the member: write it with the types above, which is
+  the better API in C++ too, or leave it out in `exclude` with what a caller of another
+  language does in its place.
+- The everyday build reads none of this. A build for the languages does, and the rules alone
+  are read in seconds ([Build, test and ship](build-and-test.md), "The other languages"): run
+  that after a change of the headers of the SDK part.
+
 ## Components for scripts
 
 A script adds a module component by its registry key — `EntityAPI::addComponent(entity,

@@ -1,8 +1,11 @@
 include("${CMAKE_CURRENT_LIST_DIR}/PandaRuntimeConfig.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/PandaPackage.cmake" OPTIONAL) # panda_package() — modules from sources in game export
-# The functions a project in another language than C++ is built with, a file per language
-# (panda_add_swift_scripts): each asks for its compiler when it is called, not here.
-file(GLOB _PANDA_SDK_LANGUAGES "${CMAKE_CURRENT_LIST_DIR}/languages/*.cmake")
+# The scripts of a project in another language than C++: panda_add_scripts (PandaScripts.cmake)
+# and, a file per language of the package, how the sources of that language become a part of a
+# target (<sdk>/languages/<language>/language.cmake). Each asks for its compiler when it is
+# called, not here: a project in one language never meets the tools of another.
+include("${CMAKE_CURRENT_LIST_DIR}/PandaScripts.cmake")
+file(GLOB _PANDA_SDK_LANGUAGES "${CMAKE_CURRENT_LIST_DIR}/../../../languages/*/language.cmake")
 foreach(_PANDA_SDK_LANGUAGE IN LISTS _PANDA_SDK_LANGUAGES)
     include("${_PANDA_SDK_LANGUAGE}")
 endforeach()

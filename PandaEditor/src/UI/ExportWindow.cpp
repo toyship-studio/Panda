@@ -59,7 +59,7 @@ namespace {
     std::shared_ptr<Button> makeButton(const char *text, ButtonStyle style, const char *id, const char *tooltip) {
         auto button = std::make_shared<Button>(text);
         button->setStyle(style);
-        button->setAccessibilityId(id);
+        button->setAccessibilityIdentifier(id);
         button->setTooltip(tooltip);
         button->layout().setFlexShrink(0.f);
         return button;
@@ -196,7 +196,7 @@ ExportWindowView::ExportWindowView(Panda::EditorLayer &app, std::function<void()
     , m_builds(app.builds())
     , m_onClose(std::move(onClose))
     , m_targets(ProjectBuilds::exportTargets()) {
-    setAccessibilityId("exportWindow");
+    setAccessibilityIdentifier("exportWindow");
     setFocusable(true); // Escape closes the window also with nothing in focus
     setBackgroundColor(ThemeColor::windowBackground);
     layout().setFlexDirection(FlexDirection::Column);
@@ -230,7 +230,7 @@ ExportWindowView::ExportWindowView(Panda::EditorLayer &app, std::function<void()
 
     // What stands in the way of an export, a line each; none — no place taken.
     m_notices = clearPanel();
-    m_notices->setAccessibilityId("notices");
+    m_notices->setAccessibilityIdentifier("notices");
     m_notices->layout().setFlexDirection(FlexDirection::Column);
     m_notices->layout().setFlexShrink(0.f);
     m_notices->layout().setPadding(Edge::Horizontal, Spacing::xl);
@@ -254,9 +254,11 @@ ExportWindowView::ExportWindowView(Panda::EditorLayer &app, std::function<void()
     tabBar->layout().setPadding(Edge::Horizontal, Spacing::xl);
     tabBar->layout().setPadding(Edge::Vertical, Spacing::md);
     m_tabs = std::make_shared<SegmentedControl>();
-    m_tabs->setAccessibilityId("tabs");
+    m_tabs->setAccessibilityIdentifier("tabs");
     m_tabs->setSegments({"Result", "Left Out", "Log"});
-    m_tabs->setOnSelectionChanged([this](SegmentedControl &tabs) { showTab(static_cast<Tab>(tabs.selectedIndex())); });
+    m_tabs->setOnSelectionChanged([this](SegmentedControl &tabs) {
+        showTab(static_cast<Tab>(tabs.selectedSegmentIndex()));
+    });
     tabBar->addSubview(m_tabs);
     addSubview(tabBar);
 
@@ -265,7 +267,7 @@ ExportWindowView::ExportWindowView(Panda::EditorLayer &app, std::function<void()
     buildLeftOut();
     addSubview(m_leftOutView);
     m_log = std::make_shared<BuildLogView>();
-    m_log->setAccessibilityId("log");
+    m_log->setAccessibilityIdentifier("log");
     m_log->layout().setFlexGrow(1.f);
     m_log->layout().setFlexBasis(0.f);
     addSubview(m_log);
@@ -284,7 +286,7 @@ void ExportWindowView::buildChoices(View &parent) {
 
     // For what. The targets are the ones this machine can build.
     m_target = std::make_shared<SegmentedControl>();
-    m_target->setAccessibilityId("target");
+    m_target->setAccessibilityIdentifier("target");
     std::vector<std::string> names;
     int chosen = 0;
     for (size_t i = 0; i < m_targets.size(); i++) {
@@ -292,9 +294,9 @@ void ExportWindowView::buildChoices(View &parent) {
         if (m_targets[i] == m_builds.exportTarget()) { chosen = static_cast<int>(i); }
     }
     m_target->setSegments(std::move(names));
-    if (!m_targets.empty()) { m_target->setSelectedIndex(chosen); }
+    m_target->setSelectedSegmentIndex(chosen);
     m_target->setOnSelectionChanged([this](SegmentedControl &target) {
-        const int index = target.selectedIndex();
+        const int index = target.selectedSegmentIndex();
         if (index < 0 || index >= static_cast<int>(m_targets.size())) { return; }
         m_builds.setExportTarget(m_targets[index]);
         m_shownActions = -1; // the name of the IDE on its button
@@ -303,11 +305,11 @@ void ExportWindowView::buildChoices(View &parent) {
     if (m_targets.size() > 1) { parent.addSubview(std::make_shared<PropertyRow>("Target", m_target, false)); }
 
     m_config = std::make_shared<SegmentedControl>();
-    m_config->setAccessibilityId("configuration");
+    m_config->setAccessibilityIdentifier("configuration");
     m_config->setSegments({"Debug", "Release"});
-    m_config->setSelectedIndex(m_builds.exportConfig() == BuildConfig::Release ? 1 : 0);
+    m_config->setSelectedSegmentIndex(m_builds.exportConfig() == BuildConfig::Release ? 1 : 0);
     m_config->setOnSelectionChanged([this](SegmentedControl &config) {
-        m_builds.setExportConfig(config.selectedIndex() == 1 ? BuildConfig::Release : BuildConfig::Debug);
+        m_builds.setExportConfig(config.selectedSegmentIndex() == 1 ? BuildConfig::Release : BuildConfig::Debug);
         syncGame();
     });
     parent.addSubview(std::make_shared<PropertyRow>("Configuration", m_config, false));
@@ -315,7 +317,7 @@ void ExportWindowView::buildChoices(View &parent) {
     // The Export project of the game — the cmake project the game is built from, with its name,
     // its icon and its signing: a folder of files, shown where files are.
     auto showProject = makeButton("Show in Folder", ButtonStyle::Link, "showExportProject", "The name, the icon, the signing of the game");
-    showProject->setSize(ButtonSize::Small);
+    showProject->setButtonSize(ButtonSize::Small);
     showProject->setOnClick([this](Button &) { m_builds.showFolder(BuildTargetKind::Export); });
     parent.addSubview(std::make_shared<PropertyRow>("Export Project", showProject, false));
 }
@@ -336,7 +338,7 @@ void ExportWindowView::buildActions(View &parent) {
     m_stop->setOnClick([this](Button &button) {
         // A step stops at its next line of output, and a compiler takes its time to go.
         m_builds.cancel();
-        button.setText("Stopping");
+        button.setTitle("Stopping");
         button.setEnabled(false);
     });
     buttons->addSubview(m_stop);
@@ -344,13 +346,13 @@ void ExportWindowView::buildActions(View &parent) {
 
     // How it goes: the three steps, and a bar that moves while one of them runs.
     auto steps = rowPanel(Spacing::lg);
-    steps->setAccessibilityId("steps");
+    steps->setAccessibilityIdentifier("steps");
     static const char *const TITLES[] = {"Cook", "Configure", "Build"};
     for (size_t i = 0; i < m_steps.size(); i++) {
         m_steps[i] = std::make_shared<StepView>(TITLES[i]);
         steps->addSubview(m_steps[i]);
     }
-    m_progress = std::make_shared<ProgressBar>();
+    m_progress = std::make_shared<ProgressView>();
     m_progress->layout().setFlexGrow(1.f);
     m_progress->setHidden(true);
     steps->addSubview(m_progress);
@@ -359,7 +361,7 @@ void ExportWindowView::buildActions(View &parent) {
 
 void ExportWindowView::buildResult() {
     m_resultView = clearPanel();
-    m_resultView->setAccessibilityId("result");
+    m_resultView->setAccessibilityIdentifier("result");
     m_resultView->layout().setFlexDirection(FlexDirection::Column);
     m_resultView->layout().setFlexGrow(1.f);
     m_resultView->layout().setFlexBasis(0.f);
@@ -376,7 +378,7 @@ void ExportWindowView::buildResult() {
     names->layout().setFlexShrink(1.f);
     names->layout().setGap(2.f);
     m_gameTitle = std::make_shared<Label>("");
-    m_gameTitle->setAccessibilityId("game");
+    m_gameTitle->setAccessibilityIdentifier("game");
     m_gameTitle->setFont(Typo::Body.withWeight(FontWeight::Medium));
     names->addSubview(m_gameTitle);
     m_gameDetail = std::make_shared<Label>("");
@@ -398,7 +400,7 @@ void ExportWindowView::buildResult() {
 
     // Its data: where it starts, the pack, what each kind of asset takes.
     m_packText = std::make_shared<Label>("");
-    m_packText->setAccessibilityId("pack");
+    m_packText->setAccessibilityIdentifier("pack");
     m_packText->setFont(Typo::ValueSmall);
     m_packText->setTextRole(TextRole::Secondary);
     m_packText->setNumberOfLines(0);
@@ -421,7 +423,7 @@ void ExportWindowView::buildLeftOut() {
     m_leftOutView->addSubview(m_leftOutText);
 
     m_leftOutList = std::make_shared<CollectionView>(std::make_shared<ListCollectionLayout>(LEFT_OUT_ROW));
-    m_leftOutList->setAccessibilityId("leftOut");
+    m_leftOutList->setAccessibilityIdentifier("leftOut");
     m_leftOutList->setSelectionMode(CollectionSelectionMode::Single);
     m_leftOutList->layout().setFlexGrow(1.f);
     CollectionViewDataSource source;
@@ -436,7 +438,7 @@ void ExportWindowView::buildLeftOut() {
     m_leftOutView->addSubview(m_leftOutList);
 }
 
-void ExportWindowView::contextAttached() {
+void ExportWindowView::didMoveToWindow() {
     Context *context = getContext();
     if (context == nullptr) { return; }
     context->setUnhandledKeyDownHandler([this](const KeyEvent &event) {
@@ -479,7 +481,7 @@ void ExportWindowView::syncChoices() {
                 settings.startWorld = world;
             });
         });
-        well->setAccessibilityId("startWorld");
+        well->setAccessibilityIdentifier("startWorld");
         m_startWorld->removeAllSubviews();
         m_startWorld->addSubview(well);
         setNeedsLayout();
@@ -488,7 +490,6 @@ void ExportWindowView::syncChoices() {
 
     std::vector<std::string> notices;
     bool unsaved = false;
-    if (m_targets.empty()) { notices.emplace_back("The editor exports a game on macOS and on Windows."); }
     if (startWorld.empty()) { notices.emplace_back("No start world: the game has nowhere to start."); }
     {
         const Panda::FileDocumentList files = m_app.documents().list();
@@ -524,7 +525,7 @@ void ExportWindowView::syncChoices() {
         row->addSubview(label);
         if (unsaved && text.rfind("Not saved", 0) == 0) {
             auto save = makeButton("Save All", ButtonStyle::Link, "saveAll", "Save every document");
-            save->setSize(ButtonSize::Small);
+            save->setButtonSize(ButtonSize::Small);
             save->setOnClick([this](Button &) { m_app.documentActions().saveAll(); });
             row->addSubview(save);
         }
@@ -601,7 +602,7 @@ void ExportWindowView::syncRun() {
     }
 
     // What can be pressed. One build at a time: the export waits for a build of the scripts.
-    const bool canStart = !running && !m_targets.empty() && !m_shownStartWorld.empty();
+    const bool canStart = !running && !m_shownStartWorld.empty();
     const int actions = (canStart ? 1 : 0) | (exportRunning ? 2 : 0) | (static_cast<int>(m_builds.exportTarget()) << 2);
     if (actions == m_shownActions) { return; }
     m_shownActions = actions;
@@ -609,9 +610,12 @@ void ExportWindowView::syncRun() {
     m_openIde->setEnabled(canStart);
     m_cook->setEnabled(canStart);
     m_stop->setCollapsed(!exportRunning); // there while there is something to stop
-    m_stop->setText("Stop");
+    m_stop->setTitle("Stop");
     m_stop->setEnabled(true);
-    m_openIde->setText(std::string("Open in ") + ProjectBuilds::exportIdeName(m_builds.exportTarget()));
+    // A target whose project is makefiles has no IDE to open it in.
+    const std::string ide = ProjectBuilds::exportIdeName(m_builds.exportTarget());
+    m_openIde->setCollapsed(ide.empty());
+    m_openIde->setTitle("Open in " + ide);
     m_target->setUserInteractionEnabled(!exportRunning); // a run keeps the target it began with
     m_config->setUserInteractionEnabled(!exportRunning);
     m_progress->setHidden(!exportRunning);
@@ -623,12 +627,12 @@ void ExportWindowView::syncRun() {
 
 void ExportWindowView::syncGame() {
     const ProjectBuilds::BuiltGame game = m_builds.builtGame();
-    const std::string target = m_targets.empty() ? std::string() : ProjectBuilds::exportTargetName(m_builds.exportTarget());
+    const std::string target = ProjectBuilds::exportTargetName(m_builds.exportTarget());
     const std::string what = target + ", " + configName(m_builds.exportConfig());
     std::string title, detail;
     if (game.product.empty()) {
         title = "Not built";
-        detail = m_targets.empty() ? std::string() : what;
+        detail = what;
     } else {
         // A build writes the executable again: its time tells when the size is to be summed again.
         const std::filesystem::path &stamp = game.executable.empty() ? game.product : game.executable;
@@ -660,7 +664,7 @@ void ExportWindowView::readReport() {
         m_packText->setText("Not cooked yet. Cook Only shows what the game would carry.");
         m_leftOutText->setText("Not cooked yet.");
         m_tabs->setSegments({"Result", "Left Out", "Log"});
-        m_tabs->setSelectedIndex(static_cast<int>(m_tab));
+        m_tabs->setSelectedSegmentIndex(static_cast<int>(m_tab));
         m_leftOutList->reloadData();
         return;
     }
@@ -693,7 +697,7 @@ void ExportWindowView::readReport() {
     m_tabs->setSegments(
         {"Result", m_leftOut.empty() ? std::string("Left Out") : "Left Out · " + std::to_string(m_leftOut.size()), "Log"}
     );
-    m_tabs->setSelectedIndex(static_cast<int>(m_tab));
+    m_tabs->setSelectedSegmentIndex(static_cast<int>(m_tab));
     m_leftOutList->clearSelection();
     m_leftOutList->reloadData();
 }
@@ -707,7 +711,9 @@ void ExportWindowView::revealLeftOut(int index) {
 
 void ExportWindowView::showTab(Tab tab) {
     m_tab = tab;
-    if (m_tabs->selectedIndex() != static_cast<int>(tab)) { m_tabs->setSelectedIndex(static_cast<int>(tab)); }
+    if (m_tabs->selectedSegmentIndex() != static_cast<int>(tab)) {
+        m_tabs->setSelectedSegmentIndex(static_cast<int>(tab));
+    }
     const auto show = [](View &view, bool on) { view.setCollapsed(!on); };
     show(*m_resultView, tab == Tab::Result);
     show(*m_leftOutView, tab == Tab::LeftOut);

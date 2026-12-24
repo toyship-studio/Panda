@@ -29,7 +29,7 @@ namespace {
     constexpr float FIELD_MIN_WIDTH = 40.f;
     constexpr float FIELD_FONT_SIZE = 14.f; // mono value (design axis-value 14px)
     // The value starts to the right of the clickable axis letter.
-    const EdgeInsets FIELD_INSETS = EdgeInsets(5.f, AXIS_LABEL_LEFT + AXIS_LABEL_WIDTH + AXIS_LABEL_GAP, 6.f, 5.f);
+    const EdgeInsets FIELD_INSETS = EdgeInsets(5.f, AXIS_LABEL_LEFT + AXIS_LABEL_WIDTH + AXIS_LABEL_GAP, 5.f, 6.f);
     const char *AXIS_LETTERS[3] = {"X", "Y", "Z"};
 
     Color withBrightness(Color c, float factor) {
@@ -116,10 +116,10 @@ namespace {
         void applyStyle() {
             float factor = 1.f;
             float alpha = AXIS_PLATE_ALPHA;
-            if (hasControlState(ControlState::Highlighted)) {
+            if (hasState(ControlState::Highlighted)) {
                 factor = 0.8f;
                 alpha = AXIS_PLATE_ALPHA_PRESSED;
-            } else if (hasControlState(ControlState::Hovered)) {
+            } else if (hasState(ControlState::Hovered)) {
                 factor = 1.2f;
                 alpha = AXIS_PLATE_ALPHA_HOVERED;
             }
@@ -159,12 +159,12 @@ Vector3Field::Vector3Field()
         field->layout().setMinWidth(Length::points(FIELD_MIN_WIDTH));
         // The axis plate is a child of the field panel: the panel clips by the rounded shape of the
         // inner TextField (the same radius), so the plate ends at the field's corners.
-        field->surface().setCornerRadii(TextField::defaultAppearance().cornerRadius);
+        field->layer().setCornerRadii(TextField::defaultAppearance().cornerRadius);
         field->setClipsToBounds(true);
         field->setOnValueChanged([this](NumberField &) {
             if (m_onValueChanged) { m_onValueChanged(*this); }
         });
-        field->setAccessibilityId(AXIS_LETTERS[i]);
+        field->setAccessibilityIdentifier(AXIS_LETTERS[i]);
 
         // The axis letter is an overlay inside the field (on top of the inner TextField).
         auto axis = std::make_shared<AxisLabel>(AXIS_LETTERS[i], axisColors[i], field.get());

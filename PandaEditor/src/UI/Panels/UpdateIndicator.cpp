@@ -65,14 +65,14 @@ UpdateIndicatorView::UpdateIndicatorView(UpdateIndicatorOutput *output)
     column->layout().setGap(2.f);
 
     m_text = std::make_shared<Button>("");
-    m_text->setSize(ButtonSize::Small);
+    m_text->setButtonSize(ButtonSize::Small);
     m_text->setStyle(ButtonStyle::Link);
     m_text->setOnClick([this](Button &) {
         if (m_output && m_model.clickable) { m_output->updateIndicatorDidActivate(); }
     });
     column->addSubview(m_text);
 
-    m_progress = std::make_shared<ProgressBar>();
+    m_progress = std::make_shared<ProgressView>();
     m_progress->layout().setHeight(Length::points(3.f));
     m_progress->layout().setMargin(Edge::Horizontal, 8.f);
     m_progress->setHidden(true);
@@ -80,7 +80,7 @@ UpdateIndicatorView::UpdateIndicatorView(UpdateIndicatorOutput *output)
     addSubview(column);
 
     m_dismiss = std::make_shared<Button>("×");
-    m_dismiss->setSize(ButtonSize::Small);
+    m_dismiss->setButtonSize(ButtonSize::Small);
     m_dismiss->setStyle(ButtonStyle::Link);
     m_dismiss->setOnClick([this](Button &) {
         if (m_output) { m_output->updateIndicatorDidDismiss(); }
@@ -100,7 +100,7 @@ void UpdateIndicatorView::applyModel() {
     const bool hidden = m_model.kind == UpdateIndicatorKind::Hidden;
     setHidden(hidden);
     if (hidden) { return; }
-    m_text->setText(m_model.text);
+    m_text->setTitle(m_model.text);
     m_text->setEnabled(m_model.clickable);
     // The ready update is the one state that asks for a click: it stands out.
     m_text->setStyle(m_model.kind == UpdateIndicatorKind::Ready ? ButtonStyle::AccentOutline : ButtonStyle::Link);

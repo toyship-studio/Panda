@@ -42,6 +42,10 @@ namespace Internal {
         s_scheduler->cancelAll();
     }
 
+    bool isCurrentContext(const Context *context) {
+        return context != nullptr && PandaAsync::currentContext() == context;
+    }
+
     void waitAllJobs() {
         if (s_scheduler == nullptr) { return; }
         // Destroying the scheduler stops and joins the workers and discards the pending
@@ -54,6 +58,10 @@ namespace Internal {
     }
 
 } // namespace Internal
+
+JobHandle run(JobDesc desc, std::function<void(Context &)> work, std::function<void()> complete) {
+    return Internal::scheduler().submit(Internal::toSchedulerDesc(desc), std::move(work), std::move(complete));
+}
 
 void cancelAll() {
     Internal::cancelAllJobs();

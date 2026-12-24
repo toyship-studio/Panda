@@ -1,5 +1,6 @@
 {
     "name": "___PROJECTNAME___",
+    "language": "___LANGUAGE___",
     "startWorld": "Assets/world.world",
     "shaderFeatures": ["lights", "lamps", "shadows", "environment"],
     "mcp": {

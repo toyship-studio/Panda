@@ -96,7 +96,7 @@ void EditorMenuBar::rebuild() {
         fileMenu.addSeparator();
         // Into the folder the Content Browser shows; dropping files onto the window does the same.
         item(fileMenu, "Import Files", "file.import");
-        item(fileMenu, "Show C++ Project", "file.showCppProject");
+        item(fileMenu, "Show Script Project", "file.showScriptProject");
         item(fileMenu, "Close Tab", "tab.close");
         item(fileMenu, "Close Project", "file.closeProject");
         fileMenu.addSeparator();

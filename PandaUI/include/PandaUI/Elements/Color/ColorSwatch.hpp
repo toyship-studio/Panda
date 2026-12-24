@@ -16,8 +16,10 @@ public:
         return m_color;
     }
 
-private:
+protected:
     void themeChanged() override;
+
+private:
     void apply();
 
     Color m_color;

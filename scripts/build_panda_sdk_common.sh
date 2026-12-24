@@ -34,13 +34,14 @@ panda_build_sdk() {
     fi
     local host_build_dir="$build_prefix-$host_platform"
     # The SDK libraries carry no editor code (PANDA_EDITOR_API, the root CMakeLists).
-    # PANDA_SDK_BINDINGS=swift (or c) packages the bindings of PandaUI for a project in another
-    # language (context/bindings.md); without it the package has none, also after a run with it.
+    # PANDA_SDK_LANGUAGES=all (or a list: "c;swift;rust;zig") packages what a project in another
+    # language than C++ is built from (context/bindings.md); without it the package is for C++
+    # alone, also after a run with it.
     cmake -S "$root" -B "$host_build_dir" \
         -DCMAKE_BUILD_TYPE="$configuration" \
         -DPANDA_SHADER_BACKEND="$host_backend" \
         -DPANDA_EDITOR_API=OFF \
-        -DPANDAUI_BINDINGS="${PANDA_SDK_BINDINGS:-}" \
+        -DPANDA_SDK_LANGUAGES="${PANDA_SDK_LANGUAGES:-}" \
         -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 
     local PANDA_BUILD_CACHE="$host_build_dir/CMakeCache.txt"
@@ -82,6 +83,7 @@ panda_build_sdk() {
                 -DPANDA_SHADER_BACKEND="${PANDA_IOS_SHADER_BACKEND:-Metal}" \
                 -DPANDA_SHADER_TOOL="$shader_tool" \
                 -DPANDA_EDITOR_API=OFF \
+                -DPANDA_SDK_LANGUAGES="${PANDA_SDK_LANGUAGES:-}" \
                 -DBIN_DIRECTORY="$bin_dir" \
                 -DCMAKE_XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH=NO \
                 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON

@@ -1,0 +1,460 @@
+#pragma once
+
+// What the functions of the adapter (@MODULE@.cpp, written by generate.py) are made of: the
+// reference a C caller holds, the checks of what it passes, the error a failed call leaves.
+// Written by bindings/c/generate.py from src/Runtime.hpp.in, under the names of this library;
+// not edited by hand.
+
+#include "@HEADER@"
+
+#include <cstddef>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <new>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace @MODULE@ {
+
+// Why a call did not do its work. Thrown inside the adapter and caught at its edge (failed()):
+// no exception leaves a function of the C ABI.
+struct Failure {
+    @ERROR@ code;
+    std::string message;
+};
+
+// One owner of an object of the library: what a reference of the C ABI points at. Every class of
+// a hierarchy has the box of its root, so a reference to a label is a reference to a view.
+template<typename Root>
+struct Box {
+    std::shared_ptr<Root> object;
+};
+
+template<typename Root, typename Handle>
+const Box<Root> &boxOf(const Handle *reference, const char *name) {
+    if (reference == nullptr) { throw Failure{@ERROR_NULL_ARGUMENT@, std::string("'") + name + "' is null"}; }
+    return *reinterpret_cast<const Box<Root> *>(reference);
+}
+
+// An object of the caller may own an object of the library: its peer — an object of a language
+// whose objects are counted, of a class derived from a class of the library. The reference of such
+// an object is a part of the object itself: `box.object` names the object and owns nothing.
+// Whatever of the library holds the object holds the peer instead (`retain` when the first owner
+// takes it, `release` when the last lets it go), and the peer lets the object go when nothing
+// holds the peer any more. So neither is there without the other, and neither holds the other for
+// ever.
+template<typename Root>
+struct PeerBox {
+    Box<Root> box;
+    void *peer = nullptr;
+    void (*retain)(void *peer) = nullptr;
+    void (*release)(void *peer) = nullptr;
+};
+
+// What an object that may have a peer is besides its class: the objects the adapter makes of the
+// classes a caller derives from.
+template<typename Root>
+struct Peered {
+    PeerBox<Root> peerBox;
+};
+
+// Whether a reference is the one of an object a peer owns.
+template<typename Root>
+bool ofPeer(const Box<Root> &box) {
+    return box.object != nullptr && box.object.use_count() == 0;
+}
+
+// The peer of an object that has one.
+template<typename Root>
+const PeerBox<Root> *peerOf(Root &object) {
+    if constexpr (std::is_polymorphic_v<Root>) {
+        const auto *peered = dynamic_cast<const Peered<Root> *>(&object);
+        return peered != nullptr && peered->peerBox.peer != nullptr ? &peered->peerBox : nullptr;
+    } else {
+        return nullptr;
+    }
+}
+
+// An owner of an object the library names by its address, for what keeps the object: null when
+// nothing owns it. Of an object a peer owns the first owner holds the peer and the last lets it
+// go — a weak reference of the library to such an object (weak_from_this) lasts as long as they
+// do, not as long as the object.
+template<typename Root>
+std::shared_ptr<Root> ownerOf(Root &object) {
+    static_assert(
+        std::is_base_of_v<std::enable_shared_from_this<Root>, Root>,
+        "an object the library hands out by its address has to know its owner (std::enable_shared_from_this)"
+    );
+    std::shared_ptr<Root> owner = object.weak_from_this().lock();
+    if (owner != nullptr) { return owner; }
+    const PeerBox<Root> *peer = peerOf(object);
+    if (peer == nullptr) { return nullptr; }
+    void *held = peer->peer;
+    void (*release)(void *peer) = peer->release;
+    peer->retain(held);
+    // Should the owner not be made, the peer is let go as it would be with it.
+    return std::shared_ptr<Root>(&object, [held, release](Root *) { release(held); });
+}
+
+// An owner of the object of a reference.
+template<typename Root>
+std::shared_ptr<Root> owner(const Box<Root> &box) {
+    if constexpr (std::is_base_of_v<std::enable_shared_from_this<Root>, Root>) {
+        if (ofPeer(box)) { return ownerOf(*box.object); }
+    }
+    return box.object;
+}
+
+// The object of a reference as the class the function is declared for. A reference a caller
+// cast from another class is an error of the call, not a crash.
+template<typename Class, typename Root, typename Handle>
+std::shared_ptr<Class> shared(const Handle *reference, const char *name, const char *className) {
+    const Box<Root> &box = boxOf<Root>(reference, name);
+    std::shared_ptr<Class> object = ofPeer(box) ? std::dynamic_pointer_cast<Class>(owner(box)) : std::dynamic_pointer_cast<Class>(box.object);
+    if (object == nullptr) {
+        throw Failure{@ERROR_INVALID_ARGUMENT@, std::string("'") + name + "' is not a reference to a " + className};
+    }
+    return object;
+}
+
+template<typename Class, typename Root, typename Handle>
+Class &object(const Handle *reference, const char *name, const char *className) {
+    Class *object = dynamic_cast<Class *>(boxOf<Root>(reference, name).object.get());
+    if (object == nullptr) {
+        throw Failure{@ERROR_INVALID_ARGUMENT@, std::string("'") + name + "' is not a reference to a " + className};
+    }
+    return *object;
+}
+
+// The same for a reference that may be null: no object then.
+template<typename Class, typename Root, typename Handle>
+Class *objectIfAny(const Handle *reference, const char *name, const char *className) {
+    return reference != nullptr ? &object<Class, Root>(reference, name, className) : nullptr;
+}
+
+template<typename Class, typename Root, typename Handle>
+std::shared_ptr<Class> sharedIfAny(const Handle *reference, const char *name, const char *className) {
+    return reference != nullptr ? shared<Class, Root>(reference, name, className) : nullptr;
+}
+
+// A reference the caller owns from now on.
+template<typename Handle, typename Root, typename Class>
+Handle *given(const std::shared_ptr<Class> &object) {
+    if (object == nullptr) { throw Failure{@ERROR_FAILED@, "the library gave no object where it promises one"}; }
+    return reinterpret_cast<Handle *>(new Box<Root>{object});
+}
+
+// The same where the library may have no object to give: null then.
+template<typename Handle, typename Root, typename Class>
+Handle *givenOrNone(const std::shared_ptr<Class> &object) {
+    return object != nullptr ? reinterpret_cast<Handle *>(new Box<Root>{object}) : nullptr;
+}
+
+// One more reference to the object of a reference, for the caller.
+template<typename Handle, typename Root>
+Handle *retained(const Handle *reference, const char *name) {
+    return given<Handle, Root>(owner(boxOf<Root>(reference, name)));
+}
+
+// A reference of the caller is no more. The one of an object a peer owns is not the caller's to
+// let go: the peer lets the object go.
+template<typename Root, typename Handle>
+void released(Handle *reference, const char *name) {
+    if (reference == nullptr) { return; }
+    auto *box = reinterpret_cast<Box<Root> *>(reference);
+    if (ofPeer(*box)) {
+        throw Failure{@ERROR_INVALID_ARGUMENT@, std::string("'") + name + "' is the reference of an object its peer owns: the peer lets the object go"};
+    }
+    delete box;
+}
+
+// A reference a callback returned: the library owns it from now on, and lets it go here. Null is
+// no object.
+template<typename Class, typename Root, typename Handle>
+std::shared_ptr<Class> adopted(Handle *reference, const char *name, const char *className) {
+    if (reference == nullptr) { return nullptr; }
+    auto *given = reinterpret_cast<Box<Root> *>(reference);
+    // The reference of an object a peer owns is a part of the object: an owner is taken of it.
+    std::unique_ptr<Box<Root>> box(ofPeer(*given) ? new Box<Root>{owner(*given)} : given);
+    std::shared_ptr<Class> object = std::dynamic_pointer_cast<Class>(box->object);
+    if (object == nullptr) {
+        throw Failure{@ERROR_INVALID_ARGUMENT@, std::string(name) + " is not a reference to a " + className};
+    }
+    return object;
+}
+
+// The same where the library takes the object by its address (what a method of a table returns
+// for `View *hitTest`): it keeps no owner of the object, so one that nothing else holds is none.
+template<typename Class, typename Root, typename Handle>
+Class *adoptedAddress(Handle *reference, const char *name, const char *className) {
+    const std::shared_ptr<Class> object = adopted<Class, Root>(reference, name, className);
+    return object.use_count() > 1 ? object.get() : nullptr;
+}
+
+// The same for an object the library names by its address: null when there is none.
+template<typename Handle, typename Root, typename Class>
+Handle *givenIfAny(Class *object) {
+    static_assert(
+        std::is_base_of_v<std::enable_shared_from_this<Root>, Root>,
+        "an object the library hands out by its address has to know its owner (std::enable_shared_from_this)"
+    );
+    if (object == nullptr) { return nullptr; }
+    std::shared_ptr<Root> owner = ownerOf(static_cast<Root &>(*object));
+    return owner != nullptr ? reinterpret_cast<Handle *>(new Box<Root>{std::move(owner)}) : nullptr;
+}
+
+// A reference lent to a callback for the time of its call: the callback takes another to keep
+// the object. An object nothing of the library owns has none to lend — but for one a peer owns,
+// whose reference is a part of it.
+template<typename Root>
+class Lent {
+public:
+    template<typename Class>
+    explicit Lent(Class &object)
+        : m_box{static_cast<Root &>(object).weak_from_this().lock()} {
+        static_assert(
+            std::is_base_of_v<std::enable_shared_from_this<Root>, Root>,
+            "an object a callback is called with has to know its owner (std::enable_shared_from_this)"
+        );
+        if (m_box.object == nullptr) {
+            if (const PeerBox<Root> *peer = peerOf(static_cast<Root &>(object))) { m_lent = &peer->box; }
+        }
+    }
+
+    // The same for an object whose peer, if it has one, is at hand: a method of its table is called.
+    Lent(Root &object, const PeerBox<Root> &peer) {
+        if (peer.peer != nullptr) {
+            m_lent = &peer.box;
+        } else {
+            m_box.object = object.weak_from_this().lock();
+        }
+    }
+
+    Lent(const Lent &) = delete;
+    Lent &operator=(const Lent &) = delete;
+
+    template<typename Handle>
+    Handle *as() {
+        return reinterpret_cast<Handle *>(const_cast<Box<Root> *>(m_lent));
+    }
+
+private:
+    Box<Root> m_box;
+    const Box<Root> *m_lent = &m_box;
+};
+
+// A value of the library behind a reference: a copy the caller owns.
+template<typename Class, typename Handle>
+const Class &value(const Handle *reference, const char *name) {
+    if (reference == nullptr) { throw Failure{@ERROR_NULL_ARGUMENT@, std::string("'") + name + "' is null"}; }
+    return *reinterpret_cast<const Class *>(reference);
+}
+
+template<typename Class, typename Handle>
+Class &mutableValue(Handle *reference, const char *name) {
+    return const_cast<Class &>(value<Class>(reference, name));
+}
+
+template<typename Handle, typename Class>
+Handle *copied(const Class &value) {
+    return reinterpret_cast<Handle *>(new Class(value));
+}
+
+// A value that may be absent: null is none, on the way in and on the way out.
+template<typename Class, typename Handle>
+std::optional<Class> valueIfAny(const Handle *reference, const char *) {
+    return reference != nullptr ? std::optional<Class>(*reinterpret_cast<const Class *>(reference)) : std::nullopt;
+}
+
+template<typename Handle, typename Class>
+Handle *copiedIfAny(const std::optional<Class> &value) {
+    return value.has_value() ? reinterpret_cast<Handle *>(new Class(*value)) : nullptr;
+}
+
+// The same for what the library has or has not, handed out by its address.
+template<typename Handle, typename Class>
+Handle *copiedIfAny(const Class *value) {
+    return value != nullptr ? reinterpret_cast<Handle *>(new Class(*value)) : nullptr;
+}
+
+// An object the library owns and lends: the caller holds its address and nothing of it. `alive`
+// is what the library says of that address now — one whose owner is gone is an error of the call.
+template<typename Class, typename Handle>
+Class &lent(Handle *reference, bool alive, const char *name, const char *className) {
+    if (reference == nullptr) { throw Failure{@ERROR_NULL_ARGUMENT@, std::string("'") + name + "' is null"}; }
+    if (!alive) {
+        throw Failure{@ERROR_INVALID_ARGUMENT@, std::string("'") + name + "' is a " + className + " that is no more: what owned it is gone"};
+    }
+    return *reinterpret_cast<Class *>(const_cast<std::remove_const_t<Handle> *>(reference));
+}
+
+template<typename Class, typename Handle>
+Class *lentIfAny(Handle *reference, bool alive, const char *name, const char *className) {
+    return reference != nullptr ? &lent<Class>(reference, alive, name, className) : nullptr;
+}
+
+// The text a caller passes: its bytes and their count.
+std::string text(const char *bytes, size_t length, const char *name);
+// The text a call returns: the caller releases it (@STRING_RELEASE@). A text the library
+// gives as a pointer may be null: an empty string then.
+@STRING@ string(std::string_view text);
+inline @STRING@ string(const std::string &text) {
+    return string(std::string_view(text));
+}
+inline @STRING@ string(const char *text) {
+    return string(text != nullptr ? std::string_view(text) : std::string_view());
+}
+// The text a callback returned (@STRING_CREATE@): copied, and released here.
+std::string taken(@STRING@ string);
+// A text the library keeps by its address (`const char *`): kept for the life of the program, once
+// for every different text.
+const char *kept(std::string text);
+
+// The place a caller gives for a value the call reads and writes: it has to be there.
+template<typename Value>
+void place(const Value *pointer, const char *name) {
+    if (pointer == nullptr) { throw Failure{@ERROR_NULL_ARGUMENT@, std::string("'") + name + "' is null"}; }
+}
+
+// The list a call returns: its items in the form of C, in memory the caller releases
+// (@LIST_RELEASE@). A list without items has no memory.
+template<typename List, typename Items, typename Convert>
+List list(const Items &items, Convert convert) {
+    List result{nullptr, 0};
+    using Item = std::remove_pointer_t<decltype(result.items)>;
+    size_t count = 0;
+    for (auto iterator = items.begin(); iterator != items.end(); ++iterator) { count++; }
+    if (count == 0) { return result; }
+    result.items = static_cast<Item *>(std::malloc(count * sizeof(Item)));
+    if (result.items == nullptr) { throw std::bad_alloc(); }
+    for (const auto &item : items) { result.items[result.count++] = convert(item); }
+    return result;
+}
+
+// The same for a list of texts: the strings are a part of the memory of the items, released
+// with them.
+template<typename List, typename Items>
+List strings(const Items &items) {
+    List result{nullptr, 0};
+    size_t count = 0, bytes = 0;
+    for (const auto &item : items) {
+        count++;
+        bytes += std::string_view(item).size() + 1;
+    }
+    if (count == 0) { return result; }
+    char *memory = static_cast<char *>(std::malloc(count * sizeof(@STRING@) + bytes));
+    if (memory == nullptr) { throw std::bad_alloc(); }
+    result.items = reinterpret_cast<@STRING@ *>(memory);
+    char *cursor = memory + count * sizeof(@STRING@);
+    for (const auto &item : items) {
+        std::string_view text(item);
+        std::memcpy(cursor, text.data(), text.size());
+        cursor[text.size()] = '\0';
+        result.items[result.count++] = @STRING@{cursor, text.size()};
+        cursor += text.size() + 1;
+    }
+    return result;
+}
+
+// The same for a list of what the caller owns one by one — references, copies of values:
+// `make` gives one, or null where the library has none to give (left out), `drop` takes one back
+// when the list could not be made whole.
+template<typename List, typename Items, typename Make, typename Drop>
+List owned(const Items &items, Make make, Drop drop) {
+    List result{nullptr, 0};
+    using Item = std::remove_pointer_t<decltype(result.items)>;
+    size_t count = 0;
+    for (auto iterator = items.begin(); iterator != items.end(); ++iterator) { count++; }
+    if (count == 0) { return result; }
+    result.items = static_cast<Item *>(std::malloc(count * sizeof(Item)));
+    if (result.items == nullptr) { throw std::bad_alloc(); }
+    try {
+        for (const auto &item : items) {
+            Item made = make(item);
+            if (made != nullptr) { result.items[result.count++] = made; }
+        }
+    } catch (...) {
+        for (size_t index = 0; index < result.count; index++) { drop(result.items[index]); }
+        std::free(result.items);
+        throw;
+    }
+    if (result.count == 0) {
+        std::free(result.items);
+        result.items = nullptr;
+    }
+    return result;
+}
+
+// The list a caller passes: its items in the form of the library.
+template<typename Item, typename Given, typename Convert>
+std::vector<Item> items(const Given *given, size_t count, const char *name, Convert convert) {
+    if (given == nullptr && count != 0) {
+        throw Failure{@ERROR_NULL_ARGUMENT@, std::string("'") + name + "' is null and has a count"};
+    }
+    std::vector<Item> result;
+    result.reserve(count);
+    for (size_t index = 0; index < count; index++) { result.push_back(convert(given[index])); }
+    return result;
+}
+
+// The numbers a caller lends for the time of a call, where they are: what a std::span of the
+// library reads.
+template<typename Item>
+std::span<const Item> span(const Item *given, size_t count, const char *name) {
+    if (given == nullptr && count != 0) {
+        throw Failure{@ERROR_NULL_ARGUMENT@, std::string("'") + name + "' is null and has a count"};
+    }
+    return std::span<const Item>(given, count);
+}
+
+// The path of a file and its text: UTF-8 on every system.
+inline std::filesystem::path pathOf(const std::string &text) {
+    return std::filesystem::path(std::u8string(text.begin(), text.end()));
+}
+inline std::string pathText(const std::filesystem::path &path) {
+    const std::u8string text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
+
+// What a callback the library keeps was given with. `release` is called once: when the last
+// copy of the function that calls the callback goes — replaced, removed, or with what held it.
+struct Kept {
+    void *context;
+    void (*release)(void *context);
+
+    Kept(void *context, void (*release)(void *context))
+        : context(context)
+        , release(release) {}
+    Kept(const Kept &) = delete;
+    Kept &operator=(const Kept &) = delete;
+    ~Kept() {
+        if (release != nullptr) { release(context); }
+    }
+};
+
+// Called before anything of the call is checked: whatever stops the call, the callback is released.
+std::shared_ptr<Kept> keep(void *context, void (*release)(void *context));
+
+// Called in the catch of a function of the C ABI: what is being thrown becomes the error of the
+// thread, unless an earlier one has not been taken yet.
+void failed(const char *function) noexcept;
+
+// Called first in every function of the C ABI. A library built to say which of its functions a
+// program calls (PANDAUI_BINDINGS_TRACE) writes the name of a function when it is called for the
+// first time, a line of the file the environment variable PANDAUI_BINDINGS_TRACE names; without
+// the variable it writes nothing. Any other build has nothing here, and pays nothing.
+#if defined(PANDAUI_BINDINGS_TRACE)
+void entered(const char *function) noexcept;
+#else
+inline void entered(const char *) noexcept {}
+#endif
+
+} // namespace @MODULE@

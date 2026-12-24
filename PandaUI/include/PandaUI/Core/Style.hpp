@@ -17,7 +17,7 @@ namespace Radius {
     inline constexpr float sm = 4.f;      // buttons, inputs, list rows, menu items, chips, section headers
     inline constexpr float md = 6.f;      // small plates: previews, the transport capsule, a drag ghost
     inline constexpr float lg = 8.f;      // floating surfaces and cards: popovers, menus, tooltips, dialogs
-    inline constexpr float full = 9999.f; // pills: toggles, sliders, progress bars
+    inline constexpr float full = 9999.f; // pills: switches, sliders, progress views
 } // namespace Radius
 
 namespace Spacing {
@@ -31,7 +31,7 @@ namespace Spacing {
 
 // The motion scale: how long a change takes on the screen and how it gets there. What the library
 // animates goes by one of these, so the controls move as one family; an appearance may name another
-// (ToggleAppearance::animation), and the changes of a program are shown by any (animate()).
+// (SwitchAppearance::animation), and the changes of a program are shown by any (animate()).
 namespace Motion {
     // A small thing answering a press or the pointer: a knob, a tooltip, a menu.
     inline constexpr Animation quick = Animation::easeOut(0.12f);

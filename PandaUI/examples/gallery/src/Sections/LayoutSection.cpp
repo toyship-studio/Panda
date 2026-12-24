@@ -19,7 +19,7 @@ std::shared_ptr<Panel> LayoutSection::makeBlock(float width, float height) const
     auto block = std::make_shared<Panel>();
     block->layout().setSize({width, height});
     block->setBackgroundColor(ThemeColor::accent);
-    block->surface().setCornerRadius(Radius::sm);
+    block->layer().setCornerRadius(Radius::sm);
     return block;
 }
 

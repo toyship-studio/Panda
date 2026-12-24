@@ -88,13 +88,14 @@ void TextSection::addSubviews() {
         addSubview(example);
     }
     {
-        auto example = std::make_shared<DemoExample>("Ellipsis", "numberOfLines = 1 + TailEllipsis in a narrow block.");
+        auto example =
+            std::make_shared<DemoExample>("Ellipsis", "numberOfLines = 1 + ByTruncatingTail in a narrow block.");
         auto box = std::make_shared<Panel>();
         box->layout().setWidth(Length::points(220.f));
         box->setBackgroundColor(Color(0x00000000));
         auto label = makeText("A very long line that does not fit and is cut off with an ellipsis", Style::BodyFont, TextRole::Primary);
         label->setNumberOfLines(1);
-        label->setTextOverflowMode(TextOverflowMode::TailEllipsis);
+        label->setLineBreakMode(LineBreakMode::ByTruncatingTail);
         label->layout().setFlexGrow(1.f);
         box->addSubview(label);
         example->addContent(box);

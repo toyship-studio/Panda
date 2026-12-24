@@ -3,6 +3,7 @@
 #include "Bamboo/Base.hpp"
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace Bamboo::TextureAPI {
@@ -19,8 +20,8 @@ struct TexturePixelsRGBA8 {
 
 TexturePixelsRGBA8 readPixelsRGBA8(TextureHandle handle);
 
-// Full-pixel upload into a runtime texture (AssetManagerAPI::createTextureRGBA8);
-// sizeBytes must be width*height*4.
-void updateRGBA8(TextureHandle handle, const void *pixels, uint32_t sizeBytes);
+// Full-pixel upload into a runtime texture (AssetManagerAPI::createTextureRGBA8): width*height*4
+// bytes. Another count is refused.
+void updateRGBA8(TextureHandle handle, std::span<const uint8_t> pixels);
 
 } // namespace Bamboo::TextureAPI

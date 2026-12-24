@@ -70,6 +70,12 @@ void installMainMenu(NSApplication *application) {
 }
 
 void bootstrapCocoaApplication(void **delegateOut, void **helperOut) {
+    // The windows of a Fern program are made by its code, so the state AppKit keeps of them is never used. Ignoring
+    // it also takes away the alert of a launch after a crash ("... unexpectedly quit while reopening windows"): it
+    // is modal, comes before the first frame and stops a program nobody watches. A default of the registration
+    // domain: nothing is written to the settings of the user, who may still say otherwise.
+    [[NSUserDefaults standardUserDefaults] registerDefaults:@{@"ApplePersistenceIgnoreState" : @YES}];
+
     MainHelper *helper = [[MainHelper alloc] init];
     [NSThread detachNewThreadSelector:@selector(doNothing:) toTarget:helper withObject:nil];
 
@@ -152,6 +158,16 @@ void OSX_System::disposeWindow(Window *window) {
     m_windows.erase(std::remove(m_windows.begin(), m_windows.end(), window), m_windows.end());
 }
 
+// Hands an event of the system to the application. What it posts happened when the system noted
+// it, not now.
+static void sendEvent(NSApplication *application, NSEvent *event, EventQueue &queue) {
+    const NSTimeInterval noted = [event timestamp]; // 0 — an event the application made itself
+    queue.setEventAge(noted > 0.0 ? [[NSProcessInfo processInfo] systemUptime] - noted : 0.0);
+    [application sendEvent:event];
+    [application updateWindows];
+    queue.setEventAge(0.0);
+}
+
 void OSX_System::pollEvents() {
     NSApplication* application = [NSApplication sharedApplication];
     while (true) {
@@ -160,8 +176,7 @@ void OSX_System::pollEvents() {
                                                      inMode:NSDefaultRunLoopMode
                                                     dequeue:YES];
         if (!event) { break; }
-        [application sendEvent:event];
-        [application updateWindows];
+        sendEvent(application, event, *getEventQueue());
     }
     for (CocoaWindow *window : m_windows) {
         window->flushPendingMenuBar();
@@ -174,10 +189,7 @@ void OSX_System::waitEvents(double timeoutSeconds) {
                                               untilDate:[NSDate dateWithTimeIntervalSinceNow:timeoutSeconds]
                                                  inMode:NSDefaultRunLoopMode
                                                 dequeue:YES];
-    if (event) {
-        [application sendEvent:event];
-        [application updateWindows];
-    }
+    if (event) { sendEvent(application, event, *getEventQueue()); }
     pollEvents(); // the rest of what came, and the menu bars
 }
 

@@ -1,0 +1,7 @@
+{
+    "title": "Swift",
+    "extensions": [".swift"],
+    "scriptClass": "class\\s+(\\w+)\\s*:",
+    "tool": "swiftc",
+    "toolHint": "Swift 6.2 or newer is not installed (swift.org, or Xcode 26 on a Mac)."
+}

@@ -70,8 +70,8 @@ namespace {
             layout().setHeight(Length::points(44.f));
             layout().setAlignItems(Align::Center);
             layout().setJustifyContent(Justify::Center);
-            surface().setCornerRadius(Radius::md);
-            surface().setBorderWidth(1.f);
+            layer().setCornerRadius(Radius::md);
+            layer().setBorderWidth(1.f);
             m_label = std::make_shared<Label>("");
             m_label->setUserInteractionEnabled(false);
             addSubview(m_label);
@@ -122,7 +122,7 @@ namespace {
         void applyState() {
             const bool recording = isFocused();
             setBackgroundColor(ThemeColor::inputDeep);
-            surface().setBorderColor(recording ? ThemeColor::accent : ThemeColor::borderMed);
+            layer().setBorderColor(recording ? ThemeColor::accent : ThemeColor::borderMed);
             if (recording) {
                 m_label->setText("Press the keys…");
                 m_label->setFont(Typo::Body);
@@ -219,7 +219,7 @@ public:
         const Commands::Command *kept = selected();
         const std::string keptId = kept != nullptr ? kept->id : std::string();
         const std::string query = lower(m_search->getText());
-        m_list->clearItems();
+        m_list->removeAllItems();
         m_rows.clear();
         // By group, then by name: the order of a reference table, not of registration.
         std::vector<const Commands::Command *> commands;
@@ -319,7 +319,7 @@ public:
 private:
     std::shared_ptr<Button> makeButton(const std::string &title, std::function<void()> action) {
         auto button = std::make_shared<Button>(title);
-        button->setSize(ButtonSize::Small);
+        button->setButtonSize(ButtonSize::Small);
         button->layout().setFlexShrink(0.f);
         button->setOnClick([action = std::move(action)](Button &) {
             if (action) { action(); }

@@ -10,11 +10,11 @@ SafeAreaView::SafeAreaView() {
     layout().setFlexGrow(1.f);
 }
 
-void SafeAreaView::contextAttached() {
+void SafeAreaView::didMoveToWindow() {
     applyInsets();
 }
 
-void SafeAreaView::safeAreaInsetsChanged() {
+void SafeAreaView::safeAreaInsetsDidChange() {
     applyInsets();
 }
 

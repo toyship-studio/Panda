@@ -21,12 +21,12 @@ DragGhost::DragGhost(std::string text)
     const Theme &t = Theme::current();
     m_bubble->setUserInteractionEnabled(false);
     m_bubble->setBackgroundColor(t.accent);
-    m_bubble->setOpacity(0.92f);
+    m_bubble->setAlpha(0.92f);
     m_bubble->layout().setPositionType(PositionType::Absolute);
     m_bubble->layout().setPadding(Edge::Horizontal, Spacing::md);
     m_bubble->layout().setPadding(Edge::Vertical, Spacing::sm);
-    m_bubble->surface().setCornerRadius(Radius::md);
-    m_bubble->surface().setShadow(Shadow::popover);
+    m_bubble->layer().setCornerRadius(Radius::md);
+    m_bubble->layer().setShadow(Shadow::popover);
 
     auto label = std::make_shared<Label>(std::move(text));
     label->setFont(Font(16.f));

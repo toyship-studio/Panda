@@ -30,7 +30,7 @@ public:
         const ListViewAppearance &a = m_owner->appearance();
         layout().setHeight(Length::points(a.rowHeight));
         layout().setPadding(Edge::Horizontal, a.rowPaddingX);
-        surface().setCornerRadius(a.rowRadius);
+        layer().setCornerRadius(a.rowRadius);
         if (m_label) { m_label->setFont(a.font); }
         applyStyle();
     }
@@ -76,15 +76,15 @@ private:
         const ListViewAppearance &a = m_owner->appearance();
         if (m_selected) {
             setBackgroundColor(m_active ? a.selection : a.selectionInactive); // soft; brighter in focus
-        } else if (hasControlState(ControlState::Hovered) || hasControlState(ControlState::Highlighted)) {
+        } else if (hasState(ControlState::Hovered) || hasState(ControlState::Highlighted)) {
             setBackgroundColor(a.hover);
         } else {
             setBackgroundColor(Color(0x00000000));
         }
         if (m_selected && a.selectionImage) {
-            surface().setBackgroundImage(a.selectionImage);
+            layer().setBackgroundImage(a.selectionImage);
         } else {
-            surface().clearBackgroundImage();
+            layer().clearBackgroundImage();
         }
         if (m_label) { m_label->setTextColor(a.text); } // the text stays regular — the soft plate is readable
     }
@@ -108,7 +108,7 @@ ListView::ListView()
     , m_onSelectionChanged(nullptr) {
     setScrollDirection(ScrollDirection::Vertical);
     setFocusable(true); // the list accepts focus → the arrow keys and the focus ring work
-    getContentView()->layout().setFlexDirection(FlexDirection::Column);
+    layout().setFlexDirection(FlexDirection::Column);
 }
 
 ListView::~ListView() = default;
@@ -132,12 +132,12 @@ int ListView::addRowInternal(std::shared_ptr<View> content, std::shared_ptr<Labe
     const int index = static_cast<int>(m_rows.size());
     auto row = std::make_shared<ListRow>(this, index, std::move(content), std::move(label));
     m_rows.push_back(row.get());
-    addContentSubview(row);
+    addSubview(row);
     return index;
 }
 
-void ListView::clearItems() {
-    getContentView()->removeAllSubviews();
+void ListView::removeAllItems() {
+    removeAllSubviews();
     m_rows.clear();
     m_selection.clear();
 }
@@ -156,7 +156,7 @@ void ListView::setSelectionMode(ListSelectionMode mode) {
 
 void ListView::setSelectedIndex(int index) {
     m_selection.clear();
-    if (index >= 0 && index < rowCount()) { m_selection.push_back(index); }
+    if (index >= 0 && index < numberOfRows()) { m_selection.push_back(index); }
     applySelectionStyles();
 }
 
@@ -223,7 +223,7 @@ void ListView::focusChanged(bool) {
 }
 
 bool ListView::keyDown(KeyEvent &event) {
-    if (m_selectionMode == ListSelectionMode::None || rowCount() == 0) { return false; }
+    if (m_selectionMode == ListSelectionMode::None || numberOfRows() == 0) { return false; }
     if (event.key == Key::Up) {
         moveSelection(-1);
         return true;
@@ -236,29 +236,19 @@ bool ListView::keyDown(KeyEvent &event) {
 }
 
 void ListView::moveSelection(int delta) {
-    if (m_selectionMode == ListSelectionMode::None || rowCount() == 0) { return; }
+    if (m_selectionMode == ListSelectionMode::None || numberOfRows() == 0) { return; }
     int current = selectedIndex();
-    if (current < 0) { current = delta > 0 ? -1 : rowCount(); } // first step → 0 or the last row
-    const int next = std::clamp(current + delta, 0, rowCount() - 1);
-    scrollIndexIntoView(next);
+    if (current < 0) { current = delta > 0 ? -1 : numberOfRows(); } // first step → 0 or the last row
+    const int next = std::clamp(current + delta, 0, numberOfRows() - 1);
+    scrollToRow(next);
     if (m_selection.size() == 1 && m_selection.front() == next) { return; } // already selected
     m_selection.assign(1, next);
     applySelectionStyles();
     if (m_onSelectionChanged) { m_onSelectionChanged(*this); }
 }
 
-void ListView::scrollIndexIntoView(int index) {
-    if (index < 0 || index >= rowCount()) { return; }
-    const Rect rowFrame = m_rows[index]->getFrame(); // in contentView coordinates
-    const float rowTop = rowFrame.origin.y;
-    const float rowBottom = rowTop + rowFrame.size.height;
-    const float viewTop = getContentOffset().y;
-    const float viewHeight = getFrame().size.height;
-    if (rowTop < viewTop) {
-        setContentOffset(Point(0.f, rowTop));
-    } else if (rowBottom > viewTop + viewHeight) {
-        setContentOffset(Point(0.f, rowBottom - viewHeight));
-    }
+void ListView::scrollToRow(int index, bool animated) {
+    if (index >= 0 && index < numberOfRows()) { scrollRectToVisible(m_rows[index]->getFrame(), animated); }
 }
 
 } // namespace PandaUI

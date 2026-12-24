@@ -19,7 +19,11 @@ struct Size {
         : width(width)
         , height(height) {}
 
-    inline bool isZero() {
+    inline static Size zero() {
+        return Size();
+    }
+
+    inline bool isZero() const {
         return width == 0 && height == 0;
     }
 };
@@ -39,10 +43,16 @@ struct Point {
         : x(x)
         , y(y) {}
 
-    inline bool isZero() {
+    inline static Point zero() {
+        return Point();
+    }
+
+    inline bool isZero() const {
         return x == 0 && y == 0;
     }
 };
+
+struct EdgeInsets;
 
 struct Rect {
     Point origin;
@@ -68,8 +78,38 @@ struct Rect {
         return Rect();
     }
 
-    inline bool isZero() {
+    inline bool isZero() const {
         return origin.isZero() && size.isZero();
+    }
+    // Nothing lies in it: it has no width or no height.
+    inline bool isEmpty() const {
+        return size.width <= 0.f || size.height <= 0.f;
+    }
+
+    // The edges and the middle (the minX … maxY of a CGRect), the width and the height.
+    inline float minX() const {
+        return origin.x;
+    }
+    inline float midX() const {
+        return origin.x + size.width * 0.5f;
+    }
+    inline float maxX() const {
+        return origin.x + size.width;
+    }
+    inline float minY() const {
+        return origin.y;
+    }
+    inline float midY() const {
+        return origin.y + size.height * 0.5f;
+    }
+    inline float maxY() const {
+        return origin.y + size.height;
+    }
+    inline float width() const {
+        return size.width;
+    }
+    inline float height() const {
+        return size.height;
     }
 
     // The point lies inside: the left and top edges included, the right and bottom ones not.
@@ -77,6 +117,38 @@ struct Rect {
         return point.x >= origin.x && point.y >= origin.y && point.x < origin.x + size.width &&
                point.y < origin.y + size.height;
     }
+    // The two have a part in common; rectangles that only touch do not.
+    inline bool intersects(Rect other) const {
+        return !isEmpty() && !other.isEmpty() && other.minX() < maxX() && minX() < other.maxX() &&
+               other.minY() < maxY() && minY() < other.maxY();
+    }
+    // The part the two have in common; a zero rectangle when they have none.
+    inline Rect intersection(Rect other) const {
+        if (!intersects(other)) { return Rect(); }
+        const float left = std::max(minX(), other.minX());
+        const float top = std::max(minY(), other.minY());
+        return Rect(left, top, std::min(maxX(), other.maxX()) - left, std::min(maxY(), other.maxY()) - top);
+    }
+    // The smallest rectangle around the two (the union of two CGRects); an empty one adds nothing.
+    inline Rect united(Rect other) const {
+        if (isEmpty()) { return other; }
+        if (other.isEmpty()) { return *this; }
+        const float left = std::min(minX(), other.minX());
+        const float top = std::min(minY(), other.minY());
+        return Rect(left, top, std::max(maxX(), other.maxX()) - left, std::max(maxY(), other.maxY()) - top);
+    }
+    // Smaller by dx on the left and on the right and by dy at the top and at the bottom — larger
+    // by negative ones; never less than nothing.
+    inline Rect insetBy(float dx, float dy) const {
+        return Rect(
+            origin.x + dx, origin.y + dy, std::max(0.f, size.width - 2.f * dx), std::max(0.f, size.height - 2.f * dy)
+        );
+    }
+    inline Rect offsetBy(float dx, float dy) const {
+        return Rect(origin.x + dx, origin.y + dy, size.width, size.height);
+    }
+    // Smaller by the insets, each edge by its own.
+    inline Rect inset(const EdgeInsets &insets) const;
 };
 
 struct Color {
@@ -94,7 +166,7 @@ struct Color {
         , b(c.z)
         , a(c.w) {}
 
-    constexpr Color(float r, float g, float b, float a)
+    constexpr Color(float r, float g, float b, float a = 1.f)
         : r(r)
         , g(g)
         , b(b)
@@ -116,22 +188,79 @@ struct Color {
     constexpr bool operator!=(const Color &other) const {
         return !(*this == other);
     }
+
+    // The same color with another alpha (the withAlphaComponent of a UIColor).
+    constexpr Color withAlpha(float alpha) const {
+        return Color(r, g, b, alpha);
+    }
+
+    // The colors that have a name everywhere (those of UIColor).
+    static constexpr Color clear() {
+        return Color(0.f, 0.f, 0.f, 0.f);
+    }
+    static constexpr Color black() {
+        return Color(0.f, 0.f, 0.f, 1.f);
+    }
+    static constexpr Color darkGray() {
+        return Color(1.f / 3.f, 1.f / 3.f, 1.f / 3.f, 1.f);
+    }
+    static constexpr Color gray() {
+        return Color(0.5f, 0.5f, 0.5f, 1.f);
+    }
+    static constexpr Color lightGray() {
+        return Color(2.f / 3.f, 2.f / 3.f, 2.f / 3.f, 1.f);
+    }
+    static constexpr Color white() {
+        return Color(1.f, 1.f, 1.f, 1.f);
+    }
+    static constexpr Color red() {
+        return Color(1.f, 0.f, 0.f, 1.f);
+    }
+    static constexpr Color green() {
+        return Color(0.f, 1.f, 0.f, 1.f);
+    }
+    static constexpr Color blue() {
+        return Color(0.f, 0.f, 1.f, 1.f);
+    }
+    static constexpr Color cyan() {
+        return Color(0.f, 1.f, 1.f, 1.f);
+    }
+    static constexpr Color yellow() {
+        return Color(1.f, 1.f, 0.f, 1.f);
+    }
+    static constexpr Color magenta() {
+        return Color(1.f, 0.f, 1.f, 1.f);
+    }
+    static constexpr Color orange() {
+        return Color(1.f, 0.5f, 0.f, 1.f);
+    }
+    static constexpr Color purple() {
+        return Color(0.5f, 0.f, 0.5f, 1.f);
+    }
+    static constexpr Color brown() {
+        return Color(0.6f, 0.4f, 0.2f, 1.f);
+    }
 };
 
+// The distances from the four edges of a rectangle, in the order of a UIEdgeInsets.
 struct EdgeInsets {
-    float top, left, right, bottom;
+    float top, left, bottom, right;
 
-    EdgeInsets(float top, float left, float right, float bottom)
+    EdgeInsets(float top, float left, float bottom, float right)
         : top(top)
         , left(left)
-        , right(right)
-        , bottom(bottom) {}
+        , bottom(bottom)
+        , right(right) {}
 
     EdgeInsets()
         : top(0.f)
         , left(0.f)
-        , right(0.f)
-        , bottom(0.f) {}
+        , bottom(0.f)
+        , right(0.f) {}
+
+    inline static EdgeInsets zero() {
+        return EdgeInsets();
+    }
 
     bool operator==(const EdgeInsets &other) const {
         return top == other.top && left == other.left && right == other.right && bottom == other.bottom;
@@ -141,6 +270,15 @@ struct EdgeInsets {
         return !(*this == other);
     }
 };
+
+inline Rect Rect::inset(const EdgeInsets &insets) const {
+    return Rect(
+        origin.x + insets.left,
+        origin.y + insets.top,
+        std::max(0.f, size.width - insets.left - insets.right),
+        std::max(0.f, size.height - insets.top - insets.bottom)
+    );
+}
 
 // The radius of each corner, clockwise from the top left. A uniform value is the common case; a
 // tab (round on top, flat below) or a bar segment (round on one side) differ per corner.
@@ -194,15 +332,6 @@ struct CornerRadii {
     }
 };
 
-struct SizeRange {
-    Size min;
-    Size max;
-
-    SizeRange(Size min, Size max)
-        : min(min)
-        , max(max) {}
-};
-
 // A transform of the plane that keeps lines straight and parallel (the CGAffineTransform of
 // Core Graphics): the point (x, y) goes to (a·x + c·y + tx, b·x + d·y + ty). What a view drawn
 // scaled or turned is drawn by (View::setScale, View::setRotation), and what a view that draws
@@ -210,6 +339,10 @@ struct SizeRange {
 struct AffineTransform {
     float a = 1.f, b = 0.f, c = 0.f, d = 1.f, tx = 0.f, ty = 0.f;
 
+    // The transform that changes nothing.
+    static AffineTransform identity() {
+        return AffineTransform();
+    }
     static AffineTransform translation(Point by) {
         AffineTransform transform;
         transform.tx = by.x;
@@ -245,6 +378,18 @@ struct AffineTransform {
     static AffineTransform rotation(float degrees, Point about = {}) {
         return make(Size(1.f, 1.f), degrees, about);
     }
+    // As Core Graphics makes them: moved by (x, y); scaled along the axes about the origin; turned
+    // about the origin by an angle in RADIANS, clockwise on a screen (y goes down) —
+    // CGAffineTransform(translationX:y:), (scaleX:y:) and (rotationAngle:).
+    static AffineTransform translation(float x, float y) {
+        return translation(Point(x, y));
+    }
+    static AffineTransform scale(float x, float y) {
+        return make(Size(x, y), 0.f, Point());
+    }
+    static AffineTransform rotationAngle(float radians) {
+        return make(Size(1.f, 1.f), radians * 57.29577951308232f, Point());
+    }
 
     bool isIdentity() const {
         return a == 1.f && b == 0.f && c == 0.f && d == 1.f && tx == 0.f && ty == 0.f;
@@ -272,6 +417,8 @@ struct AffineTransform {
     }
     // The rectangle along the axes around what the rectangle becomes.
     Rect boundsOf(Rect rect) const {
+        // Only moved, it is the same rectangle: of the same size to the last digit.
+        if (a == 1.f && b == 0.f && c == 0.f && d == 1.f) { return rect.offsetBy(tx, ty); }
         const Point corners[4] = {
             apply(rect.origin),
             apply(Point(rect.origin.x + rect.size.width, rect.origin.y)),
@@ -310,6 +457,23 @@ struct AffineTransform {
         result.tx = a * first.tx + c * first.ty + tx;
         result.ty = b * first.tx + d * first.ty + ty;
         return result;
+    }
+    // This one, then `next` — in the order of Core Graphics (CGAffineTransform.concatenating):
+    // a.concatenating(b).apply(p) is b.apply(a.apply(p)).
+    AffineTransform concatenating(const AffineTransform &next) const {
+        return next * *this;
+    }
+    // As Core Graphics changes one — what is named happens FIRST, this transform after it:
+    // moved by (x, y), scaled, turned by an angle in radians (translatedBy(x:y:), scaledBy(x:y:),
+    // rotated(by:)).
+    AffineTransform translatedBy(float x, float y) const {
+        return *this * translation(x, y);
+    }
+    AffineTransform scaledBy(float x, float y) const {
+        return *this * scale(x, y);
+    }
+    AffineTransform rotatedBy(float radians) const {
+        return *this * rotationAngle(radians);
     }
     bool operator==(const AffineTransform &other) const {
         return a == other.a && b == other.b && c == other.c && d == other.d && tx == other.tx && ty == other.ty;

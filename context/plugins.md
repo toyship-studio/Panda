@@ -85,7 +85,9 @@ lives in the `.pmeta` next to the file, so references survive), scripts are copi
   editor/                   the editor part (PandaEditorKit): include/, src/Panda/<ModuleEditor>/
                             with the entry point PANDA_PACKAGE_EDITOR_ENTRY, resources/<folder>
                             (icons) for the editor bundle only
-  sdk/                      the SDK part: include/Bamboo (packaged), src (compiled into PandaSDK)
+  sdk/                      the SDK part: include/Bamboo (packaged), src (compiled into PandaSDK),
+                            bindings.json (its headers and handles, for the projects written
+                            in another language: context/bindings.md, "When the API grows")
   README.md, CHANGELOG.md, media/
                             package page (registry, editor)
   data/                     plugin data: data/themes/*.json, data/icons/*.png

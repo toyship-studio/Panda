@@ -61,9 +61,9 @@ namespace {
 AssetPreviewView::AssetPreviewView() {
     // The plate: the frame of the little viewport, also where the subject leaves it empty.
     setBackgroundColor(ThemeColor::inputDeep);
-    surface().setCornerRadius(Radius::md);
-    surface().setBorderWidth(1.f);
-    surface().setBorderColor(ThemeColor::border);
+    layer().setCornerRadius(Radius::md);
+    layer().setBorderWidth(1.f);
+    layer().setBorderColor(ThemeColor::border);
     layout().setHeight(Length::points(PREVIEW_HEIGHT));
     layout().setMargin(Edge::Vertical, 6.f);
     setClipsToBounds(true);
@@ -74,7 +74,7 @@ AssetPreviewView::AssetPreviewView() {
     addSubview(m_image);
 
     m_shape = std::make_shared<MenuButton>(titleOf(s_shape));
-    m_shape->setSize(ButtonSize::Small);
+    m_shape->setButtonSize(ButtonSize::Small);
     m_shape->setTooltip("The primitive the material is shown on");
     m_shape->layout().setPositionType(PositionType::Absolute);
     m_shape->layout().setPosition(Edge::Top, Length::points(6.f));
@@ -86,12 +86,12 @@ AssetPreviewView::AssetPreviewView() {
 }
 
 void AssetPreviewView::rebuildShapeMenu() {
-    m_shape->clearItems();
+    m_shape->removeAllItems();
     for (const Shape &shape : SHAPES) {
         const Panda::PrimitiveMeshKind kind = shape.kind;
         m_shape->addItem(shape.title, [this, kind] {
             s_shape = kind;
-            m_shape->setText(titleOf(kind));
+            m_shape->setTitle(titleOf(kind));
             if (m_lease) { m_lease->shape = kind; }
         });
     }
@@ -112,13 +112,13 @@ void AssetPreviewView::setAsset(Panda::AssetId asset) {
     if (m_lease && m_lease->hasShape) { m_lease->shape = s_shape; }
     const bool stage = isStage();
     // A stage is drawn at the size it is shown at, edge to edge; an image keeps its proportions.
-    m_image->setContentMode(stage ? ImageContentMode::Stretch : ImageContentMode::Fit);
+    m_image->setContentMode(stage ? ImageContentMode::ScaleToFill : ImageContentMode::ScaleAspectFit);
     const float inset = stage ? 0.f : IMAGE_INSET;
     for (Edge edge : {Edge::Left, Edge::Top, Edge::Right, Edge::Bottom}) {
         m_image->layout().setPosition(edge, Length::points(inset));
     }
     const bool hasShape = m_lease && m_lease->hasShape;
-    m_shape->setText(titleOf(s_shape));
+    m_shape->setTitle(titleOf(s_shape));
     m_shape->setCollapsed(!hasShape);
     setCollapsed(m_lease == nullptr);
     applyTexture();
@@ -127,8 +127,8 @@ void AssetPreviewView::setAsset(Panda::AssetId asset) {
 
 void AssetPreviewView::applyTexture() {
     m_shown = m_lease ? m_lease->texture : TextureHandle();
-    m_image->setTexture(m_shown);
-    m_image->setFlipVertical(m_lease && m_lease->flipVertical);
+    m_image->setImage(m_shown);
+    m_image->setFlippedVertical(m_lease && m_lease->flipVertical);
     m_image->setHidden(!m_shown.isValid());
 }
 

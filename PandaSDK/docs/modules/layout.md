@@ -25,6 +25,8 @@ Modules/<Name>/
                               package as include/Bamboo/…)
     src/Bamboo/               its implementation against the host table (compiled into the
                               PandaSDK library; may keep private headers next to the sources)
+    bindings.json             the headers of that API, for the projects written in another
+                              language (The script API, "Other languages")
   README.md, CHANGELOG.md     the module page; media/icon.png for the registry
 ```
 

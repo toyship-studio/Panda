@@ -112,7 +112,8 @@ namespace {
         std::function<void(float)> apply
     ) {
         auto slider = std::make_shared<Slider>();
-        slider->setRange(min, max);
+        slider->setMinimumValue(min);
+        slider->setMaximumValue(max);
         slider->setValue(value);
         slider->setOnValueChanged([apply = std::move(apply)](Slider &s) { apply(s.getValue()); });
         section.addContent(std::make_shared<PropertyRow>(title, slider));
@@ -184,9 +185,9 @@ namespace {
         appearance.minSegmentWidth = 20.f;
         control->setAppearance(appearance);
         control->setSegments(std::vector<std::string>(modes.begin(), modes.end()));
-        control->setSelectedIndex(selected);
+        control->setSelectedSegmentIndex(selected);
         control->setOnSelectionChanged([choose = std::move(choose)](SegmentedControl &c) {
-            if (c.selectedIndex() >= 0) { choose(c.selectedIndex()); }
+            if (c.selectedSegmentIndex() >= 0) { choose(c.selectedSegmentIndex()); }
         });
         section.addContent(std::make_shared<PropertyRow>(title, control));
     }
@@ -365,15 +366,18 @@ namespace {
 
     // The switch of a layer that is drawn or not, in its row of the list.
     template<typename Layers>
-    std::shared_ptr<Toggle> makeLayerSwitch(const Form &form, Layers Panda::FloraSettings::*list, size_t index, bool enabled) {
-        auto toggle = std::make_shared<Toggle>();
+    std::shared_ptr<Switch>
+    makeLayerSwitch(const Form &form, Layers Panda::FloraSettings::*list, size_t index, bool enabled) {
+        auto toggle = std::make_shared<Switch>();
         toggle->setOn(enabled);
         toggle->setTooltip("Draw the layer");
-        toggle->setOnValueChanged([flora = form.flora, emit = form.emit, rebuild = form.host.rebuild, list, index](Toggle &t) {
-            ((*flora).*list)[index].enabled = t.isOn();
-            emit();
-            rebuild();
-        });
+        toggle->setOnValueChanged(
+            [flora = form.flora, emit = form.emit, rebuild = form.host.rebuild, list, index](Switch &t) {
+                ((*flora).*list)[index].enabled = t.isOn();
+                emit();
+                rebuild();
+            }
+        );
         return toggle;
     }
 

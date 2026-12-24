@@ -156,16 +156,49 @@ RequestHandle Client::Impl::send(Request request, CompleteFn complete, ProgressF
 void Client::Impl::runLauncher() {
     for (;;) {
         std::shared_ptr<Detail::Transfer> transfer;
+        std::vector<std::shared_ptr<Detail::Transfer>> late;
         {
             std::unique_lock<std::mutex> lock(m_mutex);
-            m_launchCv.wait(lock, [this] { return m_stopping || !m_pending.empty(); });
-            if (m_pending.empty()) {
-                if (m_stopping) { return; }
-                continue;
+            // Until there is a transfer to start, or the total time of a running one is over
+            // (Timeouts::totalSeconds). This thread is the one place that limit is kept: the stacks
+            // of the systems count only the time without a byte.
+            while (!m_stopping && m_pending.empty()) {
+                const auto now = std::chrono::steady_clock::now();
+                std::optional<std::chrono::steady_clock::time_point> next;
+                for (auto &[pointer, active] : m_active) {
+                    const auto deadline = active->deadline();
+                    // A transfer with an error on record is ending already.
+                    if (!deadline || !active->isStarted() || active->recordedError() != Error::None) { continue; }
+                    if (*deadline <= now) {
+                        late.push_back(active);
+                    } else if (!next || *deadline < *next) {
+                        next = deadline;
+                    }
+                }
+                if (!late.empty()) { break; }
+                if (next) {
+                    m_launchCv.wait_until(lock, *next);
+                } else {
+                    m_launchCv.wait(lock);
+                }
             }
-            transfer = std::move(m_pending.front());
-            m_pending.pop_front();
-            if (m_pending.empty()) { m_drainedCv.notify_all(); }
+            if (late.empty()) {
+                if (m_pending.empty()) {
+                    if (m_stopping) { return; }
+                    continue;
+                }
+                transfer = std::move(m_pending.front());
+                m_pending.pop_front();
+                if (m_pending.empty()) { m_drainedCv.notify_all(); }
+            }
+        }
+        if (!late.empty()) {
+            // The error on record is what the completion says; the backend only ends the transfer.
+            for (const std::shared_ptr<Detail::Transfer> &over : late) {
+                over->recordError(Error::Timeout);
+                m_backend->abort(*over);
+            }
+            continue;
         }
         if (transfer->isCanceled()) {
             transfer->finish(Error::None);

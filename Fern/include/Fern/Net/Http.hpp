@@ -42,7 +42,7 @@ struct Header {
 struct Timeouts {
     double connectSeconds = 15;
     double idleSeconds = 30; // no byte for this long (on Apple platforms it covers connecting too)
-    double totalSeconds = 0; // 0: no limit
+    double totalSeconds = 0; // from send() to the last byte, also when the server sends nothing; 0: no limit
 };
 
 struct Request {

@@ -41,7 +41,7 @@ public:
         layout().setPosition(Edge::Left, Length::points(0.f));
         layout().setWidth(Length::percent(100.f));
         layout().setHeight(Length::points(m_tree->m_rowHeight));
-        surface().setCornerRadius(m_tree->appearance().rowRadius);
+        layer().setCornerRadius(m_tree->appearance().rowRadius);
 
         // The content does not intercept the pointer — the whole row catches hover/click (otherwise the
         // highlight would appear only over the indent/padding). The content's left edge is set in configure().
@@ -77,7 +77,7 @@ public:
             Edge::Left, Length::points(a.basePadLeft + static_cast<float>(depth) * a.indent + a.disclosureSize + a.labelGap)
         );
         m_content->layout().setPosition(Edge::Right, Length::points(a.rowPaddingRight));
-        surface().setCornerRadius(a.rowRadius);
+        layer().setCornerRadius(a.rowRadius);
         applyStyle();
         setNeedsDisplay();
     }
@@ -107,17 +107,16 @@ public:
 
 protected:
     bool contextMenu(PointerEvent &event) override {
-        // The menu of the row: no click on it. A menu is a layer of the window.
-        return m_tree->handleContextMenu(m_item, convertToWindow(event.position));
+        // The menu of the row: no click on it.
+        return m_tree->handleContextMenu(m_item, event.position);
     }
     bool pointerDown(PointerEvent &event) override {
         if (!event.isPrimaryButton()) { return false; } // the other buttons of a mouse do nothing to a row
         if (m_expandable) {
-            const Rect worldFrame = getWorldFrame();
-            const float localX = event.position.x - worldFrame.origin.x;
+            const float x = event.locationInView(this).x;
             const TreeViewAppearance &a = m_tree->appearance();
             const float left = a.basePadLeft + static_cast<float>(m_depth) * a.indent;
-            if (localX >= left && localX <= left + a.disclosureSize + 2.f) {
+            if (x >= left && x <= left + a.disclosureSize + 2.f) {
                 m_tree->handleDisclosureClicked(m_item, event.isAltDown);
                 return true; // click on the arrow — the row is not selected
             }
@@ -155,7 +154,7 @@ protected:
         applyStyle();
         setNeedsDisplay();
     }
-    void draw(Rect frame) override {
+    void draw(Rect bounds) override {
         if (!m_expandable) { return; }
         Context *context = getContext();
         if (!context) { return; }
@@ -163,8 +162,8 @@ protected:
 
         const TreeViewAppearance &a = m_tree->appearance();
         const float cx =
-            frame.origin.x + a.basePadLeft + static_cast<float>(m_depth) * a.indent + a.disclosureSize * 0.5f;
-        const float cy = frame.origin.y + frame.size.height * 0.5f;
+            bounds.origin.x + a.basePadLeft + static_cast<float>(m_depth) * a.indent + a.disclosureSize * 0.5f;
+        const float cy = bounds.origin.y + bounds.size.height * 0.5f;
         // Soft selection — the chevron is not inverted.
         drawDisclosure(
             renderer,
@@ -182,19 +181,19 @@ private:
         const TreeViewAppearance &a = m_tree->appearance();
         if (m_selected) {
             setBackgroundColor(m_active ? a.selection : a.selectionInactive); // soft; brighter in focus
-        } else if (hasControlState(ControlState::Hovered) || hasControlState(ControlState::Highlighted)) {
+        } else if (hasState(ControlState::Hovered) || hasState(ControlState::Highlighted)) {
             setBackgroundColor(a.hover);
         } else {
             setBackgroundColor(Color(0x00000000));
         }
         if (m_selected && a.selectionImage) {
-            surface().setBackgroundImage(a.selectionImage);
+            layer().setBackgroundImage(a.selectionImage);
         } else {
-            surface().clearBackgroundImage();
+            layer().clearBackgroundImage();
         }
         // "Drop into this node" target: an accent border on top of the background.
-        surface().setBorderWidth(m_dropHighlight ? a.dropBorderWidth : 0.f);
-        if (m_dropHighlight) { surface().setBorderColor(a.dropBorder); }
+        layer().setBorderWidth(m_dropHighlight ? a.dropBorderWidth : 0.f);
+        if (m_dropHighlight) { layer().setBorderColor(a.dropBorder); }
     }
 
     TreeView *m_tree;
@@ -442,7 +441,7 @@ void TreeView::update(double deltaTime) {
     if (m_pendingReveal && getFrame().size.height > 0.f) {
         const int idx = flatIndexOf(m_pendingReveal);
         m_pendingReveal = nullptr;
-        if (idx >= 0) { scrollItemIntoView(idx); }
+        if (idx >= 0) { scrollRectToVisible(rowFrame(idx)); }
     }
 
     // The blink of flashItem: three short flashes, then the row is as it was.
@@ -460,23 +459,22 @@ void TreeView::update(double deltaTime) {
 
     // Auto-scroll near the edges during a drag: ticked every frame (the cursor may sit still at the border).
     if (m_dragInside) {
-        const Rect view = getWorldFrame();
-        const float top = view.origin.y;
-        const float bottom = view.origin.y + view.size.height;
+        const Rect bounds = getBounds();
+        const float y = convertPointFromView(m_lastDragCursor, nullptr).y;
         float speed = 0.f;
-        if (m_lastDragCursor.y < top + DRAG_AUTOSCROLL_EDGE) {
-            const float t = (top + DRAG_AUTOSCROLL_EDGE - m_lastDragCursor.y) / DRAG_AUTOSCROLL_EDGE;
+        if (y < bounds.minY() + DRAG_AUTOSCROLL_EDGE) {
+            const float t = (bounds.minY() + DRAG_AUTOSCROLL_EDGE - y) / DRAG_AUTOSCROLL_EDGE;
             speed = -DRAG_AUTOSCROLL_SPEED * std::clamp(t, 0.f, 1.f);
-        } else if (m_lastDragCursor.y > bottom - DRAG_AUTOSCROLL_EDGE) {
-            const float t = (m_lastDragCursor.y - (bottom - DRAG_AUTOSCROLL_EDGE)) / DRAG_AUTOSCROLL_EDGE;
+        } else if (y > bounds.maxY() - DRAG_AUTOSCROLL_EDGE) {
+            const float t = (y - (bounds.maxY() - DRAG_AUTOSCROLL_EDGE)) / DRAG_AUTOSCROLL_EDGE;
             speed = DRAG_AUTOSCROLL_SPEED * std::clamp(t, 0.f, 1.f);
         }
         if (speed != 0.f) {
             const Point before = getContentOffset();
             setContentOffset(Point(before.x, before.y + speed * static_cast<float>(deltaTime)));
             if (getContentOffset().y != before.y) {
-                updateVisibleRows(false);              // show the rows that have scrolled in
-                updateDropForCursor(m_lastDragCursor); // rows moved under the still cursor — recompute the target
+                updateVisibleRows(false); // show the rows that have scrolled in
+                updateDropForCursor();    // rows moved under the still cursor — recompute the target
             }
         }
     }
@@ -525,7 +523,7 @@ void TreeView::updateVisibleRows(bool forceRebind) {
         if (m_visibleRows.find(i) != m_visibleRows.end()) { continue; }
         std::shared_ptr<TreeRow> row = acquireRow();
         bindRow(*row, i);
-        addContentSubview(row);
+        addSubview(row);
         m_visibleRows[i] = row;
     }
 }
@@ -628,7 +626,7 @@ void TreeView::rebuildRowsAnimated() {
         if (const auto kept = rows.find(index); kept != rows.end()) {
             // The rows stand in the order of the list, as a rebuild without an animation leaves
             // them: what reads the tree reads the same either way.
-            addContentSubview(kept->second);
+            addSubview(kept->second);
             continue;
         }
         std::shared_ptr<TreeRow> row = acquireRow();
@@ -654,7 +652,7 @@ void TreeView::rebuildRowsAnimated() {
             }
             row->setTransition(newTransition);
         }
-        addContentSubview(row);
+        addSubview(row);
         row->setTransition(Transition::none());
         rows[index] = row;
     }
@@ -672,7 +670,7 @@ std::shared_ptr<TreeView::TreeRow> TreeView::acquireRow() {
 }
 
 void TreeView::recycle(const std::shared_ptr<TreeRow> &row) {
-    getContentView()->removeSubview(row);
+    removeSubview(row);
     m_recyclePool.push_back(row);
 }
 
@@ -791,7 +789,7 @@ void TreeView::setAppearance(const TreeViewAppearance &appearance) {
 bool TreeView::contextMenu(PointerEvent &event) {
     // Asked here when no row answered, on an empty area: the menu with an empty item (e.g. "create
     // in the root").
-    return handleContextMenu(nullptr, convertToWindow(event.position));
+    return handleContextMenu(nullptr, event.position);
 }
 
 bool TreeView::pointerDown(PointerEvent &event) {
@@ -820,7 +818,7 @@ void TreeView::selectSingle(TreeItem item) {
     m_anchorItem = item;
     m_cursorItem = item;
     const int idx = flatIndexOf(item);
-    if (idx >= 0) { scrollItemIntoView(idx); }
+    if (idx >= 0) { scrollRectToVisible(rowFrame(idx)); }
     applySelectionToVisible();
     if (m_onSelectionChanged) { m_onSelectionChanged(*this); }
 }
@@ -850,7 +848,7 @@ void TreeView::moveCursor(int delta, bool extend) {
         m_selection.assign(1, m_cursorItem);
         m_anchorItem = m_cursorItem;
     }
-    scrollItemIntoView(next);
+    scrollRectToVisible(rowFrame(next));
     applySelectionToVisible();
     if (m_onSelectionChanged) { m_onSelectionChanged(*this); }
 }
@@ -887,16 +885,8 @@ void TreeView::expandOrMoveToChild() {
     }
 }
 
-void TreeView::scrollItemIntoView(int flatIndex) {
-    const float rowTop = static_cast<float>(flatIndex) * m_rowHeight;
-    const float rowBottom = rowTop + m_rowHeight;
-    const float viewTop = getContentOffset().y;
-    const float viewHeight = getFrame().size.height;
-    if (rowTop < viewTop) {
-        setContentOffset(Point(0.f, rowTop));
-    } else if (rowBottom > viewTop + viewHeight) {
-        setContentOffset(Point(0.f, rowBottom - viewHeight));
-    }
+Rect TreeView::rowFrame(int flatIndex) const {
+    return Rect(0.f, static_cast<float>(flatIndex) * m_rowHeight, getFrame().size.width, m_rowHeight);
 }
 
 bool TreeView::keyDown(KeyEvent &event) {
@@ -949,35 +939,28 @@ bool TreeView::canAcceptDrop(const DragInfo &drag) {
     return drag.payload.type == m_dragType && drag.payload.source == this && !m_dragItems.empty();
 }
 
-TreeItem TreeView::itemAt(Point position) const {
-    if (!getWorldFrame().contains(position)) { return nullptr; }
-    for (const auto &entry : m_visibleRows) {
-        const Rect frame = entry.second->getWorldFrame();
-        if (position.y >= frame.origin.y && position.y < frame.origin.y + frame.size.height) {
-            return entry.first >= 0 && entry.first < static_cast<int>(m_flat.size()) ? m_flat[static_cast<size_t>(entry.first)].item : nullptr;
-        }
-    }
-    return nullptr;
+int TreeView::flatIndexAt(float y) const {
+    // The rows are of one height, one under another from the top of the content.
+    if (y < 0.f || y >= static_cast<float>(m_flat.size()) * m_rowHeight) { return -1; }
+    return std::min(static_cast<int>(y / m_rowHeight), static_cast<int>(m_flat.size()) - 1);
 }
 
-Rect TreeView::frameOfItem(TreeItem item) const {
-    const auto it = m_visibleRows.find(flatIndexOf(item));
-    if (it == m_visibleRows.end() || !it->second) { return Rect(); }
-    return it->second->convertToWindow(it->second->getWorldFrame());
+TreeItem TreeView::itemAt(Point point) const {
+    if (point.x < 0.f || point.x >= getFrame().size.width) { return nullptr; }
+    const int index = flatIndexAt(point.y);
+    return index >= 0 ? m_flat[static_cast<size_t>(index)].item : nullptr;
 }
 
-TreeView::DropTarget TreeView::computeDropTarget(Point position) const {
+Rect TreeView::frameForItem(TreeItem item) const {
+    const int index = flatIndexOf(item);
+    return index >= 0 ? rowFrame(index) : Rect();
+}
+
+TreeView::DropTarget TreeView::computeDropTarget(Point point) const {
     DropTarget target;
 
     // The row under the cursor → its item = the new parent; the empty zone below → the root.
-    int idx = -1;
-    for (const auto &entry : m_visibleRows) {
-        const Rect wf = entry.second->getWorldFrame();
-        if (position.y >= wf.origin.y && position.y < wf.origin.y + wf.size.height) {
-            idx = entry.first;
-            break;
-        }
-    }
+    const int idx = flatIndexAt(point.y);
 
     if (idx < 0) { // the empty zone below the rows → into the tree root
         target.parent = m_dataSource.rootItem ? m_dataSource.rootItem() : nullptr;
@@ -1004,6 +987,11 @@ void TreeView::setDropHighlightItem(TreeItem item) {
     applyDropHighlight(item ? flatIndexOf(item) : -1);
 }
 
+TreeItem TreeView::dropHighlightItem() const {
+    const bool shown = m_dropHighlightIndex >= 0 && m_dropHighlightIndex < static_cast<int>(m_flat.size());
+    return shown ? m_flat[static_cast<size_t>(m_dropHighlightIndex)].item : nullptr;
+}
+
 void TreeView::applyDropHighlight(int flatIndex) {
     if (flatIndex == m_dropHighlightIndex) { return; }
     auto previous = m_visibleRows.find(m_dropHighlightIndex);
@@ -1014,8 +1002,8 @@ void TreeView::applyDropHighlight(int flatIndex) {
     setNeedsDisplay();
 }
 
-void TreeView::updateDropForCursor(Point position) {
-    DropTarget target = computeDropTarget(position);
+void TreeView::updateDropForCursor() {
+    DropTarget target = computeDropTarget(convertPointFromView(m_lastDragCursor, nullptr));
     if (target.valid && m_canMove && !m_canMove(m_dragItems, target.parent)) { target.valid = false; }
 
     applyDropHighlight(target.valid ? target.flatIndex : -1);
@@ -1035,7 +1023,7 @@ void TreeView::updateDropForCursor(Point position) {
 void TreeView::dragUpdated(const DragInfo &drag) {
     m_dragInside = true;
     m_lastDragCursor = drag.position;
-    updateDropForCursor(drag.position);
+    updateDropForCursor();
 }
 
 void TreeView::dragExited() {
@@ -1052,7 +1040,7 @@ void TreeView::clearDrag() {
 }
 
 bool TreeView::performDrop(const DragInfo &drag) {
-    DropTarget target = computeDropTarget(drag.position);
+    DropTarget target = computeDropTarget(drag.locationInView(this));
     if (target.valid && m_canMove && !m_canMove(m_dragItems, target.parent)) { target.valid = false; }
 
     // Top-level ones only: an item whose ancestor is also being dragged moves along with it.

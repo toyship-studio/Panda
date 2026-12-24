@@ -47,7 +47,8 @@ void NumberFieldSection::addSubviews() {
     {
         auto example = std::make_shared<DemoExample>("Range", "setRange(0, 10) — input outside the range is clamped.");
         auto field = std::make_shared<NumberField>();
-        field->setRange(0.f, 10.f);
+        field->setMinimumValue(0.f);
+        field->setMaximumValue(10.f);
         field->setValue(5.f);
         example->addContent(field);
         addSubview(example);

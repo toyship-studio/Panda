@@ -14,21 +14,26 @@ and pull requests go to the engine repository.
 
 ## What it is
 
-- **Retained, like UIKit or AppKit, not immediate.** A view is an object with a lifetime and a
-  state. It is built once and changed where it changes; a parent owns its children. A window where
-  nothing changed is not laid out and not drawn again.
-- **Layout is flexbox** (Yoga underneath): direction, wrap, gap, padding, margin, grow and shrink,
-  sizes in points or percent. A label measures its text, an image its texture, a scroll view its
-  content.
-- **Controls**: Button, Toggle, Slider, Stepper, TextField (one line or many, selection,
-  clipboard), NumberField, Combobox, SegmentedControl, ProgressBar, ColorPicker, Menu and
+- **The API is that of UIKit.** `View`, `Label`, `StackView`, `Control` are `UIView`, `UILabel`,
+  `UIStackView`, `UIControl`: a method has the name it has there and does what it does there —
+  `addSubview`, `layoutSubviews`, `sizeThatFits`, `draw`, `hitTest`, `didMoveToWindow` —, and a
+  view of one's own is a class derived from `View`. Who has made a screen for iOS reads one of
+  PandaUI at sight, and what the headers leave unsaid the documentation of UIKit says.
+- **Retained, not immediate.** A view is an object with a lifetime and a state. It is built once
+  and changed where it changes; a parent owns its children. A window where nothing changed is not
+  laid out and not drawn again.
+- **Layout is flexbox** (Yoga underneath), in the place of constraints: direction, wrap, gap,
+  padding, margin, grow and shrink, sizes in points or percent. A label measures its text, an
+  image its texture, a scroll view its content; a view may be placed by hand, by its frame.
+- **Controls**: Button, Switch, Slider, Stepper, TextField (one line or many, selection,
+  clipboard), NumberField, Combobox, SegmentedControl, ProgressView, ColorPicker, Menu and
   MenuButton, Popup, Modal and Dialog, Tooltip, ScrollView, StackView, ListView, CollectionView,
   TreeView, CollapsibleSection, PropertyRow, ImageView, Label.
 - **Text**: one text layout for labels and fields, word wrap, fonts by family and weight with
   fallback, rasterized from TrueType files into atlases.
 - **Animation is declared, not run.** A change made inside `animate(animation, [&] { … })` is
   made at once and shown on its way: frames the layout moved, views that were added, removed,
-  hidden or collapsed, an offset, a scale, a rotation, an opacity, a color, a value of a view's
+  hidden or collapsed, an offset, a scale, a rotation, the alpha, a color, a value of a view's
   own. A curve or a spring, once or over and over; a change made while another is on its way
   goes on from what is on the screen, and a completion says when it is over. A view that is
   scaled or turned is pressed where it is drawn. A section, a tree, a popup and a dialog of the
@@ -99,7 +104,7 @@ int main() {
 | `examples/gallery` | The gallery as a library (`PandaUIGallery`): every element with a live example, one section per file in `src/Sections` — the place to see how an element is used. |
 | `examples/gallery-glfw-opengl` | The gallery in a window of its own on the backend above: one `Main.cpp`, the start of an application of your own. |
 | `examples/fonts` | The faces the examples load: Inter Display and JetBrains Mono. |
-| `bindings` | PandaUI for other languages: a description of the API read from the headers, a C ABI made from it (the target `CPandaUI`) and a Swift module over that. Built only when asked for — see "Other languages". |
+| `bindings` | PandaUI for other languages: a description of the API read from the headers, a C ABI made from it (the target `CPandaUI`), a Swift module and a Rust crate over that. Built only when asked for — see "Other languages". |
 | `examples/hello-swift` | A screen written in Swift, in a window of the GLFW and OpenGL backend. |
 | `Vendor/stb_truetype` | The font rasterizer, one header. |
 
@@ -140,7 +145,7 @@ target_link_libraries(MyApp PRIVATE PandaUIGlfwOpenGL) # or PandaUI alone, with 
 | `PANDAUI_BUILD_FERN_MIREN` | `backends/fern-miren`; fetches Miren, which brings Fern, when the project has no such target | never: only where it is asked for |
 | `PANDAUI_BUILD_EXAMPLES` | the example applications, with the backends and the gallery they need | when the folder is the top-level project |
 | `PANDAUI_BUILD_GALLERY` | the gallery library alone, for an application that shows it itself | when the folder is the top-level project |
-| `PANDAUI_BINDINGS` | `bindings`: `c` — the C ABI, `swift` — the Swift module with it | never: only where it is asked for |
+| `PANDAUI_BINDINGS` | `bindings`: `c` — the C ABI, `swift` — the Swift module with it, `rust` — the Rust crate with it | never: only where it is asked for |
 
 A project that already has the targets `glm`, `yogacore`, `glfw` or `glad` keeps its own: PandaUI
 fetches only what is missing.
@@ -163,16 +168,26 @@ import PandaUI
 @MainActor
 public func makeScreen() -> View {
     let label = Label(text: "Hello")
-    let button = Button(text: "Turn") { _ in
-        animate(.easeInOut(duration: 0.6)) { label.rotation += 90 }
+    let button = Button(title: "Turn")
+    button.addAction(for: .primaryActionTriggered) { _ in
+        View.animate(withDuration: 0.6) {
+            label.transform = label.transform.rotated(by: .pi / 2)
+        }
     }
-    return StackView(axis: .vertical, spacing: 24, subviews: [label, button])
+    let screen = StackView(arrangedSubviews: [label, button])
+    screen.axis = .vertical
+    screen.spacing = 24
+    screen.alignment = .center
+    return screen
 }
 ```
 
+A view of one's own is a subclass there too — `override func draw(_ rect: Rect)`,
+`override var intrinsicContentSize: Size`.
+
 `-DPANDAUI_BINDINGS=c` builds the C ABI alone (`CPandaUI/CPandaUI.h`, C99), for a language that
-has no module here yet. The window stays the host's: C++ code that takes the root view from the
-other language. What is exported, the conventions of the ABI, the Swift module and how a language
+has no module here yet, or that reads the headers of C itself. The window stays the host's: C++
+code that takes the root view from the other language. What is exported, the conventions of the ABI, the Swift module and how a language
 is added are in [`bindings/README.md`](bindings/README.md). It needs Python 3.8 and a Clang to
 read the headers; the Swift module is built by `swiftc` on macOS, and elsewhere a project
 compiles its sources with a Swift target of its own.
@@ -254,8 +269,9 @@ shaders and keeps no cooked copies.
 
 ## Status
 
-PandaUI changes with the engine and gives no promise of a stable API yet. Known gaps: anti-aliased
-fills of arbitrary shapes, virtualization of long lists, input methods (IME), and a bridge from the
+PandaUI changes with the engine and gives no promise of a stable API yet. What UIKit has and
+PandaUI does not: view controllers, constraints, gesture recognizers, attributed texts, a scroll
+view that turns pages. Known gaps besides: anti-aliased fills of arbitrary shapes, virtualization of long lists, input methods (IME), and a bridge from the
 elements to the screen reader of a system.
 
 ## License

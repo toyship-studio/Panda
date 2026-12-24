@@ -17,8 +17,8 @@ DemoSidebar::DemoSidebar(std::vector<std::string> titles, std::function<void(int
 void DemoSidebar::addSubviews() {
     m_list = std::make_shared<ListView>();
     m_list->setSelectionMode(ListSelectionMode::Single);
-    m_list->getContentView()->layout().setPadding(10.f);
-    m_list->getContentView()->layout().setGap(4.f);
+    m_list->layout().setPadding(10.f);
+    m_list->layout().setGap(4.f);
 
     for (const std::string &title : m_titles) { m_list->addItem(title); }
 

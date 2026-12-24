@@ -2,6 +2,7 @@
 
 #include "PandaUI/Core/Theme.hpp"
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <utility>
@@ -16,45 +17,63 @@ namespace {
         ButtonAppearance a;
         switch (style) {
             case ButtonStyle::Accent:
-                a.normal = {SurfaceStyle(ThemeColor::accent), ThemeColor::onAccent};
-                a.hovered = {SurfaceStyle(ThemeColor::accentHover), ThemeColor::onAccent};
-                a.pressed = {SurfaceStyle(ThemeColor::accentPressed), ThemeColor::onAccent};
-                a.focused = {SurfaceStyle(ThemeColor::accent), ThemeColor::onAccent};
-                a.disabled = {SurfaceStyle(ThemeColor::controlPressed), ThemeColor::onAccent};
+                a.normal = {LayerStyle(ThemeColor::accent), ThemeColor::onAccent};
+                a.hovered = {LayerStyle(ThemeColor::accentHover), ThemeColor::onAccent};
+                a.highlighted = {LayerStyle(ThemeColor::accentPressed), ThemeColor::onAccent};
+                a.focused = {LayerStyle(ThemeColor::accent), ThemeColor::onAccent};
+                a.disabled = {LayerStyle(ThemeColor::controlPressed), ThemeColor::onAccent};
                 break;
             case ButtonStyle::AccentOutline:
                 // The backing is constant; the feedback goes through the border.
-                a.normal = {SurfaceStyle(ThemeColor::accentMutedSurface, ThemeColor::accentMutedBorder), ThemeColor::accentText};
-                a.hovered = {SurfaceStyle(ThemeColor::accentMutedSurface, ThemeColor::accent), ThemeColor::accentText};
-                a.pressed = a.hovered;
+                a.normal = {
+                    LayerStyle(ThemeColor::accentMutedSurface, ThemeColor::accentMutedBorder), ThemeColor::accentText
+                };
+                a.hovered = {LayerStyle(ThemeColor::accentMutedSurface, ThemeColor::accent), ThemeColor::accentText};
+                a.highlighted = a.hovered;
                 a.focused = a.hovered;
-                a.disabled = {SurfaceStyle(ThemeColor::controlPressed, ThemeColor::border), ThemeColor::accentText};
+                a.disabled = {LayerStyle(ThemeColor::controlPressed, ThemeColor::border), ThemeColor::accentText};
                 break;
             case ButtonStyle::Link:
                 // Flat: no plate at all, the feedback is the text color.
-                a.normal = {SurfaceStyle(transparent), ThemeColor::accent};
-                a.hovered = {SurfaceStyle(transparent), ThemeColor::accentHover};
-                a.pressed = a.hovered;
+                a.normal = {LayerStyle(transparent), ThemeColor::accent};
+                a.hovered = {LayerStyle(transparent), ThemeColor::accentHover};
+                a.highlighted = a.hovered;
                 a.focused = a.hovered;
-                a.disabled = {SurfaceStyle(transparent), ThemeColor::textMuted};
+                a.disabled = {LayerStyle(transparent), ThemeColor::textMuted};
                 break;
             case ButtonStyle::Destructive:
-                a.normal = {SurfaceStyle(ThemeColor::danger), ThemeColor::onAccent};
-                a.hovered = {SurfaceStyle(ThemeColor::danger.withShade(0.18f)), ThemeColor::onAccent};
-                a.pressed = {SurfaceStyle(ThemeColor::danger.withShade(-0.18f)), ThemeColor::onAccent};
-                a.focused = {SurfaceStyle(ThemeColor::danger), ThemeColor::onAccent};
-                a.disabled = {SurfaceStyle(ThemeColor::controlPressed), ThemeColor::onAccent};
+                a.normal = {LayerStyle(ThemeColor::danger), ThemeColor::onAccent};
+                a.hovered = {LayerStyle(ThemeColor::danger.withShade(0.18f)), ThemeColor::onAccent};
+                a.highlighted = {LayerStyle(ThemeColor::danger.withShade(-0.18f)), ThemeColor::onAccent};
+                a.focused = {LayerStyle(ThemeColor::danger), ThemeColor::onAccent};
+                a.disabled = {LayerStyle(ThemeColor::controlPressed), ThemeColor::onAccent};
                 break;
             case ButtonStyle::Neutral:
             default:
-                a.normal = {SurfaceStyle(ThemeColor::control, ThemeColor::border), ThemeColor::textPrimary};
-                a.hovered = {SurfaceStyle(ThemeColor::controlHover, ThemeColor::borderStrong), ThemeColor::textPrimary};
-                a.pressed = {SurfaceStyle(ThemeColor::controlPressed, ThemeColor::borderStrong), ThemeColor::textPrimary};
-                a.focused = {SurfaceStyle(ThemeColor::control, ThemeColor::borderStrong), ThemeColor::textPrimary};
-                a.disabled = {SurfaceStyle(ThemeColor::controlPressed, ThemeColor::border), ThemeColor::textPrimary};
+                a.normal = {LayerStyle(ThemeColor::control, ThemeColor::border), ThemeColor::textPrimary};
+                a.hovered = {LayerStyle(ThemeColor::controlHover, ThemeColor::borderStrong), ThemeColor::textPrimary};
+                a.highlighted = {
+                    LayerStyle(ThemeColor::controlPressed, ThemeColor::borderStrong), ThemeColor::textPrimary
+                };
+                a.focused = {LayerStyle(ThemeColor::control, ThemeColor::borderStrong), ThemeColor::textPrimary};
+                a.disabled = {LayerStyle(ThemeColor::controlPressed, ThemeColor::border), ThemeColor::textPrimary};
                 break;
         }
         return a;
+    }
+
+    // The look an appearance has for one state of a control; null — it has none for it (a state
+    // made of several flags, the selected one).
+    template<typename Appearance>
+    auto stateOf(Appearance &appearance, ControlState state) -> decltype(&appearance.normal) {
+        switch (state) {
+            case ControlState::Normal: return &appearance.normal;
+            case ControlState::Hovered: return &appearance.hovered;
+            case ControlState::Highlighted: return &appearance.highlighted;
+            case ControlState::Focused: return &appearance.focused;
+            case ControlState::Disabled: return &appearance.disabled;
+            default: return nullptr;
+        }
     }
 
 } // namespace
@@ -72,8 +91,8 @@ ButtonAppearance &Button::defaultAppearance(ButtonStyle style) {
 ButtonMetrics &Button::defaultMetrics(ButtonSize size) {
     // The heights of GPUI's buttons: 28 for the regular one (Medium), 22 for the small one (Default).
     static std::array<ButtonMetrics, 2> metrics = {
-        ButtonMetrics{16.f, EdgeInsets(5.f, Spacing::lg, Spacing::lg, 5.f), 28.f},
-        ButtonMetrics{14.f, EdgeInsets(Spacing::xs, Spacing::md, Spacing::md, Spacing::xs), 22.f},
+        ButtonMetrics{16.f, EdgeInsets(5.f, Spacing::lg, 5.f, Spacing::lg), 28.f},
+        ButtonMetrics{14.f, EdgeInsets(Spacing::xs, Spacing::md, Spacing::xs, Spacing::md), 22.f},
     };
     return metrics[size == ButtonSize::Small ? 1 : 0];
 }
@@ -81,8 +100,9 @@ ButtonMetrics &Button::defaultMetrics(ButtonSize size) {
 Button::Button()
     : Button("") {}
 
-Button::Button(std::string text)
-    : m_titleLabel(std::make_shared<Label>(std::move(text)))
+Button::Button(std::string title)
+    : m_title(std::move(title))
+    , m_titleLabel(std::make_shared<Label>(m_title))
     , m_onClick(nullptr)
     , m_style(ButtonStyle::Neutral)
     , m_size(ButtonSize::Regular)
@@ -115,7 +135,7 @@ void Button::setStyle(ButtonStyle style) {
     applyAppearance();
 }
 
-void Button::setSize(ButtonSize size) {
+void Button::setButtonSize(ButtonSize size) {
     if (m_size == size) { return; }
     m_size = size;
     applyMetrics();
@@ -138,13 +158,77 @@ void Button::applyAppearance() {
     layout().setPadding(Edge::Right, m_appearance.padding.right);
     layout().setPadding(Edge::Bottom, m_appearance.padding.bottom);
     layout().setMinHeight(Length::points(m_appearance.minHeight));
-    surface().setCornerRadii(m_appearance.cornerRadius);
-    surface().setBorderWidth(m_appearance.borderWidth);
+    layer().setCornerRadii(m_appearance.cornerRadius);
+    layer().setBorderWidth(m_appearance.borderWidth);
     updateAppearance();
 }
 
-void Button::setText(std::string text) {
-    m_titleLabel->setText(std::move(text));
+void Button::setTitle(std::string title, ControlState state) {
+    if (state == ControlState::Normal) {
+        m_title = std::move(title);
+    } else {
+        const auto found = std::find_if(m_stateTitles.begin(), m_stateTitles.end(), [state](const auto &entry) {
+            return entry.first == state;
+        });
+        if (title.empty()) {
+            if (found != m_stateTitles.end()) { m_stateTitles.erase(found); }
+        } else if (found != m_stateTitles.end()) {
+            found->second = std::move(title);
+        } else {
+            m_stateTitles.emplace_back(state, std::move(title));
+        }
+    }
+    m_titleLabel->setText(titleOfNow());
+}
+
+const std::string &Button::getTitle(ControlState state) const {
+    for (const auto &entry : m_stateTitles) {
+        if (entry.first == state) { return entry.second; }
+    }
+    return m_title;
+}
+
+// The title of the state the button is in: of exactly that state, or of the strongest of its
+// flags that has one, or the normal one.
+const std::string &Button::titleOfNow() const {
+    if (m_stateTitles.empty()) { return m_title; }
+    const ControlState now = getState();
+    for (const auto &entry : m_stateTitles) {
+        if (entry.first == now) { return entry.second; }
+    }
+    for (ControlState flag :
+         {ControlState::Disabled,
+          ControlState::Highlighted,
+          ControlState::Selected,
+          ControlState::Focused,
+          ControlState::Hovered}) {
+        if (!hasState(flag)) { continue; }
+        for (const auto &entry : m_stateTitles) {
+            if (entry.first == flag) { return entry.second; }
+        }
+    }
+    return m_title;
+}
+
+void Button::setTitleColor(ThemeColor color, ControlState state) {
+    if (state == ControlState::Normal) {
+        for (ButtonAppearance::State *each :
+             {&m_appearance.normal,
+              &m_appearance.hovered,
+              &m_appearance.highlighted,
+              &m_appearance.focused,
+              &m_appearance.disabled}) {
+            each->titleColor = color;
+        }
+    } else if (ButtonAppearance::State *own = stateOf(m_appearance, state)) {
+        own->titleColor = color;
+    }
+    updateAppearance();
+}
+
+const ThemeColor &Button::getTitleColor(ControlState state) const {
+    const ButtonAppearance::State *own = stateOf(m_appearance, state);
+    return (own != nullptr ? own : &m_appearance.normal)->titleColor;
 }
 
 void Button::setOnClick(ClickCallback callback) {
@@ -154,7 +238,7 @@ void Button::setOnClick(ClickCallback callback) {
 void Button::describeAccessibility(Accessibility &accessibility) const {
     accessibility.role = "button";
     // A button without a title goes by what its tooltip says it does.
-    accessibility.label = getText().empty() ? getTooltip() : getText();
+    accessibility.label = getCurrentTitle().empty() ? getTooltip() : getCurrentTitle();
     accessibility.selected = isSelected();
     accessibility.atomic = true;
 }
@@ -182,17 +266,18 @@ void Button::themeChanged() {
 }
 
 const ButtonAppearance::State &Button::currentState() const {
-    if (hasControlState(ControlState::Disabled)) { return m_appearance.disabled; }
-    if (hasControlState(ControlState::Highlighted)) { return m_appearance.pressed; }
-    if (hasControlState(ControlState::Hovered)) { return m_appearance.hovered; }
-    if (hasControlState(ControlState::Focused)) { return m_appearance.focused; }
+    if (hasState(ControlState::Disabled)) { return m_appearance.disabled; }
+    if (hasState(ControlState::Highlighted)) { return m_appearance.highlighted; }
+    if (hasState(ControlState::Hovered)) { return m_appearance.hovered; }
+    if (hasState(ControlState::Focused)) { return m_appearance.focused; }
     return m_appearance.normal;
 }
 
 void Button::updateAppearance() {
     const ButtonAppearance::State &state = currentState();
-    state.surface.applyTo(surface());
-    m_titleLabel->setTextColor(state.text);
+    state.layer.applyTo(layer());
+    m_titleLabel->setTextColor(state.titleColor);
+    if (!m_stateTitles.empty()) { m_titleLabel->setText(titleOfNow()); }
 }
 
 } // namespace PandaUI

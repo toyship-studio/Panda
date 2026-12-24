@@ -39,7 +39,7 @@ public:
         m_place->setCursor(Cursor::PointingHand);
         m_place->setFocusable(false); // the keys of the panel are not the link's
         m_place->setTooltip("Open in the external editor");
-        m_place->setAccessibilityId("place"); // a UI test finds the link of a line by it
+        m_place->setAccessibilityIdentifier("place"); // a UI test finds the link of a line by it
         m_place->layout().setFlexShrink(0.f);
         m_place->setOnClick([this](Button &) {
             if (m_line > 0) { editorHost().openInExternalEditor(m_file, m_line, m_column); }
@@ -79,7 +79,7 @@ public:
         if (placed) {
             const Panda::BuildOutputLocation &place = *line.place;
             m_text->setText(line.text.substr(0, place.begin));
-            m_place->setText(line.text.substr(place.begin, place.end - place.begin));
+            m_place->setTitle(line.text.substr(place.begin, place.end - place.begin));
             m_rest->setText(line.text.substr(place.end));
             m_file = place.file;
             m_line = place.line;
@@ -109,7 +109,7 @@ BuildLogView::BuildLogView() {
     setBackgroundColor(Color(0x00000000));
     layout().setFlexDirection(FlexDirection::Column);
     m_list = std::make_shared<CollectionView>(std::make_shared<ListCollectionLayout>(ROW_HEIGHT));
-    m_list->setAccessibilityId("lines");
+    m_list->setAccessibilityIdentifier("lines");
     m_list->setSelectionMode(CollectionSelectionMode::None);
     m_list->layout().setFlexGrow(1.f);
     CollectionViewDataSource source;

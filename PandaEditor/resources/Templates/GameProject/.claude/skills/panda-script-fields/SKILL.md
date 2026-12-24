@@ -1,6 +1,6 @@
 ---
 name: panda-script-fields
-description: Binding field values of C++ scripts to world entities (scriptListComponent, fieldId, types). Use when you need to attach a script to an entity or set its parameters.
+description: Binding field values of scripts to world entities (scriptListComponent, fieldId, types). Use when you need to attach a script to an entity or set its parameters.
 ---
 
 # Script fields in a world
@@ -29,18 +29,19 @@ the file is missing, build the scripts and reload.
 }
 ```
 
-- `name` — the name of the C++ class (`REGISTER_SCRIPT`).
+- `name` — the name of the script class, as the sources declare it.
 - `type` as a number: 0 integer, 1 float, 2 entity, 3 texture, 4 material, 5 world, 6 font, 7 mesh, 8 asset
   (the manifest has the same types as words).
 - `value`: integer/float — a number; entity — the id of an entity of THIS world; texture/
   material/world/font/mesh/asset — the asset id from the asset's `.pmeta` sidecar (`<file>.pmeta`, key `id`).
-- A list field — `"list": true` in the manifest, a `std::vector` of one of the types in the
-  class — has an array of such values: `{ "name": "levels", "fieldId": 37856845, "type": 5,
+- A list field — `"list": true` in the manifest, a list of one of the types in the class —
+  has an array of such values: `{ "name": "levels", "fieldId": 37856845, "type": 5,
   "value": [3100002001, 3100002002] }`; an empty list is `[]`.
-- An asset reaches a script only through a field: a handle cannot be made from an id in the
-  C++ code. What a script picks from at run time (levels, skins, frames) is a list field.
+- An asset reaches a script only through a field: an id written in the code names an asset
+  the game was not given. What a script picks from at run time (levels, skins, frames) is a
+  list field.
 - List EVERY field of the script: a field that is not listed is written as zero when Play
-  starts — the initializer in the C++ class is not used.
+  starts — the value the sources give the field is not used.
 - A script without parameters: `{ "name": "MyScript", "scriptFields": [] }`.
 
 After the edit, call the `reload` tool of the editor (its MCP server; without it ask the user

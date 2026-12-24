@@ -89,6 +89,27 @@ A module switched off at configure time is absent from the package: its headers 
 there and its sources are not copied. A project that lists it stays on the warning path
 below.
 
+## The other languages
+
+The API of the SDK part reaches a project written in C, Swift, Rust or Zig when the SDK is
+packaged for the languages, and only that build reads `sdk/bindings.json`
+([The script API](script-api.md), "Other languages"). Two checks, the quick one while writing
+the headers:
+
+```sh
+# The rules alone, in seconds: Python and Clang read the headers, nothing is compiled.
+cmake -S . -B cmake-build-rules -DPANDA_SDK_LANGUAGES=c      # once: a tree for this target alone
+cmake --build cmake-build-rules --target BambooApiDescription
+
+# The package with every language (swiftc, cargo and zig are asked for).
+PANDA_SDK_LANGUAGES=all sh scripts/build_panda_sdk_release.sh
+```
+
+The first stops for a header `sdk/bindings.json` does not name and for a function written
+with a type that has no rule, with the place and the name. It is a target built by name, in a
+tree of its own so that the everyday tree stays as it is: a tree configured for a language
+builds the C form of the interface with everything else.
+
 ## Enabling per project and export
 
 `disabledModules` of `.Panda/project.json` says which modules of the distribution the project
@@ -119,5 +140,7 @@ script tables are absent and the Bamboo wrappers of its API do nothing.
   on your platform;
 - the build without modules and its smoke test;
 - the smoke test of the full build;
+- after a change of the headers of the SDK part: the description of the API for the other
+  languages (`--target BambooApiDescription`, above);
 - a project in the editor: Play, Stop, Save, an edit of a file outside the editor with the module's content; an export of a
   small project when the module has a runtime side.

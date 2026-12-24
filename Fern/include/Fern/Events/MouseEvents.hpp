@@ -41,6 +41,11 @@ struct MouseScrolledEvent : public Event {
     // by since the last event — 0.05 asks for 5% larger, negative for smaller. The offsets are
     // zero then.
     double magnification = 0.0;
+    // Where the wheel was turned, in the points of the window: named by an event a program makes,
+    // as the place of a button is (MouseKeyEvent::hasPosition).
+    bool hasPosition = false;
+    double x = 0.0;
+    double y = 0.0;
 };
 
 struct MouseKeyEvent : public Event {

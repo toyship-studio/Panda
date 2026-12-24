@@ -82,6 +82,7 @@ private:
     Mcp::PendingResult camera(const Rain::Value &arguments);
     Mcp::PendingResult openWorld(const Rain::Value &arguments);
     Mcp::PendingResult openProject(const Rain::Value &arguments);
+    Mcp::PendingResult createProject(const Rain::Value &arguments);
     Mcp::PendingResult show(const Rain::Value &arguments);
     Mcp::PendingResult ui(const Rain::Value &arguments);
     Mcp::PendingResult pointer(const Rain::Value &arguments);

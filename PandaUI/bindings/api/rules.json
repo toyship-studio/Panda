@@ -2,93 +2,448 @@
     "library": "PandaUI",
     "namespace": "PandaUI",
     "abi": {
-        "version": 1,
+        "version": 5,
         "prefix": "pandaui",
         "typePrefix": "PU",
         "module": "CPandaUI"
     },
     "headers": [
+        "PandaUI/PandaUI.hpp",
+        "PandaUI/Core/Accessibility.hpp",
+        "PandaUI/Core/Animated.hpp",
         "PandaUI/Core/Animation.hpp",
+        "PandaUI/Core/Appearance.hpp",
+        "PandaUI/Core/Base.hpp",
+        "PandaUI/Core/Clipboard.hpp",
+        "PandaUI/Core/Cursor.hpp",
+        "PandaUI/Core/DragAndDrop.hpp",
+        "PandaUI/Core/Event.hpp",
+        "PandaUI/Core/KeyboardEvent.hpp",
+        "PandaUI/Core/PointerEvent.hpp",
+        "PandaUI/Core/Style.hpp",
+        "PandaUI/Core/TextInput.hpp",
+        "PandaUI/Core/TextureHandle.hpp",
         "PandaUI/Core/Theme.hpp",
         "PandaUI/Core/View.hpp",
-        "PandaUI/Elements/Control.hpp",
-        "PandaUI/Elements/Panel.hpp",
-        "PandaUI/Elements/Label.hpp",
         "PandaUI/Elements/Button.hpp",
-        "PandaUI/Elements/StackView.hpp"
+        "PandaUI/Elements/CollapsibleSection.hpp",
+        "PandaUI/Elements/CollectionView.hpp",
+        "PandaUI/Elements/CollectionViewLayout.hpp",
+        "PandaUI/Elements/Color/ColorPicker.hpp",
+        "PandaUI/Elements/Color/ColorSwatch.hpp",
+        "PandaUI/Elements/Color/ColorWell.hpp",
+        "PandaUI/Elements/Combobox.hpp",
+        "PandaUI/Elements/Control.hpp",
+        "PandaUI/Elements/Dialog.hpp",
+        "PandaUI/Elements/DragGhost.hpp",
+        "PandaUI/Elements/Flash.hpp",
+        "PandaUI/Elements/ImageView.hpp",
+        "PandaUI/Elements/Label.hpp",
+        "PandaUI/Elements/ListView.hpp",
+        "PandaUI/Elements/Menu.hpp",
+        "PandaUI/Elements/MenuButton.hpp",
+        "PandaUI/Elements/Modal.hpp",
+        "PandaUI/Elements/NumberField.hpp",
+        "PandaUI/Elements/Panel.hpp",
+        "PandaUI/Elements/Popup.hpp",
+        "PandaUI/Elements/ProgressView.hpp",
+        "PandaUI/Elements/PropertyRow.hpp",
+        "PandaUI/Elements/SafeAreaView.hpp",
+        "PandaUI/Elements/ScrollView.hpp",
+        "PandaUI/Elements/SegmentedControl.hpp",
+        "PandaUI/Elements/Slider.hpp",
+        "PandaUI/Elements/Spacer.hpp",
+        "PandaUI/Elements/StackView.hpp",
+        "PandaUI/Elements/Stepper.hpp",
+        "PandaUI/Elements/TabView.hpp",
+        "PandaUI/Elements/TextField.hpp",
+        "PandaUI/Elements/Switch.hpp",
+        "PandaUI/Elements/Tooltip.hpp",
+        "PandaUI/Elements/TreeView.hpp",
+        "PandaUI/Layout/Layout.hpp",
+        "PandaUI/Rendering/Font.hpp",
+        "PandaUI/Rendering/PrimBuffer.hpp",
+        "PandaUI/Rendering/Layer.hpp",
+        "PandaUI/Rendering/TextLayout.hpp",
+        "PandaUI/Rendering/UICamera.hpp",
+        "PandaUI/Rendering/UIRenderer.hpp",
+        "PandaUI/Runtime/AccessibilityTree.hpp",
+        "PandaUI/Runtime/Context.hpp",
+        "PandaUI/Runtime/ModalManager.hpp",
+        "PandaUI/Runtime/Window.hpp"
     ],
-    "objects": ["View", "Control", "Panel", "Label", "Button", "StackView"],
-    "values": ["Animation", "Transition", "ThemeColor"],
-    "functions": [
-        "animate",
-        "withoutAnimation",
-        "setAnimationsEnabled",
-        "animationsEnabled",
-        "setAnimationSpeed",
-        "animationSpeed",
-        "fontFamily"
+    "objects": [
+        "View",
+        "Button",
+        "CollapsibleSection",
+        "CollectionView",
+        "ColorPicker",
+        "ColorSwatch",
+        "ColorWell",
+        "Combobox",
+        "Control",
+        "Dialog",
+        "DragGhost",
+        "ImageView",
+        "Label",
+        "ListView",
+        "Menu",
+        "MenuButton",
+        "Modal",
+        "NumberField",
+        "Panel",
+        "Popup",
+        "ProgressView",
+        "PropertyRow",
+        "SafeAreaView",
+        "ScrollView",
+        "SegmentedControl",
+        "Slider",
+        "Spacer",
+        "StackView",
+        "Stepper",
+        "TabView",
+        "TextField",
+        "Switch",
+        "Tooltip",
+        "TreeView",
+        "CollectionViewLayout",
+        "ListCollectionLayout",
+        "GridCollectionLayout",
+        "VariableListCollectionLayout",
+        "FontAtlas"
     ],
-    "openEnums": ["FontFamily"],
+    "values": [
+        "Animation",
+        "Transition",
+        "ThemeColor",
+        "Window",
+        "Transaction"
+    ],
+    "parts": [
+        "Layout",
+        "Layer",
+        "ModalManager",
+        "UIRenderer"
+    ],
+    "protocols": [
+        "View"
+    ],
+    "borrowed": [
+        {"class": "Context", "alive": "Context::isAlive"}
+    ],
+    "openEnums": [
+        "FontFamily"
+    ],
+    "names": {
+        "swift": {
+            "View::insertSubview": "insertSubview(_:at:)",
+            "View::insertSubviewAbove": "insertSubview(_:aboveSubview:)",
+            "View::insertSubviewBelow": "insertSubview(_:belowSubview:)",
+            "View::isDescendantOf": "isDescendant(of:)",
+            "View::pointInside": "point(inside:)",
+            "View::needsLayout": "needsLayout",
+            "View::canBecomeFocused": "canBecomeFocused",
+            "View::keepsTouch": "keepsTouch",
+            "View::intrinsicContentSize": "intrinsicContentSize",
+            "View::sizeThatFits": "sizeThatFits(_:)",
+            "Length::autoValue": "auto",
+            "Length::points": "points(_:)",
+            "Length::percent": "percent(_:)",
+            "Layout::setPosition": "setPosition(_:to:)",
+            "Layout::getPosition": "position(_:)",
+            "Layout::setMargin(Edge, float)": "setMargin(_:to:)",
+            "Layout::setPadding(Edge, float)": "setPadding(_:to:)",
+            "View::convertPointToView": "convert(_:to:)",
+            "View::convertPointFromView": "convert(_:from:)",
+            "View::convertRectToView": "convert(_:to:)",
+            "View::convertRectFromView": "convert(_:from:)",
+            "PointerEvent::locationInView": "location(in:)",
+            "PointerEvent::previousLocationInView": "previousLocation(in:)",
+            "ScrollEvent::locationInView": "location(in:)",
+            "DragInfo::locationInView": "location(in:)",
+            "Control::addAction": "addAction(for:_:)",
+            "Control::removeActions": "removeActions(for:)",
+            "Control::sendActions": "sendActions(for:)",
+            "Control::controlStateChanged": "controlStateChanged(from:to:)",
+            "Button::setTitle": "setTitle(_:for:)",
+            "Button::getTitle": "title(for:)",
+            "Button::setTitleColor": "setTitleColor(_:for:)",
+            "Button::getTitleColor": "titleColor(for:)",
+            "Switch::setOn(bool, bool)": "setOn(_:animated:)",
+            "Slider::setValue(float, bool)": "setValue(_:animated:)",
+            "ProgressView::setProgress(float, bool)": "setProgress(_:animated:)",
+            "ScrollView::setContentOffset(Point, bool)": "setContentOffset(_:animated:)",
+            "ScrollView::scrollRectToVisible(Rect, bool)": "scrollRectToVisible(_:animated:)",
+            "SegmentedControl::numberOfSegments": "numberOfSegments",
+            "SegmentedControl::titleForSegment": "titleForSegment(at:)",
+            "SegmentedControl::setTitle": "setTitle(_:forSegmentAt:)",
+            "SegmentedControl::insertSegment": "insertSegment(withTitle:at:)",
+            "SegmentedControl::removeSegment": "removeSegment(at:)",
+            "SegmentedControl::selectedText": "selectedText",
+            "StackView::arrangedSubviews": "arrangedSubviews",
+            "StackView::insertArrangedSubview": "insertArrangedSubview(_:at:)",
+            "ListView::numberOfRows": "numberOfRows",
+            "ListView::selectedIndices": "selectedIndices",
+            "ListView::scrollToRow": "scrollToRow(at:animated:)",
+            "CollectionView::numberOfItems": "numberOfItems",
+            "CollectionView::reconfigureItem": "reconfigureItem(at:)",
+            "CollectionView::scrollToItem": "scrollToItem(at:animated:)",
+            "CollectionView::flashItem": "flashItem(at:)",
+            "CollectionView::indexForItemAt": "indexForItem(at:)",
+            "CollectionView::frameForItem": "frameForItem(at:)",
+            "CollectionViewLayout::frameForItem": "frameForItem(at:viewport:)",
+            "TreeView::itemAt": "item(at:)",
+            "TreeView::setExpanded": "setItem(_:expanded:)",
+            "TreeView::setBranchExpanded": "setBranch(_:expanded:)",
+            "TabView::numberOfTabs": "numberOfTabs",
+            "TabView::setTitle": "setTitle(_:forTabAt:)",
+            "TabView::titleForTab": "titleForTab(at:)",
+            "TabView::setDirty": "setDirty(_:forTabAt:)",
+            "TabView::setPreview": "setPreview(_:forTabAt:)",
+            "TabView::isPreview": "isPreview(tabAt:)",
+            "TabView::setIcon": "setIcon(_:forTabAt:)",
+            "TabView::setContent": "setContent(_:forTabAt:)",
+            "TabView::tabId": "tabId(at:)",
+            "TabView::removeTab": "removeTab(at:)",
+            "Combobox::numberOfItems": "numberOfItems",
+            "Combobox::selectedText": "selectedText",
+            "TextField::hasSelection": "hasSelection",
+            "CollapsibleSection::contentView": "contentView",
+            "PropertyRow::editor": "editor",
+            "Menu::empty": "isEmpty",
+            "Window::main": "main",
+            "Window::context": "context",
+            "Context::current": "current",
+            "Context::hasCurrent": "hasCurrent",
+            "Context::subviews": "subviews",
+            "Context::needsRedraw": "needsRedraw",
+            "Context::layoutPassCount": "layoutPassCount",
+            "Context::overlaysAbove": "overlays(above:)",
+            "Context::viewAt": "view(at:)",
+            "Context::lastFocusedInside": "lastFocusedView(in:)",
+            "Context::getFontAtlas": "fontAtlas(weight:family:)",
+            "ModalManager::top": "top",
+            "Animation::delayed": "delay(_:)",
+            "Animation::repeated": "repeatCount(_:autoreverses:)",
+            "Animation::repeatedForever": "repeatForever(autoreverses:)",
+            "Animation::duration": "duration",
+            "Animation::repeats": "repeats",
+            "Transition::automatic": "automatic",
+            "Transition::none": "none",
+            "Transition::fade": "fade",
+            "Transition::asymmetric": "asymmetric(insertion:removal:)",
+            "Transition::combined": "combined(with:)",
+            "Transition::with": "animation(_:)",
+            "Transaction::current": "current",
+            "Font::systemFont": "systemFont(ofSize:weight:)",
+            "Font::boldSystemFont": "boldSystemFont(ofSize:)",
+            "Font::italicSystemFont": "italicSystemFont(ofSize:)",
+            "Font::monospacedSystemFont": "monospacedSystemFont(ofSize:weight:)",
+            "Font::withSize": "withSize(_:)",
+            "Font::withItalic": "withItalic(_:)",
+            "Color::withAlpha": "withAlphaComponent(_:)",
+            "Color::clear": "clear",
+            "Color::black": "black",
+            "Color::darkGray": "darkGray",
+            "Color::gray": "gray",
+            "Color::lightGray": "lightGray",
+            "Color::white": "white",
+            "Color::red": "red",
+            "Color::green": "green",
+            "Color::blue": "blue",
+            "Color::cyan": "cyan",
+            "Color::yellow": "yellow",
+            "Color::magenta": "magenta",
+            "Color::orange": "orange",
+            "Color::purple": "purple",
+            "Color::brown": "brown",
+            "ThemeColor::withAlpha": "withAlphaComponent(_:)",
+            "ThemeColor::isEqual": "isEqual(_:)",
+            "Theme::current": "current",
+            "Theme::light": "light",
+            "Theme::dark": "dark",
+            "LayerStyle::applyTo": "apply(to:)",
+            "UIRenderer::drawRect(Rect, Color)": "drawRect(_:color:)",
+            "UIRenderer::drawRoundedRect(Rect, CornerRadii, Color)": "drawRoundedRect(_:cornerRadii:color:)",
+            "UIRenderer::drawRoundedRectBorder(Rect, CornerRadii, float, Color)": "drawRoundedRectBorder(_:cornerRadii:borderWidth:color:)",
+            "UIRenderer::drawGradient": "drawGradient(_:in:cornerRadii:)",
+            "UIRenderer::drawShadow": "drawShadow(_:of:cornerRadii:)",
+            "UIRenderer::drawImage(TextureHandle, Rect, Color)": "drawImage(_:in:tint:)",
+            "UIRenderer::drawImage(const LayerImage &, Rect)": "drawImage(_:in:)",
+            "UIRenderer::drawTriangle": "drawTriangle(_:_:_:color:)",
+            "UIRenderer::drawText": "drawText(_:at:font:color:letterSpacing:)",
+            "UIRenderer::measureText": "measureText(_:font:letterSpacing:)",
+            "UIRenderer::drawRoundedRect(const RectData &, CornerRadii)": "drawRoundedRect(_:cornerRadii:)",
+            "UIRenderer::drawRoundedRectBorder(const RectData &, CornerRadii, float)": "drawRoundedRectBorder(_:cornerRadii:borderWidth:)",
+            "UIRenderer::pushClipRoundedRect": "pushClipRoundedRect(_:cornerRadii:)",
+            "UIRenderer::getStats": "statistics",
+            "AccessibilityElement::inSight": "isInSight",
+            "AccessibilityElement::name": "name",
+            "Point::zero": "zero",
+            "Size::zero": "zero",
+            "Rect::zero": "zero",
+            "Rect::minX": "minX",
+            "Rect::midX": "midX",
+            "Rect::maxX": "maxX",
+            "Rect::minY": "minY",
+            "Rect::midY": "midY",
+            "Rect::maxY": "maxY",
+            "Rect::width": "width",
+            "Rect::height": "height",
+            "Rect::inset": "inset(by:)",
+            "Rect::united": "union(_:)",
+            "EdgeInsets::zero": "zero",
+            "AffineTransform::identity": "identity",
+            "AffineTransform::translation(float, float)": "init(translationX:y:)",
+            "AffineTransform::scale(float, float)": "init(scaleX:y:)",
+            "AffineTransform::rotationAngle": "init(rotationAngle:)",
+            "AffineTransform::rotatedBy": "rotated(by:)",
+            "AffineTransform::concatenating": "concatenating(_:)",
+            "AffineTransform::boundsOf": "bounds(of:)",
+            "AffineTransform::keepsAxes": "keepsAxes",
+            "AffineTransform::minScale": "minScale"
+        }
+    },
+    "nullable": [
+        {"member": "Window::setRootView", "parameter": "view"},
+        {"member": "Window::getRootView", "result": true},
+        {"member": "View::viewWithTag", "result": true},
+        {"member": "Context::setRootView", "parameter": "view"},
+        {"member": "Context::getRootView", "result": true},
+        {"member": "Context::lastFocusedInside", "result": true},
+        {"member": "Context::setFontAtlas", "parameter": "atlas"},
+        {"member": "Context::getFontAtlas", "result": true},
+        {"member": "FontAtlas::setFallback", "parameter": "fallback"},
+        {"member": "FontAtlas::fallback", "result": true},
+        {"member": "PropertyRow::setEditor", "parameter": "editor"},
+        {"member": "PropertyRow::editor", "result": true},
+        {"member": "CollapsibleSection::setHeaderAccessory", "parameter": "view"},
+        {"member": "CollapsibleSection::headerAccessory", "result": true},
+        {"member": "Dialog::setBody", "parameter": "body"},
+        {"member": "Dialog::body", "result": true},
+        {"member": "TabView::setTrailingAccessory", "parameter": "accessory"},
+        {"member": "TabView::trailingAccessory", "result": true},
+        {"member": "TabView::setEmptyView", "parameter": "view"},
+        {"member": "TabView::emptyView", "result": true},
+        {"member": "TabView::removeTab", "result": true},
+        {"member": "TabView::setContent", "result": true}
+    ],
+    "foreign": [
+        {
+            "prefix": "glm::",
+            "reason": "Written with a type of GLM, the mathematics of the C++ code: what it does has a member written with the types of the library."
+        }
+    ],
     "exclude": [
         {
-            "member": "View::getContext",
-            "reason": "The context of a window belongs to the host: it sets the root view and feeds the events."
+            "header": "PandaUI/Core/Profile.hpp",
+            "reason": "Macros of the C++ code that mark what a profiler measures: a macro has no form outside C++, and the header declares nothing else."
         },
         {
-            "member": "View::layout",
-            "reason": "A part of the view handed out by reference (Layout): it needs the rule for such parts."
+            "header": "PandaUI/Rendering/DrawList.hpp",
+            "reason": "What a renderer reads: the vertices and the commands of a frame, by their addresses. A renderer is a C++ library (PandaUI/backends)."
         },
         {
-            "member": "View::surface",
-            "reason": "A part of the view handed out by reference (Surface): it needs the rule for such parts."
+            "member": "UIRenderer::begin",
+            "reason": "The window begins the frame of its renderer and ends it: a view draws between the two."
+        },
+        {
+            "member": "UIRenderer::end",
+            "reason": "The window begins the frame of its renderer and ends it: a view draws between the two."
+        },
+        {
+            "member": "UIRenderer::setViewportSize",
+            "reason": "The window tells its renderer the size it draws into: the host gives the size to the window (Context::updateViewportSize)."
+        },
+        {
+            "type": "PrimBuffer",
+            "reason": "The vertices of a primitive as the renderer writes them into the frame, by their addresses."
+        },
+        {
+            "type": "UICamera",
+            "reason": "The projection a renderer draws the frame with, in the matrices of GLM: a renderer is a C++ library (PandaUI/backends)."
+        },
+        {
+            "type": "Animated",
+            "reason": "A template: the value a view that draws by itself keeps and shows on its way. A view written in another language moves a value of its own in update, or animates what a view has (animate)."
+        },
+        {"type": "AnimatedValue", "reason": "The base of the template Animated."},
+        {
+            "namespace": "AnimatedNumbers",
+            "reason": "The numbers of the template Animated, written and read by their addresses."
+        },
+        {
+            "type": "TextInput",
+            "reason": "A second class a view derives from, next to View, to take typed text: a table of methods makes an object of one class. The text field of the library is TextField."
+        },
+        {
+            "type": "WindowHost",
+            "reason": "The host of the windows is a C++ program: the engine is the host of a game, and a program of its own links a C++ backend (PandaUI/backends)."
+        },
+        {
+            "member": "clearWindowHost",
+            "reason": "The host of the windows is a C++ program: the engine is the host of a game, and a program of its own links a C++ backend (PandaUI/backends)."
+        },
+        {
+            "type": "FontAtlas::AtlasData",
+            "reason": "The pixels of an atlas by their address: the host makes the atlas of a font, with the function of its renderer that makes a texture."
+        },
+        {
+            "type": "FontAtlas::CpuAtlas",
+            "reason": "The pixels of an atlas by their address: the host makes the atlas of a font, with the function of its renderer that makes a texture."
+        },
+        {
+            "member": "FontAtlas::createFromMemory",
+            "reason": "The host makes the atlas of a font from the bytes of its file, with the function of its renderer that makes a texture."
+        },
+        {
+            "type": "FontAtlas::Glyph",
+            "reason": "A glyph of an atlas, handed out by its address for the code that draws it: a caller asks advance and measureText."
+        },
+        {
+            "type": "FontAtlas::GlyphRef",
+            "reason": "A glyph of an atlas, handed out by its address for the code that draws it: a caller asks advance and measureText."
+        },
+        {
+            "type": "AccessibilityMatch",
+            "reason": "Its elements are addresses inside the tree it was given: a caller of another language walks the tree (accessibilityTree)."
+        },
+        {
+            "member": "Context::setFontLoader",
+            "reason": "The host brings the faces of a window as its texts first ask for them, with its renderer: a caller that put a function of its own here would take the fonts away from the window, and has no atlas to answer with (FontAtlas::createFromMemory)."
+        },
+        {
+            "member": "Context::makeView",
+            "reason": "A template that makes a view of a class: a caller of another language makes one by the constructor of the class."
+        },
+        {
+            "member": "Window::makeView",
+            "reason": "A template that makes a view of a class: a caller of another language makes one by the constructor of the class."
         },
         {
             "member": "View::removeSubview(View *)",
             "reason": "The same operation as removeSubview(std::shared_ptr<View>)."
         },
         {
-            "member": "View::getSubviews",
-            "reason": "A list of views: it needs the rule for collections."
-        },
-        {
-            "member": "Label::defaultAppearance",
-            "reason": "The appearance structures are not exported yet."
-        },
-        {
-            "member": "Label::setTextShadow",
-            "reason": "TextShadow holds a ThemeColor: a structure with a value of a class needs the rule for it."
-        },
-        {
-            "member": "Label::getTextShadow",
-            "reason": "TextShadow holds a ThemeColor: a structure with a value of a class needs the rule for it."
-        },
-        {
-            "member": "Label::setTextOutline",
-            "reason": "TextOutline holds a ThemeColor: a structure with a value of a class needs the rule for it."
-        },
-        {
-            "member": "Label::getTextOutline",
-            "reason": "TextOutline holds a ThemeColor: a structure with a value of a class needs the rule for it."
-        },
-        {
-            "member": "Button::defaultAppearance",
-            "reason": "The appearance structures are not exported yet."
-        },
-        {
-            "member": "Button::defaultMetrics",
-            "reason": "The appearance structures are not exported yet."
-        },
-        {
-            "member": "Button::setAppearance",
-            "reason": "The appearance structures are not exported yet."
-        },
-        {
-            "member": "Button::appearance",
-            "reason": "The appearance structures are not exported yet."
-        },
-        {
             "member": "ThemeColor::ThemeColor(Color Theme::*)",
             "reason": "A pointer to a member has no form in C: the colors of the theme are the constants of ThemeColor."
+        },
+        {
+            "member": "ThemeColor::token",
+            "reason": "A pointer to a member has no form in C: the colors of the theme are the constants of ThemeColor."
+        },
+        {
+            "member": "ColorPicker::setSystemColorSampler",
+            "reason": "The hook of the host that picks a color from the screen: a function that is given a function."
+        },
+        {
+            "member": "Length::Length(float)",
+            "reason": "A number where a length is asked for, as C++ converts it: the same is Length::points."
+        },
+        {
+            "member": "Rect::Rect(int, int, int, int)",
+            "reason": "The same constructor with whole numbers: a caller passes the numbers."
         }
     ]
 }

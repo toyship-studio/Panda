@@ -42,7 +42,7 @@ public:
     bool keyDown(PandaUI::KeyEvent &event) override;
 
 protected:
-    void contextAttached() override; // Escape closes the window whatever has the keyboard
+    void didMoveToWindow() override; // Escape closes the window whatever has the keyboard
 
 private:
     void syncFooter();

@@ -39,7 +39,7 @@ public:
         : m_tabs(tabs)
         , m_asset(asset)
         , m_view(std::make_shared<AssetEditorView>()) {
-        m_view->setAccessibilityId("assetEditor"); // what a UI test finds the form of an asset by
+        m_view->setAccessibilityIdentifier("assetEditor"); // what a UI test finds the form of an asset by
         m_view->setAsset(asset);
     }
 

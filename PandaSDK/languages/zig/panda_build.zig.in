@@ -1,0 +1,67 @@
+//! The build of the scripts of a project written in Zig, as the PandaSDK the project is built
+//! with has it. The build of the project writes this file into Scripts/<Name>/sdk/, with
+//! panda.zig, library.zig and panda.h of that SDK next to it (language.cmake of the SDK): the
+//! folder is not edited and not committed. The build.zig of the project calls `addScripts`.
+
+const std = @import("std");
+
+/// The PandaSDK the project is built with.
+pub const sdk = "@PANDA_ZIG_SDK@";
+
+/// The folder of the scripts, from the build.zig of the project.
+const folder = "@PANDA_ZIG_FOLDER@";
+
+/// The scripts of the project as the static library `scripts`, which the build of the project
+/// links into the library the editor loads and into the exported game. Their sources are src/
+/// of the folder of the scripts, and src/root.zig lists them. Returns the module of those
+/// sources: the packages the project uses are added to it (`addImport`).
+pub fn addScripts(b: *std.Build) *std.Build.Module {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+
+    // The C form of the game API and of the interface, as Zig reads the headers.
+    const headers = b.addTranslateC(.{
+        .root_source_file = b.path(folder ++ "sdk/panda.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+    headers.addIncludePath(b.graph.cwdRelativePath(sdk ++ "/include"));
+
+    // The scripts are linked into a shared library: their code is position-independent.
+    const panda = b.createModule(.{
+        .root_source_file = b.path(folder ++ "sdk/panda.zig"),
+        .target = target,
+        .optimize = optimize,
+        .pic = true,
+        .imports = &.{.{ .name = "c", .module = headers.createModule() }},
+    });
+    const game = b.createModule(.{
+        .root_source_file = b.path(folder ++ "src/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .pic = true,
+        .imports = &.{.{ .name = "panda", .module = panda }},
+    });
+    const library = b.addLibrary(.{
+        .name = "scripts",
+        .linkage = .static,
+        .root_module = b.createModule(.{
+            .root_source_file = b.path(folder ++ "sdk/library.zig"),
+            .target = target,
+            .optimize = optimize,
+            .pic = true,
+            .link_libc = true,
+            .imports = &.{
+                .{ .name = "panda", .module = panda },
+                .{ .name = "game", .module = game },
+            },
+        }),
+    });
+    // The library is linked by the toolchain of the engine, not by zig: what the code of Zig
+    // needs of the compiler runtime comes with it.
+    library.bundle_compiler_rt = true;
+    b.installArtifact(library);
+    // What a Zig language server builds when a file is saved, for the errors of the compiler.
+    b.step("check", "Check that the scripts compile").dependOn(&library.step);
+    return game;
+}

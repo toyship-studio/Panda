@@ -1,0 +1,5 @@
+{
+    "title": "C",
+    "extensions": [".c", ".h"],
+    "scriptClass": "PANDA_SCRIPT\\(\\s*(\\w+)\\s*[,)]"
+}

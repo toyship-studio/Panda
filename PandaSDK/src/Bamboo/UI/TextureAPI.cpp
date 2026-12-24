@@ -4,9 +4,10 @@
 
 namespace Bamboo::UI {
 
-PandaUI::TextureHandle createTextureRGBA8(const unsigned char *pixels, uint16_t width, uint16_t height) {
+PandaUI::TextureHandle createTextureRGBA8(std::span<const uint8_t> pixels, uint16_t width, uint16_t height) {
+    if (pixels.size() < static_cast<size_t>(width) * height * 4) { return {}; }
     Platform platform;
-    return platform.createTexture(pixels, width, height);
+    return platform.createTexture(pixels.data(), width, height);
 }
 
 void destroyTexture(PandaUI::TextureHandle texture) {

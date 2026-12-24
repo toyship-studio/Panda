@@ -1,5 +1,7 @@
 #include "PandaUI/Core/Theme.hpp"
 
+#include "PandaUI/Core/ThemeInternal.hpp"
+
 #include <utility>
 
 namespace PandaUI {

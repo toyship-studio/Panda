@@ -27,7 +27,7 @@ public:
         layout().setPadding(Edge::Horizontal, a.segmentPaddingX);
         layout().setJustifyContent(Justify::Center);
         layout().setAlignItems(Align::Center);
-        surface().setCornerRadius(a.segmentRadius);
+        layer().setCornerRadius(a.segmentRadius);
 
         m_label->setFont(a.font);
         m_label->setTextAlignment(TextAlignment::Center);
@@ -64,14 +64,14 @@ private:
     void applyStyle() {
         const SegmentedControlAppearance &a = m_owner->appearance();
         const Color transparent(0.f, 0.f, 0.f, 0.f);
-        if (hasControlState(ControlState::Disabled)) {
+        if (hasState(ControlState::Disabled)) {
             setBackgroundColor(m_selected ? a.segmentSelectedDisabled : ThemeColor(transparent));
             m_label->setTextColor(a.textDisabled);
         } else if (m_selected) {
             // The selected one — a permanent plate (the color does NOT depend on the focus).
             setBackgroundColor(a.segmentSelected);
             m_label->setTextColor(a.textSelected);
-        } else if (hasControlState(ControlState::Hovered) || hasControlState(ControlState::Highlighted)) {
+        } else if (hasState(ControlState::Hovered) || hasState(ControlState::Highlighted)) {
             setBackgroundColor(a.segmentHovered);
             m_label->setTextColor(a.textHovered);
         } else {
@@ -79,9 +79,9 @@ private:
             m_label->setTextColor(a.textNormal);
         }
         if (m_selected && a.segmentSelectedImage) {
-            surface().setBackgroundImage(a.segmentSelectedImage);
+            layer().setBackgroundImage(a.segmentSelectedImage);
         } else {
-            surface().clearBackgroundImage();
+            layer().clearBackgroundImage();
         }
     }
 
@@ -98,11 +98,16 @@ SegmentedControlAppearance &SegmentedControl::defaultAppearance() {
 
 SegmentedControl::SegmentedControl()
     : m_appearance(defaultAppearance()) {
-    setFocusable(true); // the control accepts focus → arrow keys switch the segment, the focus border is visible
+    // The control takes the focus (a control does): arrow keys switch the segment, the focus border is visible.
     layout().setFlexDirection(FlexDirection::Row);
     layout().setAlignItems(Align::Stretch);
     setClipsToBounds(true); // the rounded track clips the segment plates
     applyAppearance();
+}
+
+SegmentedControl::SegmentedControl(std::vector<std::string> items)
+    : SegmentedControl() {
+    setSegments(std::move(items));
 }
 
 SegmentedControl::~SegmentedControl() = default;
@@ -116,7 +121,7 @@ void SegmentedControl::setAppearance(const SegmentedControlAppearance &appearanc
 void SegmentedControl::applyAppearance() {
     layout().setHeight(Length::points(m_appearance.height));
     layout().setPadding(m_appearance.trackPadding);
-    surface().setCornerRadius(m_appearance.trackRadius);
+    layer().setCornerRadius(m_appearance.trackRadius);
     applyStyles();
     updateFocusBorder();
 }
@@ -131,7 +136,46 @@ void SegmentedControl::setSegments(std::vector<std::string> segments) {
     rebuild();
 }
 
-void SegmentedControl::setSelectedIndex(int index) {
+std::string SegmentedControl::titleForSegment(int index) const {
+    return index >= 0 && index < numberOfSegments() ? m_segments[static_cast<size_t>(index)] : std::string();
+}
+
+void SegmentedControl::setTitle(std::string title, int index) {
+    if (index < 0 || index >= numberOfSegments()) { return; }
+    m_segments[static_cast<size_t>(index)] = std::move(title);
+    rebuild();
+}
+
+void SegmentedControl::insertSegment(std::string title, int index) {
+    const int place = std::clamp(index, 0, numberOfSegments());
+    const bool first = m_segments.empty();
+    m_segments.insert(m_segments.begin() + place, std::move(title));
+    if (first) {
+        m_selectedIndex = 0;
+    } else if (m_selectedIndex >= place) {
+        m_selectedIndex += 1;
+    }
+    rebuild();
+}
+
+void SegmentedControl::removeSegment(int index) {
+    if (index < 0 || index >= numberOfSegments()) { return; }
+    m_segments.erase(m_segments.begin() + index);
+    if (m_selectedIndex == index) {
+        m_selectedIndex = -1; // the selected segment is gone: none is
+    } else if (m_selectedIndex > index) {
+        m_selectedIndex -= 1;
+    }
+    rebuild();
+}
+
+void SegmentedControl::removeAllSegments() {
+    m_segments.clear();
+    m_selectedIndex = -1;
+    rebuild();
+}
+
+void SegmentedControl::setSelectedSegmentIndex(int index) {
     const int clamped = (index >= 0 && index < static_cast<int>(m_segments.size())) ? index : -1;
     if (clamped == m_selectedIndex) { return; }
     m_selectedIndex = clamped;
@@ -153,6 +197,7 @@ void SegmentedControl::selectFromUser(int index) {
     if (index == m_selectedIndex || index < 0 || index >= static_cast<int>(m_segments.size())) { return; }
     m_selectedIndex = index;
     applyStyles();
+    sendActions(ControlEvent::ValueChanged);
     if (m_onSelectionChanged) { m_onSelectionChanged(*this); }
 }
 
@@ -171,16 +216,17 @@ void SegmentedControl::rebuild() {
 void SegmentedControl::applyStyles() {
     setBackgroundColor(m_appearance.track); // track
     if (m_appearance.trackImage) {
-        surface().setBackgroundImage(m_appearance.trackImage);
+        layer().setBackgroundImage(m_appearance.trackImage);
     } else {
-        surface().clearBackgroundImage();
+        layer().clearBackgroundImage();
     }
     for (int i = 0; i < static_cast<int>(m_segmentViews.size()); ++i) {
         m_segmentViews[i]->setSegmentSelected(i == m_selectedIndex);
     }
 }
 
-void SegmentedControl::enabledChanged(bool enabled) {
+void SegmentedControl::setEnabled(bool enabled) {
+    Control::setEnabled(enabled);
     for (Segment *segment : m_segmentViews) { segment->setEnabled(enabled); }
 }
 
@@ -202,15 +248,16 @@ bool SegmentedControl::keyDown(KeyEvent &event) {
     return false;
 }
 
-void SegmentedControl::focusChanged(bool) {
+void SegmentedControl::focusChanged(bool focused) {
+    Control::focusChanged(focused);
     updateFocusBorder();
 }
 
 void SegmentedControl::updateFocusBorder() {
     // A border around the WHOLE control, shown only in focus. A neutral muted color (borderStrong)
     // and a thin line — soft, not "loud" like an accent outline. The background does not change.
-    surface().setBorderWidth(isFocused() ? m_appearance.focusBorderWidth : 0.f);
-    surface().setBorderColor(m_appearance.trackFocusBorder);
+    layer().setBorderWidth(isFocused() ? m_appearance.focusBorderWidth : 0.f);
+    layer().setBorderColor(m_appearance.trackFocusBorder);
     setNeedsDisplay();
 }
 

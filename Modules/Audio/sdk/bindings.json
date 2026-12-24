@@ -1,0 +1,4 @@
+{
+    "headers": ["Bamboo/AudioAPI.hpp", "Bamboo/Components/AudioSourceComponentAPI.hpp"],
+    "handles": ["AudioClipHandle"]
+}

@@ -183,7 +183,7 @@ namespace {
         auto *quality = dynamic_cast<Combobox *>(qualityRow->editor().get());
         auto *slices = dynamic_cast<NumberField *>(slicesRow->editor().get());
         auto *steps = dynamic_cast<NumberField *>(stepsRow->editor().get());
-        auto *full = dynamic_cast<Toggle *>(fullRow->editor().get());
+        auto *full = dynamic_cast<Switch *>(fullRow->editor().get());
         Label *costLabel = cost.get();
         *refresh = [data, qualityOf, quality, slices, steps, full, costLabel] {
             const Panda::AmbientOcclusionSettings &ssao = *data;

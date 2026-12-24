@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PandaUI/Core/Appearance.hpp"
-#include "PandaUI/Elements/Panel.hpp"
+#include "PandaUI/Elements/Control.hpp"
 
 #include <functional>
 #include <memory>
@@ -19,11 +19,11 @@ namespace PandaUI {
 struct SegmentedControlAppearance {
     ThemeColor track = ThemeColor::control;
     ThemeColor trackFocusBorder = ThemeColor::borderStrong; // a soft border around the whole control in focus
-    SurfaceImage trackImage;
+    LayerImage trackImage;
     ThemeColor segmentSelected = ThemeColor::accentSecondary; // the selected plate; does not depend on the focus
     ThemeColor segmentHovered = ThemeColor::controlHover;
     ThemeColor segmentSelectedDisabled = ThemeColor::controlPressed;
-    SurfaceImage segmentSelectedImage;
+    LayerImage segmentSelectedImage;
     ThemeColor textSelected = ThemeColor::onAccent;
     ThemeColor textNormal = ThemeColor::textMuted;
     ThemeColor textHovered = ThemeColor::textPrimary;
@@ -38,11 +38,12 @@ struct SegmentedControlAppearance {
     float focusBorderWidth = 1.f;
 };
 
-class SegmentedControl : public Panel {
+class SegmentedControl : public Control {
 public:
     using SelectionChangedCallback = std::function<void(SegmentedControl &)>;
 
     SegmentedControl();
+    explicit SegmentedControl(std::vector<std::string> items); // setSegments(items)
     ~SegmentedControl() override;
 
     // The look of the controls created from now on (Appearance.hpp).
@@ -52,20 +53,45 @@ public:
         return m_appearance;
     }
 
+    // The segments, by their titles. The first segment a control gets is selected; the selected
+    // index follows its segment when others come or go before it.
     void setSegments(std::vector<std::string> segments);
-    void setSelectedIndex(int index); // -1 — no selection
-    int selectedIndex() const {
+    const std::vector<std::string> &segments() const {
+        return m_segments;
+    }
+    int numberOfSegments() const {
+        return static_cast<int>(m_segments.size());
+    }
+    // One segment (the functions of a UISegmentedControl): its title — empty for an index
+    // there is no segment at —, a new one at an index (the end, when there are fewer), one
+    // taken away, all of them.
+    std::string titleForSegment(int index) const;
+    void setTitle(std::string title, int index);
+    void insertSegment(std::string title, int index);
+    void removeSegment(int index);
+    void removeAllSegments();
+    void setSelectedSegmentIndex(int index); // -1 — no selection
+    int selectedSegmentIndex() const {
         return m_selectedIndex;
     }
     std::string selectedText() const;
 
     void setOnSelectionChanged(SelectionChangedCallback callback);
 
+    void setEnabled(bool enabled) override; // its segments with it
     bool keyDown(KeyEvent &event) override; // ←/↑ — previous segment, →/↓ — next (when focused)
     void describeAccessibility(Accessibility &accessibility) const override {
         accessibility.role = "segmentedControl";
         accessibility.value = selectedText();
     }
+
+protected:
+    // The segments take the presses: the control itself is pressed nowhere.
+    bool acceptsPointer(const PointerEvent &) const override {
+        return false;
+    }
+    void focusChanged(bool focused) override;
+    void themeChanged() override;
 
 private:
     class Segment;
@@ -75,9 +101,6 @@ private:
     void applyAppearance(); // the geometry of the track; the segments are rebuilt
     void applyStyles();
     void updateFocusBorder(); // soft neutral border around the whole control when focused (not flashy)
-    void enabledChanged(bool enabled) override;
-    void focusChanged(bool focused) override;
-    void themeChanged() override;
 
     SegmentedControlAppearance m_appearance;
     std::vector<std::string> m_segments;

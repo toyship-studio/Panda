@@ -1,7 +1,7 @@
 # ___PROJECTNAME___: a game on the Panda engine
 
 A PandaEditor project. The entire project state is text files: worlds, materials and settings
-are JSON, gameplay is C++. Any editor and any coding agent can read and edit them directly; the
+are JSON, gameplay is ___LANGUAGE_TITLE___. Any editor and any coding agent can read and edit them directly; the
 running editor picks up the changes by itself while the user has it in front, takes them at
 once when an agent asks (`reload`), and shows an agent the result through its MCP server.
 
@@ -11,8 +11,10 @@ once when an agent asks (`reload`), and shows an agent the result through its MC
   JSON), textures, meshes (glTF). Next
   to each asset file the editor keeps a `<file>.pmeta` sidecar (asset id and import settings):
   together they are the asset registry. Only what lies in `Assets/` is an asset.
-- `Scripts/___PROJECTNAME___/src/` — the game's C++ scripts, built into a library the editor
-  loads.
+- `Scripts/___PROJECTNAME___/src/` — the scripts of the game, built into a library the editor
+  loads. They are ___LANGUAGE_TITLE___: a project is written in one language, the `"language"` of
+  `.Panda/project.json`. How a script and its fields are written in it:
+  `Scripts/___PROJECTNAME___/AGENTS.md`.
 - `Scripts/___PROJECTNAME___/scripts/` — shell scripts for the builds (see "Building scripts").
 - `.Panda/` — `project.json` (the project settings: text, edit it like any other file) and
   service data the editor writes (`scripts-manifest.json`, the caches, cooked data). Its
@@ -22,7 +24,7 @@ once when an agent asks (`reload`), and shows an agent the result through its MC
 - `.mcp.json` — where an MCP client finds the editor of this project (see "The running editor").
 - `Export/` — the build setup of the standalone game.
 - `.zed/tasks.json` — tasks for the Zed editor (configure, build, open the export projects,
-  format). `.clangd` points at the debug build's compile database.
+  format).
 
 ## The running editor
 
@@ -37,7 +39,7 @@ files stay the way to change the project; the tools are for what a file cannot d
 | `screenshot` | a picture of the `world` view (the editor camera), of the `game` view (the main camera, the game UI) or of the whole editor `window` |
 | `logs` | the log of the editor: shader, import and script errors |
 | `play`, `stop` | runs the game inside the editor — in the world on screen, or with `from: "startWorld"` from the start world of the project — and returns to editing |
-| `build` | builds the C++ scripts (or, with `target: "export"`, the game) the way the editor does and answers with what cmake said, the compiler errors included; the editor loads scripts that were built |
+| `build` | builds the scripts (or, with `target: "export"`, the game) the way the editor does and answers with what cmake said, the compiler errors included; the editor loads scripts that were built |
 | `export` | the game as it will ship: cooks its data and answers with what the pack holds and which assets were left out; `action: "run"` plays the built game by itself and answers with its log and the picture of its last frame |
 | `camera` | places the editor camera of the `world` view |
 | `save` | writes what the user changed in the editor to the files |
@@ -63,10 +65,10 @@ files stay the way to change the project; the tools are for what a file cannot d
   user has no command for it), and leaves a document with unsaved edits alone. Still call
   `reload` after your edits: it works whether the editor is in front or not, and its answer
   tells what was taken.
-- Build the C++ scripts yourself (see "Building scripts") — the editor picks up the fresh library.
+- Build the scripts yourself (see "Building scripts") — the editor picks up the fresh library.
 - New asset files are registered by the editor; do not edit `.pmeta` sidecars by hand.
 - Detailed formats: `docs/` in the PandaSDK package (`world-format.md`, `instances.md`, `assets.md`,
-  `scripting.md`, `export.md`, `zed-and-agents.md`).
+  `scripting.md`, `ui.md` — the interface of the game —, `export.md`, `zed-and-agents.md`).
 
 ## Editing a world (`.world`)
 
@@ -134,7 +136,7 @@ another with one entry in `entities`:
   the instance and the id in the placed world (the formula and the rest of the format:
   `world-format.md`, "Worlds placed in worlds"; the workflow: `instances.md`).
 - A script takes a world in a field of the type world (`"type": 5`) and places it with
-  `WorldAPI::instantiate`, or goes to it with `WorldAPI::load`.
+  `instantiate` of `WorldAPI`, or goes to it with its `load`.
 - Many copies that need not live — a swarm, a forest — are not instances: the `world` of a
   `particleEmitterComponent` makes every particle the meshes of the world, and a tree layer of
   a terrain takes a world for its trees, colliders included (`instances.md`, "Many copies
@@ -161,15 +163,15 @@ place:
 - `.Panda/scripts-manifest.json` is the source of truth: the editor writes it on every script
   load with the class names, the fields, their `fieldId` and types. **Always take `fieldId` from
   there**, do not compute it. If the file is missing, build the scripts and reload.
-- `name` — the name of the C++ class (`REGISTER_SCRIPT`).
+- `name` — the name of the script class, as the sources declare it.
 - `type` as a number: 0 integer, 1 float, 2 entity, 3 texture, 4 material, 5 world, 6 font, 7 mesh, 8 asset (the
   manifest has the same types as words).
 - `value`: integer/float — a number; entity — the id of an entity of THIS world; texture/
   material/world/font/mesh/asset — the asset id from the asset's `.pmeta` sidecar. A list field
-  (`"list": true` in the manifest, a `std::vector` in the class) has an array of such values:
+  (`"list": true` in the manifest, a list in the class) has an array of such values:
   `"value": [3100002001, 3100002002]`, `[]` when empty.
 - List EVERY field of the script: a field that is not listed is written as zero when Play
-  starts — the initializer in the C++ class is not used.
+  starts — the value the sources give the field is not used.
 - A script without parameters: `{ "name": "MyScript", "scriptFields": [] }`.
 
 ## Assets and materials
@@ -204,17 +206,17 @@ The game starts in the start world of the project (`startWorld` of
 scripts hold in `WorldHandle` fields, and what those use. An asset nothing reaches is left out,
 and the cook names it in a warning. So:
 
-- a script gets an asset through a published field (`PANDA_FIELD`) and from nowhere else: a
-  handle of an asset cannot be made from an id in the code (it does not compile);
-- a script that chooses among several assets publishes a list — `std::vector<WorldHandle> levels`
-  — and takes an item of it;
+- a script gets an asset through a published field and from nowhere else: an id written in
+  the code names an asset the game was not given;
+- a script that chooses among several assets publishes a list of handles (`levels`) and takes
+  an item of it;
 - to check an export: `save`, `export` (read the warnings and the list of what was left out),
   `build` with `target: "export"`, then `export` with `action: "run"` and look at the picture.
 
 ## Building scripts
 
-1. Edit the code (the script skeleton and fields — `scripting.md`: the `Script` class,
-   `PANDA_FIELDS_*`, `REGISTER_SCRIPT`).
+1. Edit the code (the script skeleton and its fields in ___LANGUAGE_TITLE___:
+   `Scripts/___PROJECTNAME___/AGENTS.md`; what a script and a field are: `scripting.md`).
 2. Build. With the editor running, call its `build` tool: it answers with the output of cmake —
    the compiler errors are there — and the editor loads the library when the build succeeded
    and updates `.Panda/scripts-manifest.json`. After a source file was added, `build` with

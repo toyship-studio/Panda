@@ -44,11 +44,13 @@ int run() {
     Fern::initialize();
     const std::filesystem::path runtimeDataPath = getRuntimeDataPath();
 
+    // Asked before the first window opens: a game carried away from its files has nothing to draw
+    // one with.
     RuntimeManifest manifest;
     if (!RuntimeProjectLoader::loadManifest(runtimeDataPath, manifest)) {
-        LOG_ERROR("RUNTIME: Failed to load manifest from %s", runtimeDataPath.string().c_str());
+        RuntimeLayer::reportMissingData(runtimeDataPath);
         Fern::terminate();
-        return 1;
+        return RuntimeLayer::exitCode();
     }
 
     Fern::Rect rect(0, 0, 1280, 720);

@@ -112,6 +112,16 @@ and background jobs (`PandaAsync`).
   a game that works like one built from the libraries of the SDK scripts; without the mark its
   modules called the asset handler through a virtual table of the other layout, and the clips
   of a game loaded while no sound played.
+- The oldest macOS or iOS a game runs on is the one the libraries of its SDK are built for, and
+  is named in one place: the tree that packs the SDK (`CMAKE_OSX_DEPLOYMENT_TARGET` — 14.0 for
+  macOS in the root `CMakeLists.txt`, 15.0 for iOS in `scripts/build_panda_sdk_common.sh`). The
+  package records it beside the libraries (`_PANDA_SDK_DEPLOYMENT_TARGET` of the same
+  `PandaSDKBackend.cmake`) and `PandaRuntimeConfig.cmake` gives it to whatever is built with the
+  SDK — the scripts of a project, an exported game — unless that asks for a newer one. Neither
+  the editor nor the export scripts of a project name a version: one that named its own built a
+  game for iOS 14 against libraries for iOS 15, and one that named none built a Mac game for the
+  system of the machine alone. The compilers, Xcode and the tools of the languages (swiftc,
+  cargo, zig) all read that one variable.
 - `Modules/<Name>`: engine modules (`Modules/Physics`, `Modules/Terrain`, `Modules/Particles`, `Modules/Audio`). The engine part of a
   module is written against the engine API, the editor part against `PandaEditorKit`. Modules are
   static libraries built by `panda_package()` (`PandaSDK/cmake/PandaPackage.cmake`); there is no
@@ -268,9 +278,9 @@ The reference implementation is `PandaEditor/src/UI/`. There are three layers:
   with an atlas of its own (`EditorHost::assetFont`), games take it through `Bamboo::UI::font`
   ("SDK API" below). A view is passive: it sends intentions out through its own `Output`
   interface and receives data through setters (its input). It makes no decisions about the model.
-- **Surface and appearance** (`PandaUI/Rendering/Surface.hpp`, `PandaUI/Core/Appearance.hpp`).
-  `Surface` is the visual layer of every view, what CALayer is to a UIView: a background color, a
-  two-color gradient (`SurfaceGradient`) or an image over the fill (`SurfaceImage`: a texture or a
+- **Layer and appearance** (`PandaUI/Rendering/Layer.hpp`, `PandaUI/Core/Appearance.hpp`).
+  `Layer` is the visual layer of every view, what CALayer is to a UIView: a background color, a
+  two-color gradient (`LayerGradient`) or an image over the fill (`LayerImage`: a texture or a
   part of it, stretched or in nine slices with caps in texture pixels, tinted), per-corner radii
   (`CornerRadii`; a uniform radius takes the analytic SDF path, differing ones are tessellated), the
   border inside the bounds, the shadow, the opacity and the clip — `clipsToBounds` with corner radii
@@ -278,9 +288,9 @@ The reference implementation is `PandaEditor/src/UI/`. There are three layers:
   rounded clip of the chain as `DrawCommand::mask`, the UI shaders fade the pixels outside it; the
   scissor rect still covers the rest). `Label` draws decorations as more passes of the glyphs: `TextOutline` (eight
   directions) and `TextShadow`; neither changes the layout. The widgets carry their look in
-  appearance structs (`ButtonAppearance`, `TextFieldAppearance`, `ToggleAppearance`, …, one per
+  appearance structs (`ButtonAppearance`, `TextFieldAppearance`, `SwitchAppearance`, …, one per
   widget, next to its class): the colors (theme tokens by default, `ThemeColor::withShade` for a
-  derived tone), the per-state plates (`SurfaceStyle`: fill, gradient, image, border), the fonts
+  derived tone), the per-state plates (`LayerStyle`: fill, gradient, image, border), the fonts
   and the geometry that used to be compile-time constants. `Widget::defaultAppearance()` is the
   look of every instance created from now on — the editor's by default, so the editor changes
   nothing; a game edits it once at start (`Label::defaultAppearance().font` for the face of the
@@ -521,7 +531,7 @@ setting of the editor scope (`externalTools.editor`: a command such as `zed`, a 
 for the system default; `SystemTools::openInEditor`); a binary asset opens its text sidecar
 (`.pmeta`), a shader opens both files of the pair. A double click on an asset the editor has no
 form for — a shader, a registered file of no kind — opens it there too
-(`ContentBrowserOutput::contentDidRequestOpenExternally`), and its form in the inspector says what
+(`ContentBrowserOutput::contentDidRequestOpen`), and its form in the inspector says what
 it is and has the same button: the editor has no text editor and does not grow one — a shader is
 read and written in the external editor, the rest of the engine only names it (the field of a
 material, the picker).
@@ -724,7 +734,7 @@ structural edit of the form — a script added, a row of a list — builds the i
 
 What is dragged within the browser onto a folder — a folder cell of the grid, a folder row of
 either tree, a crumb of the path — moves there; the folder under the pointer wears the drop
-border meanwhile (`CollectionView::setDropHighlightIndex`, `TreeView::setDropHighlightItem`).
+border meanwhile (`setDropHighlightItem` of `CollectionView` and `TreeView`).
 F2 (Rename in the menu) renames any file of an asset and any folder but Assets itself; the
 extension stays. Both are one operation of the registry (`AssetHandlerEditor::movePath`): every
 file of an asset takes the new name — the pair of a shader as a pair, whichever of the two was
@@ -1099,7 +1109,8 @@ popup and modal" in `context/pandaui.md`). The rule for choosing one in the edit
   `CMakeLists.txt`) or the SDK they are built against (its script library, the Bamboo headers: an
   update of the editor, a build of the engine — the embedded SDK keeps the times of what did not
   change, `cmake/sync_panda_sdk.cmake`) was written after the library was built
-  (`ProjectLoader::isScriptsBuildBehind`),
+  (`ProjectLoader::isScriptsBuildBehind`), or another version of the editor built it
+  (`ProjectBuilds::isScriptsBuildBehind`; "Editor: builds of the project"),
   Play — the toolbar, F5, the `play` tool — builds them first and the game starts when the build
   is done, as an IDE builds before it runs (`EditorLayer::buildBeforePlay`); the CMake panel shows
   the build. A build that fails starts nothing: the user is asked whether the last build will do
@@ -1492,6 +1503,15 @@ keeps its time, and a build recompiles only what a changed header reaches.
   during Play reaches the running instance at once: the edit is `EditScriptFieldCommand`, whose
   execute, undo and redo write the value into the world and through `ExternalScript::applyField`
   into the instance. Nothing is read back: a value the script changes itself is not shown.
+- The class decides which values a world holds, but only a build that is up to date speaks for
+  the class. A pull brings a field and its value in a world together, and the world may be edited
+  and saved before the scripts are built: while the loaded scripts are behind
+  (`ScriptEngine::isOutdated` — the editor answers it: the sources or the SDK changed since the
+  build, or another library lies on disk) `syncWithManifest` keeps a value the build has no field
+  for, or has of another type (`ScriptField::inBuild` is false). It is written back as it is, the
+  inspector names it under the fields, and neither the form nor the game gets it. With a build
+  that is up to date such a value is dropped, and a field of another type starts from zero. A
+  running world does not ask: it is not saved.
 - A field is one value or a list of values of one type (`ScriptFieldType`: an int, a float, the
   id of an entity or of an asset — 4 bytes each). An asset of a kind the core does not know by
   name — a kind a module brings, an audio clip — is the one type `ASSET` plus the name of the
@@ -1668,6 +1688,15 @@ done now and then, with choices before it and a result after it: it has a window
   file — the defaults); a tree made with others is deleted and configured again before the
   build — cmake does not go on with it. The Toolchain button of the panel opens the section. The
   Export project is an IDE project and takes only the cmake.
+- **Another version of the editor.** An editor is updated in place: the SDK of the new version
+  lies where the one of the old did, and its files may be older than what was compiled with the
+  old one. A build goes by the times of the files, so it would find nothing to do, and the
+  objects of two engines would be linked together. So a build tree keeps the version of the
+  editor that made it as well (`engine=<version>.<build>;` of `panda-toolchain.txt`; a local
+  build of the editor has no number: what it changes in its SDK is newer). Scripts built by
+  another version are behind — Play builds them — and their tree is made again; an Export
+  project made by another version stays, with what was chosen in Xcode
+  (`panda_keep_xcode_choice`), and is cleaned before its build.
 - Scripts are built by convention, WITHOUT presets: `cmake -S Scripts/<Name>
   -B Scripts/<Name>/cmake-build-<cfg> -DCMAKE_BUILD_TYPE=<Debug|RelWithDebInfo>
   -DPandaSDK_DIR=<the editor's SDK> -DCMAKE_EXPORT_COMPILE_COMMANDS=ON` plus the toolchain, then
@@ -1675,14 +1704,18 @@ done now and then, with choices before it and a result after it: it has a window
   new library: at once, or when the game stops if it plays.
 - Export is also built without presets (presets carried machine paths and broke projects on
   another computer): the generator and platform flags of each target are in
-  `ProjectBuilds.cpp` (macOS, iOS Simulator, iOS Device → Xcode; Windows → Visual Studio x64), the
-  SDK is passed with `-DPandaSDK_DIR`. `exportTargets()` are the targets of the machine the editor
-  runs on — Xcode on a Mac, Visual Studio on Windows — and nothing else is offered. The build
-  directory is `Export/build/<platform>-<debug|release>` (`macos-release`, `ios-device-debug`; the
-  shell scripts of a project use the same names), and the configuration is given at the build
-  (`--config Debug|Release`: Xcode and Visual Studio are multi-configuration). The configuration
-  is of the code of the game — its scripts and the engine parts of its modules; the libraries
-  of the SDK are the ones the SDK ships.
+  `ProjectBuilds.cpp` (macOS, iOS Simulator, iOS Device → Xcode; Windows → Visual Studio x64;
+  Linux → Unix Makefiles), the SDK is passed with `-DPandaSDK_DIR`. `exportTargets()` are the
+  targets of the machine the editor runs on — Xcode on a Mac, Visual Studio on Windows,
+  makefiles on Linux — and nothing else is offered; the list is never empty: the editor exports
+  a game at least for the system it runs on. The build directory is
+  `Export/build/<platform>-<debug|release>` (`macos-release`, `ios-device-debug`, `linux-debug`;
+  the shell scripts of a project use the same names and the same generators, so a tree made by
+  either is built by the other), and the configuration is given at the build
+  (`--config Debug|Release`: Xcode and Visual Studio are multi-configuration) — to makefiles when
+  the tree is made (`CMAKE_BUILD_TYPE`), which is why each configuration has its tree. The
+  configuration is of the code of the game — its scripts and the engine parts of its modules;
+  the libraries of the SDK are the ones the SDK ships.
 - An export is three steps (`ExportStep`): **Cook** (`cook`: the start world of the project and
   everything it reaches, in one pack, with the manifest and the list of modules →
   `.Panda/Cooked/Runtime`; what is cooked, what is left out and the pack are
@@ -1690,16 +1723,18 @@ done now and then, with choices before it and a result after it: it has a window
   and stops the editor for its time, so `start` only begins the run and the cook waits two
   frames (`update`) — the screen shows that an export runs before it stands still. `exportStep()`
   is the step the run is at, or the one it ended in. `builtGame()` names what a build of the
-  chosen target and configuration left: the product (the `.app`, the `.exe`) and, when it runs on
-  this machine, its executable; `runBuiltGame` starts it. `openExportProject` is Cook and
-  Configure followed by opening what cmake generated in its IDE.
+  chosen target and configuration left: the product (the `.app`, the `.exe`, the executable of
+  a Linux game) and, when it runs on this machine, its executable; `runBuiltGame` starts it.
+  `openExportProject` is Cook and Configure followed by opening what cmake generated in its IDE
+  — for a target that has one (`exportIdeName`): makefiles have none.
 - **The Export window** (`UI/ExportWindow`; File → Export Game, the button of the toolbar, the
   command `export.open`) is the whole scenario in the order of doing: what is exported (the start
   world: a setting of the project, chosen here as on its page of the settings — an edit of
   `project.json`, in the game when it is saved), for what (the target, Debug / Release), the
   Export project (shown in its folder: the name, the icon and the signing of the game are its
   files), what stands in the way (unsaved documents with Save All, no start world), the
-  action (Build; Open in Xcode / Visual Studio; Cook Only), how it goes (the three steps, the
+  action (Build; Open in Xcode / Visual Studio, absent where the project is makefiles; Cook
+  Only), how it goes (the three steps, the
   output), what came of it (the game with Show in Folder and Run, what the pack holds by kind,
   the assets the cook left out — a row shows its asset in the Content Browser). The window keeps
   nothing of its own: every frame it shows what the builds and the files say — the run
@@ -1836,7 +1871,8 @@ second way to do what a text file already does. The user-facing page is
   runtime can host one the same way.
 - `EditorMcp` (`PandaEditor/src/App/EditorMcp`): the tools of the editor — `status`, `logs`,
   `screenshot`, `reload`, `focus`, `save`, `play`, `stop`, `build`, `export`, `camera`, `open_world`,
-  `open_project`, `show`, `command`, `ui`, `pointer`, `key`, `game_input`, `restart`, `quit`.
+  `open_project`, `create_project`, `show`, `command`, `ui`, `pointer`, `key`, `game_input`,
+  `restart`, `quit`.
   What the editor does with worlds placed in worlds is commands (`world.saveSelection`,
   `world.place`, `instance.unpack`, `instance.openWorld`, `instance.revert`, `instance.apply`,
   `instance.applyForced`) — an instance itself is written as text. `build` starts a build
@@ -1848,7 +1884,11 @@ second way to do what a text file already does. The user-facing page is
   itself for a number of frames, answering with its log, how it ended and the picture of its
   last frame (`context/export.md`, "A check run"). `open_project` switches the editor to
   another project the way File → Open Project does (the answer first, the switch a few frames
-  later, like `restart`). `show` brings a panel, the settings, the tab of an asset
+  later, like `restart`). `create_project` makes a new project the way New Project of the start
+  screen does (`ProjectLoader::createProject`) and switches to it the same way: `path`, `name`
+  and `language` — one of the languages the SDK of the editor is packaged for, which `status`
+  lists (`editor.languages`) next to the language of the open project (`project.language`;
+  `context/bindings.md`). `show` brings a panel, the settings, the tab of an asset
   or the inspector of an entity in front — a click, not an edit: with the `window` screenshot
   (`settings` or `export` for the second window) it is how an agent looks at the editor's own UI.
   `command` lists the commands of the registry, runs one by id and rebinds its keys: what the
@@ -1948,8 +1988,12 @@ second way to do what a text file already does. The user-facing page is
   without taking the keyboard from the application the user works in — both are
   `Fern::setUnattended`, the one switch of the platform for an application nobody is at (the
   input events of the machine and file drops never reach the event queue; what a test sends
-  goes into the UI context directly), so a hand on the machine cannot reach a test; the window
-  has one size whatever the display and the last session; a native dialog is never
+  goes into the UI context directly), so a hand on the machine cannot reach a test — but for
+  what the system itself does with a window: its close button and Quit close an unattended
+  editor as they close any, and a tool that waited for an answer finds the connection ended.
+  The log of an editor says who asked it to close (`The editor closes: its window was closed`;
+  Quit; the command File, Exit; the tool `quit`). The window has one size whatever the display
+  and the last session; a native dialog is never
   shown (an `Unattended` scope for the life of the layer); it does not look for updates; the UI
   shows every change at once (`PandaUI::setAnimationsEnabled`), so what reads the window reads
   it as it ends up. A restart carries the flag over.

@@ -65,29 +65,32 @@ namespace TerrainAPI {
         uint32_t minZ,
         uint32_t maxX,
         uint32_t maxZ,
-        const float *heights
-    ) {
-        const Panda::Scripting::TerrainHostApi *api = table();
-        if (api == nullptr) { return false; }
-        return api->setHeights(terrainEntity.id, minX, minZ, maxX, maxZ, heights) != 0;
-    }
-
-    bool getHeights(
-        EntityHandle terrainEntity,
-        uint32_t minX,
-        uint32_t minZ,
-        uint32_t maxX,
-        uint32_t maxZ,
-        std::vector<float> &outHeights
+        std::span<const float> heights
     ) {
         const Panda::Scripting::TerrainHostApi *api = table();
         if (api == nullptr) { return false; }
         if (maxX < minX || maxZ < minZ) { return false; }
         const uint64_t count = static_cast<uint64_t>(maxX - minX + 1) * (maxZ - minZ + 1);
-        outHeights.resize(count);
-        return api->getHeights(
-                   terrainEntity.id, minX, minZ, maxX, maxZ, outHeights.data(), static_cast<uint32_t>(outHeights.size())
-               ) != 0;
+        if (heights.size() != count) { return false; }
+        return api->setHeights(terrainEntity.id, minX, minZ, maxX, maxZ, heights.data()) != 0;
+    }
+
+    std::vector<float> getHeights(
+        EntityHandle terrainEntity,
+        uint32_t minX,
+        uint32_t minZ,
+        uint32_t maxX,
+        uint32_t maxZ
+    ) {
+        const Panda::Scripting::TerrainHostApi *api = table();
+        if (api == nullptr) { return {}; }
+        if (maxX < minX || maxZ < minZ) { return {}; }
+        const uint64_t count = static_cast<uint64_t>(maxX - minX + 1) * (maxZ - minZ + 1);
+        std::vector<float> heights(count);
+        if (api->getHeights(terrainEntity.id, minX, minZ, maxX, maxZ, heights.data(), static_cast<uint32_t>(heights.size())) == 0) {
+            return {};
+        }
+        return heights;
     }
 
 } // namespace TerrainAPI

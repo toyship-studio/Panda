@@ -63,7 +63,7 @@ std::shared_ptr<PandaUI::PropertyRow> addAssetRow(
 // Typical section rows: a number in a range, a toggle, a color, a choice from a list, a vector,
 // a reference to an entity of the world. The callback fires on every change (module sections
 // write a copy of the component and commit it with a command). The row comes back for further
-// tuning: setHelp (a tooltip over the label), setDescription (a line under it), setVisible (a
+// tuning: setHelp (a tooltip over the label), setDescription (a line under it), setCollapsed (a
 // field that does not apply now leaves the form).
 //
 // `field` — the field of the component the row edits, as the file names it

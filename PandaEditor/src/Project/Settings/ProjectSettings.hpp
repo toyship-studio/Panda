@@ -58,6 +58,11 @@ struct ProjectSettings final {
     // anywhere: they follow from the name, the folder of the project may be called anything. A
     // folder whose project.json does not name it is not opened (ProjectLoader::readName).
     std::string name;
+    // "language": the language the scripts of the project are written in — one for the whole
+    // project: a folder of the SDK (ProjectLanguages: "cpp", "swift", ...). A project whose file
+    // does not name one is written in C++. Chosen when the project is made: it says which
+    // sources the editor watches and how an export builds them (context/bindings.md).
+    std::string language = "cpp";
     // "startWorld": the world the game starts in; it carries what that world reaches
     // (context/export.md). The editor does not open it by itself: a project opens the worlds of
     // its session (ProjectSession), and a session that names none opens no world.

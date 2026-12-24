@@ -75,10 +75,10 @@ void StatisticsPanelView::addSubviews() {
     auto body = std::make_shared<ScrollView>();
     body->setScrollDirection(ScrollDirection::Vertical);
     body->layout().setFlexGrow(1.f);
-    body->getContentView()->layout().setFlexDirection(FlexDirection::Column);
-    body->getContentView()->layout().setPadding(Edge::Horizontal, 12.f);
-    body->getContentView()->layout().setPadding(Edge::Vertical, 12.f);
-    body->getContentView()->layout().setGap(8.f);
+    body->layout().setFlexDirection(FlexDirection::Column);
+    body->layout().setPadding(Edge::Horizontal, 12.f);
+    body->layout().setPadding(Edge::Vertical, 12.f);
+    body->layout().setGap(8.f);
     addSubview(body);
 
     // Live metrics: entities are supplied by the coordinator, per-frame render metrics — by EditorLayer.
@@ -86,7 +86,7 @@ void StatisticsPanelView::addSubviews() {
     styleCapsSection(*world);
     m_entityCount = makeValue("0");
     world->addContent(statRow("Entities", m_entityCount));
-    body->addContentSubview(world);
+    body->addSubview(world);
 
     auto renderer = std::make_shared<CollapsibleSection>("RENDERER");
     styleCapsSection(*renderer);
@@ -104,20 +104,20 @@ void StatisticsPanelView::addSubviews() {
     renderer->addContent(statRow("Quads", m_quads));
     renderer->addContent(statRow("Vertices", m_vertices));
     renderer->addContent(statRow("Indices", m_indices));
-    body->addContentSubview(renderer);
+    body->addSubview(renderer);
 
     auto ui = std::make_shared<CollapsibleSection>("PANDA UI");
     styleCapsSection(*ui);
     m_uiLayouts = makeValue("0");
     ui->addContent(statRow("Layout Passes / s", m_uiLayouts));
-    body->addContentSubview(ui);
+    body->addSubview(ui);
 
     // Contribution sections (metrics of module systems: flora etc.) — after the core sections.
     m_extensionSections = std::make_shared<Panel>();
     m_extensionSections->setBackgroundColor(Color(0x00000000));
     m_extensionSections->layout().setFlexDirection(FlexDirection::Column);
     m_extensionSections->layout().setGap(8.f);
-    body->addContentSubview(m_extensionSections);
+    body->addSubview(m_extensionSections);
     rebuildExtensionSections();
 }
 

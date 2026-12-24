@@ -2,6 +2,7 @@
 
 #include "PandaUI/Core/Profile.hpp"
 #include "PandaUI/Core/Theme.hpp"
+#include "PandaUI/Core/ThemeInternal.hpp"
 #include "PandaUI/Core/Utf8.hpp"
 #include "PandaUI/Elements/ScrollView.hpp"
 #include "PandaUI/Elements/Tooltip.hpp"
@@ -50,57 +51,18 @@ namespace {
     struct ResponderChain {
         std::vector<std::shared_ptr<View>> owners;
         std::vector<View *> views;
-        // From the window to the coordinates each view works in (View::convertFromWindow); none
-        // while no view of the chain is scaled or turned — the two are the same then.
-        std::vector<AffineTransform> fromWindow;
 
         explicit ResponderChain(View *target) {
-            bool transformed = false;
             for (View *view = target; view; view = view->getSuperview()) {
                 views.push_back(view);
-                transformed = transformed || !view->getTransform().isIdentity();
                 if (std::shared_ptr<View> owner = view->weak_from_this().lock()) { owners.push_back(std::move(owner)); }
             }
-            if (!transformed) { return; }
-            // From the root down: a view is in the window through its own transform, then
-            // through those of the views above it.
-            fromWindow.resize(views.size());
-            AffineTransform toWindow;
-            for (size_t index = views.size(); index-- > 0;) {
-                toWindow = toWindow * views[index]->getTransform();
-                fromWindow[index] = toWindow.inverted();
-            }
-        }
-
-        // A position and a distance of the window as the view at `index` has them.
-        Point positionFor(size_t index, Point position) const {
-            return fromWindow.empty() ? position : fromWindow[index].apply(position);
-        }
-        Point distanceFor(size_t index, Point distance) const {
-            return fromWindow.empty() ? distance : fromWindow[index].applyToVector(distance);
         }
 
         // The first view that handles the event ends the dispatch. A disabled view takes no input:
-        // it is passed over, and the event goes on to the views above it. An event that has a
-        // place is handed to each view in the coordinates of that view.
+        // it is passed over, and the event goes on to the views above it.
         template<typename Event, typename Handler>
         void dispatch(Event &event, Handler handler) const {
-            if constexpr (requires { event.position; }) {
-                if (!fromWindow.empty()) {
-                    const Point position = event.position;
-                    const Point delta = event.delta;
-                    for (size_t index = 0; index < views.size() && !event.isHandled; ++index) {
-                        View *view = views[index];
-                        if (!view->isEnabled()) { continue; }
-                        event.position = fromWindow[index].apply(position);
-                        event.delta = fromWindow[index].applyToVector(delta);
-                        if (handler(view, event)) { event.isHandled = true; }
-                    }
-                    event.position = position;
-                    event.delta = delta;
-                    return;
-                }
-            }
             for (View *view : views) {
                 if (event.isHandled) { break; }
                 if (!view->isEnabled()) { continue; }
@@ -158,7 +120,7 @@ Context::~Context() {
     const Animator::Teardown teardown;
     if (m_rootView) { m_rootView->setContext(nullptr); }
     for (const auto &overlay : m_overlays) { overlay->setContext(nullptr); }
-    for (const auto &layer : m_passiveLayers) { layer->setContext(nullptr); }
+    for (const auto &overlay : m_passiveOverlays) { overlay->setContext(nullptr); }
     m_overlays.clear();
     m_overlaysToRemove.clear();
     m_deferredTasks.clear();
@@ -247,10 +209,10 @@ bool Context::update(double deltaTime) {
     // cancels a required relayout.
     bool needsLayout = m_rootView->needsLayout();
     for (const auto &overlay : m_overlays) { needsLayout = needsLayout || overlay->needsLayout(); }
-    for (const auto &layer : m_passiveLayers) { needsLayout = needsLayout || layer->needsLayout(); }
+    for (const auto &overlay : m_passiveOverlays) { needsLayout = needsLayout || overlay->needsLayout(); }
     bool shouldRedraw = m_needsRedraw || needsLayout;
     // Reset before layout/render: if they dirty something again (for example,
-    // ScrollView finishes computing the content size in viewDidCalculateLayout), it survives until
+    // ScrollView finishes computing the content size in layoutSubviews), it survives until
     // the next frame instead of being lost.
     m_needsRedraw = false;
     layoutIfNeeded();
@@ -286,7 +248,7 @@ bool Context::update(double deltaTime) {
             m_rootView->render(Point());
             for (const auto &overlay : m_overlays) { overlay->render(Point()); }
             m_animator->drawLayerPictures(*m_renderer, Animator::Change::Overlay);
-            for (const auto &layer : m_passiveLayers) { layer->render(Point()); }
+            for (const auto &overlay : m_passiveOverlays) { overlay->render(Point()); }
             m_animator->drawLayerPictures(*m_renderer, Animator::Change::Passive);
         }
         m_renderer->end();
@@ -302,15 +264,20 @@ bool Context::update(double deltaTime) {
 }
 
 void Context::layoutIfNeeded() {
-    const auto needs = [](const std::shared_ptr<View> &view) { return view->needsLayout(); };
-    const bool rootNeeds = m_rootView && m_rootView->needsLayout();
-    if (!rootNeeds && std::none_of(m_overlays.begin(), m_overlays.end(), needs) &&
-        std::none_of(m_passiveLayers.begin(), m_passiveLayers.end(), needs)) {
-        return;
-    }
+    const auto layersToLayOut = [this] {
+        std::vector<std::shared_ptr<View>> layers;
+        const auto add = [&layers](const std::shared_ptr<View> &layer) {
+            if (layer && layer->needsLayout()) { layers.push_back(layer); }
+        };
+        add(m_rootView);
+        std::for_each(m_overlays.begin(), m_overlays.end(), add);
+        std::for_each(m_passiveOverlays.begin(), m_passiveOverlays.end(), add);
+        return layers;
+    };
+    std::vector<std::shared_ptr<View>> layers = layersToLayOut();
+    if (layers.empty()) { return; }
     // A layout does not take the caret of the text being typed out of sight (Context::revealCaret).
     const bool caretWasInSight = !m_revealsCaret && caretInSight();
-    ++m_layoutPassCount;
     PANDA_UI_PROFILE_SCOPE_N("PandaUI::Context::layoutIfNeeded");
     Context *previous = s_current;
     s_current = this;
@@ -318,12 +285,11 @@ void Context::layoutIfNeeded() {
     const TransactionRef transaction = Animator::currentAnimated();
     const bool wasLayingOut = m_isLayingOut;
     m_isLayingOut = true;
-    if (rootNeeds) { m_rootView->calculateLayout(transaction); }
-    for (const auto &overlay : m_overlays) {
-        if (overlay->needsLayout()) { overlay->calculateLayout(transaction); }
-    }
-    for (const auto &layer : m_passiveLayers) {
-        if (layer->needsLayout()) { layer->calculateLayout(transaction); }
+    if (!wasLayingOut) { ++m_layoutNumber; }
+    for (int pass = 0; pass < LAYOUT_PASSES && !layers.empty(); ++pass) {
+        ++m_layoutPassCount;
+        for (const auto &layer : layers) { layer->calculateLayout(transaction); }
+        layers = layersToLayOut();
     }
     m_isLayingOut = wasLayingOut;
     m_hoverIsStale = true;
@@ -338,14 +304,13 @@ bool Context::isAnimating() const {
 bool Context::caretInSight() const {
     const TextInput *input = focusedTextInput();
     if (!input) { return false; }
-    const Rect caret = input->caretRect();
     const float slack = 0.5f; // frames are whole points, a caret is not
     for (const View *above = m_focusedView->getSuperview(); above != nullptr; above = above->getSuperview()) {
         if (!above->clipsToBounds()) { continue; }
-        const Rect bounds = above->getWorldFrame();
-        if (caret.origin.x < bounds.origin.x - slack || caret.origin.y < bounds.origin.y - slack ||
-            caret.origin.x + caret.size.width > bounds.origin.x + bounds.size.width + slack ||
-            caret.origin.y + caret.size.height > bounds.origin.y + bounds.size.height + slack) {
+        const Rect caret = m_focusedView->convertRectToView(input->caretRect(), above);
+        const Rect bounds = above->getBounds();
+        if (caret.minX() < bounds.minX() - slack || caret.minY() < bounds.minY() - slack ||
+            caret.maxX() > bounds.maxX() + slack || caret.maxY() > bounds.maxY() + slack) {
             return false;
         }
     }
@@ -356,23 +321,20 @@ bool Context::scrollCaretIntoSight() {
     const TextInput *input = focusedTextInput();
     if (!input) { return false; }
     bool scrolled = false;
+    // With some room around it, as far as the view goes: the caret does not sit on the very edge,
+    // and on the first or the last line the inset of the field comes into sight with it.
+    const Rect caret = input->caretRect();
+    const Rect bounds = m_focusedView->getBounds();
+    const float left = std::max(bounds.minX(), caret.minX() - CARET_MARGIN);
+    const float top = std::max(bounds.minY(), caret.minY() - CARET_MARGIN);
+    const float right = std::min(bounds.maxX(), caret.maxX() + CARET_MARGIN);
+    const float bottom = std::min(bounds.maxY(), caret.maxY() + CARET_MARGIN);
+    const Rect shown(left, top, std::max(0.f, right - left), std::max(0.f, bottom - top));
     // Nearest first: what a scroll view moved is where the next one above finds the caret.
     for (View *above = m_focusedView->getSuperview(); above != nullptr; above = above->getSuperview()) {
-        // With some room around it, as far as the view goes: the caret does not sit on the very
-        // edge, and on the first or the last line the inset of the field comes into sight with it.
-        const Rect caret = input->caretRect();
-        const Rect frame = m_focusedView->getWorldFrame();
-        const float left = std::max(frame.origin.x, caret.origin.x - CARET_MARGIN);
-        const float top = std::max(frame.origin.y, caret.origin.y - CARET_MARGIN);
-        const float right =
-            std::min(frame.origin.x + frame.size.width, caret.origin.x + caret.size.width + CARET_MARGIN);
-        const float bottom =
-            std::min(frame.origin.y + frame.size.height, caret.origin.y + caret.size.height + CARET_MARGIN);
         auto *scrollView = dynamic_cast<ScrollView *>(above);
         if (scrollView == nullptr) { continue; }
-        if (scrollView->scrollToVisible(Rect(left, top, std::max(0.f, right - left), std::max(0.f, bottom - top)))) {
-            scrolled = true;
-        }
+        if (scrollView->scrollRectToVisible(m_focusedView->convertRectToView(shown, scrollView))) { scrolled = true; }
     }
     return scrolled;
 }
@@ -380,7 +342,7 @@ bool Context::scrollCaretIntoSight() {
 void Context::updateViewportSize(Size size, Size dpiScale) {
     // What it has already is no change: nothing is laid out and nothing is redrawn for it. Every
     // view that takes the size of the viewport got it when it joined (the root, an overlay, a
-    // passive layer).
+    // passive overlay).
     if (size.width == m_viewportSize.width && size.height == m_viewportSize.height &&
         dpiScale.width == m_dpiScale.width && dpiScale.height == m_dpiScale.height) {
         return;
@@ -391,21 +353,21 @@ void Context::updateViewportSize(Size size, Size dpiScale) {
     m_renderer->setViewportSize(size, dpiScale);
     m_renderer->setViewProj(m_camera.getProjection());
 
-    if (m_rootView) { m_rootView->layoutSetSize(size); }
-    for (const auto &overlay : m_overlays) { overlay->layoutSetSize(size); }
-    for (const auto &layer : m_passiveLayers) { layer->layoutSetSize(size); }
+    if (m_rootView) { m_rootView->layout().setSize(size); }
+    for (const auto &overlay : m_overlays) { overlay->layout().setSize(size); }
+    for (const auto &overlay : m_passiveOverlays) { overlay->layout().setSize(size); }
     layoutIfNeeded();
 }
 
 void Context::setSafeAreaInsets(EdgeInsets insets) {
     if (m_safeAreaInsets == insets) { return; }
     m_safeAreaInsets = insets;
-    // Every view of the window hears of it (View::safeAreaInsetsChanged), a modal over the root
+    // Every view of the window hears of it (View::safeAreaInsetsDidChange), a modal over the root
     // as well; what follows the insets lays itself out anew.
-    if (m_rootView) { m_rootView->propagateSafeAreaInsetsChanged(); }
+    if (m_rootView) { m_rootView->propagateSafeAreaInsetsDidChange(); }
     for (size_t i = 0; i < m_overlays.size(); ++i) {
         const std::shared_ptr<View> overlay = m_overlays[i];
-        overlay->propagateSafeAreaInsetsChanged();
+        overlay->propagateSafeAreaInsetsDidChange();
     }
     setNeedsRedraw();
 }
@@ -425,7 +387,7 @@ void Context::setRootView(std::shared_ptr<View> view) {
     if (m_rootView) {
         m_rootView->m_superview = nullptr;
         m_rootView->setContext(this);
-        m_rootView->layoutSetSize(m_viewportSize);
+        m_rootView->layout().setSize(m_viewportSize);
         m_rootView->setNeedsLayout();
     }
 }
@@ -444,6 +406,7 @@ Cursor Context::getCurrentCursor() const {
 
 bool Context::handlePointerDown(PointerEvent event) {
     if (!m_rootView) { return false; }
+    stamp(event.timestamp);
     hideTooltip(); // a click hides the tooltip
     layoutIfNeeded();
 
@@ -475,6 +438,7 @@ bool Context::handlePointerDown(PointerEvent event) {
     state.hit = target;
     state.position = event.position;
     state.downPosition = event.position;
+    state.downTime = event.timestamp;
     state.clickCount = event.clickCount;
     state.pressed = true;
     // A scroll view still moving under the finger takes it at once: the touch stops it and presses
@@ -496,8 +460,10 @@ int Context::countClick(const PointerEvent &event) {
     const bool nearLast = dx >= -reach && dx <= reach && dy >= -reach && dy <= reach;
     // The same kind of press as the one before: a left click after a right one starts anew.
     const bool sameKind = event.type == m_lastClickType && event.button == m_lastClickButton;
-    m_clickCount = (m_clock - m_lastClickTime <= CLICK_CHAIN_INTERVAL && nearLast && sameKind) ? m_clickCount + 1 : 1;
-    m_lastClickTime = m_clock;
+    const double since = event.timestamp - m_lastClickTime;
+    const bool soon = since >= 0.0 && since <= CLICK_CHAIN_INTERVAL;
+    m_clickCount = (soon && nearLast && sameKind) ? m_clickCount + 1 : 1;
+    m_lastClickTime = event.timestamp;
     m_lastClickPosition = event.position;
     m_lastClickType = event.type;
     m_lastClickButton = event.button;
@@ -506,6 +472,7 @@ int Context::countClick(const PointerEvent &event) {
 
 bool Context::handlePointerUp(PointerEvent event) {
     if (!m_rootView) { return false; }
+    stamp(event.timestamp);
     layoutIfNeeded();
 
     if (event.type == PointerType::Mouse) {
@@ -546,6 +513,7 @@ bool Context::handlePointerUp(PointerEvent event) {
 
 bool Context::handlePointerMove(PointerEvent event) {
     if (!m_rootView) { return false; }
+    stamp(event.timestamp);
     layoutIfNeeded();
 
     if (event.type == PointerType::Mouse) {
@@ -585,6 +553,7 @@ bool Context::handlePointerMove(PointerEvent event) {
         state.hit = target;
         state.position = event.position;
         state.downPosition = event.position;
+        state.downTime = event.timestamp;
         state.offered = true;
     }
 
@@ -595,6 +564,7 @@ bool Context::handlePointerMove(PointerEvent event) {
 
 bool Context::handleScroll(ScrollEvent event) {
     if (!m_rootView) { return false; }
+    stamp(event.timestamp);
     hideTooltip(); // scrolling hides the tooltip
     layoutIfNeeded();
     if (!event.isTrackpad) {
@@ -607,10 +577,10 @@ bool Context::handleScroll(ScrollEvent event) {
     constexpr double GESTURE_GAP = 0.2; // seconds without an event: the fingers were lifted and the momentum ended
     // The fingers went down again while the last swipe still coasted: that is another swipe.
     const bool startsAnother = m_scrollGestureCoasting && !event.isMomentum;
-    const bool continues =
-        m_scrollGestureView != nullptr && !startsAnother && m_clock - m_scrollGestureTime < GESTURE_GAP;
+    const double since = event.timestamp - m_scrollGestureTime;
+    const bool continues = m_scrollGestureView != nullptr && !startsAnother && since >= 0.0 && since < GESTURE_GAP;
     m_scrollGestureView = dispatchScroll(continues ? m_scrollGestureView : hitTest(event.position), event);
-    m_scrollGestureTime = m_clock;
+    m_scrollGestureTime = event.timestamp;
     m_scrollGestureCoasting = event.isMomentum || event.isGestureEnded;
     return event.isHandled;
 }
@@ -839,6 +809,10 @@ void Context::forgetView(View *view) {
     }
 }
 
+bool Context::isAlive(const Context *context) {
+    return context != nullptr && std::find(s_contexts.begin(), s_contexts.end(), context) != s_contexts.end();
+}
+
 void Context::forgetViewInAllContexts(View *view) {
     for (Context *context : s_contexts) {
         if (context) { context->forgetView(view); }
@@ -854,12 +828,16 @@ void Context::forgetFocusInAllContexts(View *view) {
 
 View *Context::hitTest(Point position) {
     layoutIfNeeded();
+    // Each is asked in its own coordinates.
+    const auto hitIn = [position](View &layer) {
+        Point point = position;
+        return layer.takeFromSuperview(point) ? layer.hitTest(point) : nullptr;
+    };
     // Overlays intercept events on top of root (the last one is the topmost).
     for (auto it = m_overlays.rbegin(); it != m_overlays.rend(); ++it) {
-        if (View *hit = (*it)->hitTest(position)) { return hit; }
+        if (View *hit = hitIn(**it)) { return hit; }
     }
-    if (!m_rootView) { return nullptr; }
-    return m_rootView->hitTest(position);
+    return m_rootView ? hitIn(*m_rootView) : nullptr;
 }
 
 void Context::addOverlay(std::shared_ptr<View> overlay) {
@@ -868,7 +846,7 @@ void Context::addOverlay(std::shared_ptr<View> overlay) {
     m_overlayFocusRestore.push_back({overlay.get(), m_focusedView});
     overlay->m_superview = nullptr;
     overlay->setContext(this);
-    overlay->layoutSetSize(m_viewportSize);
+    overlay->layout().setSize(m_viewportSize);
     overlay->setNeedsLayout();
     View &added = *overlay;
     m_overlays.push_back(std::move(overlay));
@@ -898,7 +876,7 @@ std::vector<View *> Context::overlaysAbove(View *overlay) const {
     return above;
 }
 
-std::vector<View *> Context::layers() const {
+std::vector<View *> Context::subviews() const {
     std::vector<View *> result;
     if (m_rootView) { result.push_back(m_rootView.get()); }
     for (const auto &overlay : m_overlays) {
@@ -908,7 +886,7 @@ std::vector<View *> Context::layers() const {
             result.push_back(overlay.get());
         }
     }
-    for (const auto &layer : m_passiveLayers) { result.push_back(layer.get()); }
+    for (const auto &overlay : m_passiveOverlays) { result.push_back(overlay.get()); }
     return result;
 }
 
@@ -988,37 +966,38 @@ void Context::updateTooltip(double deltaTime) {
     m_tooltipElapsed += deltaTime;
     if (m_tooltipElapsed < TOOLTIP_DELAY) { return; }
 
-    // The bubble is a layer of the window: it points at the view where the view is seen.
-    m_tooltipView = std::make_shared<Tooltip>(target->getTooltip(), target->convertToWindow(target->getWorldFrame()));
-    addPassiveLayer(m_tooltipView);
+    // The bubble is an overlay of the window: it points at the view where the view is seen.
+    m_tooltipView = std::make_shared<Tooltip>(target->getTooltip(), target->getWorldFrame());
+    addPassiveOverlay(m_tooltipView);
 }
 
 void Context::hideTooltip() {
     m_tooltipElapsed = 0.0;
     if (!m_tooltipView) { return; }
-    removePassiveLayer(m_tooltipView.get());
+    removePassiveOverlay(m_tooltipView.get());
     m_tooltipView.reset();
 }
 
-void Context::addPassiveLayer(std::shared_ptr<View> layer) {
-    layer->setContext(this);
-    layer->layoutSetSize(m_viewportSize);
-    layer->setNeedsLayout();
-    View &added = *layer;
-    m_passiveLayers.push_back(std::move(layer));
+void Context::addPassiveOverlay(std::shared_ptr<View> overlay) {
+    overlay->setContext(this);
+    overlay->layout().setSize(m_viewportSize);
+    overlay->setNeedsLayout();
+    View &added = *overlay;
+    m_passiveOverlays.push_back(std::move(overlay));
     m_animator->appeared(added, Animator::Change::Passive, Animator::current());
     setNeedsRedraw();
 }
 
-void Context::removePassiveLayer(View *layer) {
-    const auto it =
-        std::find_if(m_passiveLayers.begin(), m_passiveLayers.end(), [layer](const std::shared_ptr<View> &candidate) {
-            return candidate.get() == layer;
-        });
-    if (it == m_passiveLayers.end()) { return; }
+void Context::removePassiveOverlay(View *overlay) {
+    const auto it = std::find_if(
+        m_passiveOverlays.begin(), m_passiveOverlays.end(), [overlay](const std::shared_ptr<View> &candidate) {
+            return candidate.get() == overlay;
+        }
+    );
+    if (it == m_passiveOverlays.end()) { return; }
     m_animator->disappearing(**it, Animator::Change::Passive, Animator::current());
     (*it)->setContext(nullptr);
-    m_passiveLayers.erase(it);
+    m_passiveOverlays.erase(it);
     setNeedsRedraw();
 }
 
@@ -1035,7 +1014,7 @@ View *Context::focusTargetFor(View *target) const {
 
 void Context::collectFocusableViews(View *view, std::vector<View *> &views) const {
     if (!view || !view->isShown() || !view->isEnabled() || !view->isUserInteractionEnabled() ||
-        view->getOpacity() <= 0.f) {
+        view->getAlpha() <= 0.f) {
         return;
     }
 
@@ -1061,16 +1040,12 @@ View *Context::offerTouch(int pointerId, const PointerEvent &event, Point moved)
     if (!atDown) { it->second.offered = true; }
     // Nearest first: an inner scroll view that can go the way the finger went takes it before an
     // outer one; a row that only goes sideways leaves an up-and-down drag to the list around it.
-    // Each view is asked in its own coordinates.
     const ResponderChain chain(hit);
     for (size_t index = 0; index < chain.views.size(); ++index) {
         View *view = chain.views[index];
         if (!view->isEnabled()) { continue; } // a disabled view takes no input
         if (view->keepsTouch()) { return nullptr; }
-        PointerEvent offered = event;
-        offered.position = chain.positionFor(index, event.position);
-        offered.delta = chain.distanceFor(index, event.delta);
-        if (!view->takesTouch(offered, chain.distanceFor(index, moved))) { continue; }
+        if (!view->takesTouch(event, view->distanceFromWindow(moved))) { continue; }
         // The views under the finger that had the press let go of it: no action on the release.
         if (!atDown) {
             for (size_t below = 0; below < index; ++below) { chain.views[below]->interactionCancelled(); }
@@ -1116,6 +1091,7 @@ void Context::holdTouch(int pointerId) {
     event.position = it->second.position;
     event.isPrimary = m_touchPointers.begin()->first == pointerId;
     event.clickCount = it->second.clickCount;
+    event.timestamp = it->second.downTime + it->second.heldFor;
 
     const ResponderChain chain(hit); // holds the views until the taker is looked at below
     View *taker = nullptr;

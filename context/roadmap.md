@@ -126,11 +126,14 @@ Large directions that are still ahead. Finished work is one line with a pointer 
 13. **Vulkan**: not implemented; on Apple use MoltenVK to check performance; do not block
     export or mobile on it (the GLES path exists).
 14. **Android**: do not name mobile logic iOS-specific; the GLES path suits Android too.
-15. **Other languages** (`context/bindings.md`): the first stage is built — a description of
-    the API of PandaUI that does not depend on a language, a C ABI made from it and a Swift
-    module over that; a project written in Swift shows its screens in the window of a game.
-    Ahead, each a decision first: a second language, language packages of the SDK, the editor
-    side, the game API (Bamboo).
+15. **Other languages** (`context/bindings.md`): a project is written in C++, C, Swift, Rust or
+    Zig — scripts, fields, the whole game API and the interface, a view of one's own, Play and
+    an exported game; run on macOS, on Linux and on the iOS simulator — when the SDK is
+    packaged for the language. Ahead, each a decision first: Windows, which was never run; the
+    other classes a project derives from (a layout of a collection, typed text); Zig with the
+    names of the language in place of the C form; a language as a package a released SDK is
+    given; whether a release is packaged with the languages; and what `vision.md` says of the
+    language of game logic.
 16. **Dev tools** (independent of each other): debug drawing (the engine has none: command
     buffers rendered under a dev flag, wanted in the script ABI), compound undo
     (`BeginCompound` / `EndCompound` in `CommandHistory`: multi-selection and "add component plus

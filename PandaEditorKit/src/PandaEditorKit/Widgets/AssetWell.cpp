@@ -43,8 +43,8 @@ public:
         layout().setAlignItems(Align::Center);
         layout().setPadding(Edge::Horizontal, 7.f);
         layout().setGap(6.f);
-        surface().setCornerRadius(Radius::sm);
-        surface().setBorderWidth(1.f);
+        layer().setCornerRadius(Radius::sm);
+        layer().setBorderWidth(1.f);
     }
 
 protected:
@@ -90,7 +90,7 @@ AssetWell::AssetWell(
 
     m_main = std::make_shared<MainZone>(this);
     m_preview = std::make_shared<ImageView>();
-    m_preview->setContentMode(ImageContentMode::Fit);
+    m_preview->setContentMode(ImageContentMode::ScaleAspectFit);
     m_preview->setUserInteractionEnabled(false);
     m_preview->layout().setSize({PREVIEW_SIZE, PREVIEW_SIZE});
     m_preview->layout().setFlexShrink(0.f);
@@ -186,15 +186,15 @@ void AssetWell::refresh() {
     if (wantsThumbnail()) { thumbnail = editorHost().assetThumbnail(Panda::AssetId(m_assetId)); }
     m_thumbnailShown = thumbnail.isValid();
     if (thumbnail.isValid()) {
-        m_preview->setTexture(thumbnail);
-        m_preview->setFlipVertical(Foundation::ACTIVE_GRAPHICS_TRAITS.originBottomLeft);
+        m_preview->setImage(thumbnail);
+        m_preview->setFlippedVertical(Foundation::ACTIVE_GRAPHICS_TRAITS.originBottomLeft);
         m_preview->setTintColor(Color(0xFFFFFFFF));
     } else {
         // The icon the asset has in the Content Browser; of the kind for an empty field and for an
         // asset the project does not have.
         const char *icon = m_assetId ? editorHost().assetIcon(Panda::AssetId(m_assetId)) : nullptr;
-        m_preview->setTexture(icons().get(icon != nullptr ? icon : iconForKind(m_kind)));
-        m_preview->setFlipVertical(false);
+        m_preview->setImage(icons().get(icon != nullptr ? icon : iconForKind(m_kind)));
+        m_preview->setFlippedVertical(false);
         m_preview->setTintColor(m_assetId ? Theme::current().textPrimary : Theme::current().textMuted);
     }
 
@@ -208,24 +208,24 @@ bool AssetWell::wantsThumbnail() const {
     return m_assetId != 0 && (m_kind == "material" || m_kind == "texture" || m_kind == "mesh");
 }
 
-void AssetWell::draw(Rect frame) {
+void AssetWell::draw(Rect bounds) {
     // The thumbnail may have finished baking after the form was built — pick it up and stop polling.
     if (!m_thumbnailShown && wantsThumbnail()) {
         const TextureHandle ready = editorHost().assetThumbnail(Panda::AssetId(m_assetId));
         if (ready.isValid()) {
             m_thumbnailShown = true;
-            m_preview->setTexture(ready);
-            m_preview->setFlipVertical(Foundation::ACTIVE_GRAPHICS_TRAITS.originBottomLeft);
+            m_preview->setImage(ready);
+            m_preview->setFlippedVertical(Foundation::ACTIVE_GRAPHICS_TRAITS.originBottomLeft);
             m_preview->setTintColor(Color(0xFFFFFFFF));
         }
     }
-    Panel::draw(frame);
+    Panel::draw(bounds);
 }
 
 void AssetWell::applyStyle() {
     const Theme &t = Theme::current();
     m_main->setBackgroundColor(m_dropHovered ? t.controlHover : t.control);
-    m_main->surface().setBorderColor(m_dropHovered ? t.accent : t.border);
+    m_main->layer().setBorderColor(m_dropHovered ? t.accent : t.border);
 }
 
 void AssetWell::themeChanged() {

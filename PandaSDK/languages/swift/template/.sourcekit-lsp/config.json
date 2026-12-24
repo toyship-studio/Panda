@@ -1,0 +1,5 @@
+{
+    "compilationDatabase": {
+        "searchPaths": ["Scripts/___PROJECTNAME___/cmake-build-debug/swift"]
+    }
+}

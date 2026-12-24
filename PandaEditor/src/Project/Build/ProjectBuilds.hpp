@@ -70,10 +70,12 @@ public:
         m_scriptsConfig = config;
     }
     // The export targets of this machine: an Xcode project is made on a Mac, a Visual Studio
-    // one on Windows. Empty — the editor exports nothing on this platform.
+    // one on Windows, makefiles on Linux. Never empty: the editor exports a game for the
+    // system it runs on, at least.
     static std::vector<ExportProjectTarget> exportTargets();
     static const char *exportTargetName(ExportProjectTarget target); // "macOS", "iOS Simulator", …
-    static const char *exportIdeName(ExportProjectTarget target);    // "Xcode", "Visual Studio"
+    // "Xcode", "Visual Studio"; empty — the project of the target is makefiles, which no IDE opens.
+    static const char *exportIdeName(ExportProjectTarget target);
     // The choice is a file: it is kept in the session of the project (ProjectSession), so a
     // project is exported next time the way it was last. A target chosen on another machine is
     // not one of this machine: the first of its own stands in.
@@ -82,12 +84,16 @@ public:
     BuildConfig exportConfig() const;
     void setExportConfig(BuildConfig config);
 
+    // The library of the scripts is not what a build would make now: the sources or the SDK are
+    // newer (ProjectLoader::isScriptsBuildBehind), or it was built by another version of the
+    // editor, which the times of the files do not say. false — it was never built.
+    bool isScriptsBuildBehind();
     // A start while a build runs does nothing. An export cooks the data of the game first — on
     // the main thread, which stops the editor for its time, so it waits for the frame that shows
     // it has begun (update) — then cmake configures the Export project, then it is built.
     void start(BuildTargetKind kind, BuildAction action);
     // Cooks, configures the Export project for the chosen target and opens what cmake generated
-    // in its IDE (Xcode, Visual Studio).
+    // in its IDE (Xcode, Visual Studio). For a target that has one (exportIdeName).
     void openExportProject();
     void cancel(); // cooperative: a step stops at its next line of output
     bool isRunning() const;
@@ -178,7 +184,8 @@ private:
         path_t sdkConfigDirectory;
         std::vector<std::string> scriptsArguments; // -G …, the make program, the compilers
         // The generator and the compilers of the scripts as one line: a build tree keeps the one
-        // it was made with, and a tree made with another is made again. Empty — the defaults.
+        // it was made with, next to the build of the editor that made it, and a tree made with
+        // another is made again. Empty — the defaults.
         std::string scriptsSignature;
     };
 

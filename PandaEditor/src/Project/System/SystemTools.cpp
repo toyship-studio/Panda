@@ -59,68 +59,39 @@ namespace {
 #endif
     }
 
-    std::vector<path_t> bundledCMakeRelativePaths() {
-#ifdef PLATFORM_MACOS
-#    if defined(__aarch64__) || defined(__arm64__)
-        return {"Tools/cmake/mac/aarch64/bin/cmake"};
-#    elif defined(__x86_64__)
-        return {"Tools/cmake/mac/x86_64/bin/cmake"};
-#    else
-        return {};
-#    endif
+    // Where a tool the editor carries lies under `Tools` of the editor and `tools` of the SDK:
+    // <tool>/<system>/<processor>/bin/<name>, the system and the processor being those of this
+    // build — the names cmake/shader_bake.cmake gives them (PANDA_TOOLS_HOST_PLATFORM,
+    // PANDA_TOOLS_HOST_ARCH), which is where the build puts the tools (cmake/bundled_cmake.cmake,
+    // cmake/bundled_slang.cmake).
+    std::vector<path_t> toolRelativePaths(const char *root, const char *tool, const char *name) {
+#if defined(PLATFORM_MACOS)
+        const char *system = "mac";
+        const char *suffix = "";
 #elif defined(PLATFORM_LINUX)
-        return {"Tools/cmake/linux/x86_64/bin/cmake"};
+        const char *system = "linux";
+        const char *suffix = "";
 #elif defined(PLATFORM_WINDOWS)
-        return {"Tools/cmake/windows/x86_64/bin/cmake.exe"};
+        const char *system = "windows";
+        const char *suffix = ".exe";
 #else
         return {};
 #endif
-    }
-
-    std::vector<path_t> sdkCMakeRelativePaths() {
-#ifdef PLATFORM_MACOS
-#    if defined(__aarch64__) || defined(__arm64__)
-        return {"tools/cmake/mac/aarch64/bin/cmake"};
-#    elif defined(__x86_64__)
-        return {"tools/cmake/mac/x86_64/bin/cmake"};
-#    else
-        return {};
-#    endif
-#elif defined(PLATFORM_LINUX)
-        return {"tools/cmake/linux/x86_64/bin/cmake"};
-#elif defined(PLATFORM_WINDOWS)
-        return {"tools/cmake/windows/x86_64/bin/cmake.exe"};
+#if defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)
+        const char *processor = "aarch64";
 #else
-        return {};
+        const char *processor = "x86_64";
 #endif
+        return {path_t(root) / tool / system / processor / "bin" / (std::string(name) + suffix)};
     }
 
-    // The bundle/SDK layout is the same for all tools (see cmake/bundled_slang.cmake).
-    std::vector<path_t> bundledSlangRelativePaths() {
-#ifdef PLATFORM_MACOS
-#    if defined(__aarch64__) || defined(__arm64__)
-        return {"Tools/slang/mac/aarch64/bin/slangc"};
-#    elif defined(__x86_64__)
-        return {"Tools/slang/mac/x86_64/bin/slangc"};
-#    else
-        return {};
-#    endif
-#elif defined(PLATFORM_LINUX)
-        return {"Tools/slang/linux/x86_64/bin/slangc"};
-#elif defined(PLATFORM_WINDOWS)
-        return {"Tools/slang/windows/x86_64/bin/slangc.exe"};
-#else
-        return {};
-#endif
-    }
+    std::vector<path_t> bundledCMakeRelativePaths() { return toolRelativePaths("Tools", "cmake", "cmake"); }
 
-    std::vector<path_t> sdkSlangRelativePaths() {
-        std::vector<path_t> paths = bundledSlangRelativePaths();
-        for (path_t &path : paths) {
-            path = path_t("tools") / path.lexically_relative("Tools");
-        }
-        return paths;
-    }
+    std::vector<path_t> sdkCMakeRelativePaths() { return toolRelativePaths("tools", "cmake", "cmake"); }
+
+    std::vector<path_t> bundledSlangRelativePaths() { return toolRelativePaths("Tools", "slang", "slangc"); }
+
+    std::vector<path_t> sdkSlangRelativePaths() { return toolRelativePaths("tools", "slang", "slangc"); }
 
     std::optional<path_t> findExistingExecutable(const path_t &basePath, const std::vector<path_t> &relativePaths) {
         for (const path_t &relativePath : relativePaths) {
@@ -177,10 +148,21 @@ namespace {
                 start = end + 1;
             }
         }
+#ifdef PLATFORM_WINDOWS
+        if (const char *profile = std::getenv("USERPROFILE")) {
+            directories.push_back(path_t(profile) / ".cargo" / "bin"); // where rustup puts the tools of Rust
+        }
+#endif
 #ifdef PLATFORM_POSIX
         directories.emplace_back("/usr/local/bin");
         directories.emplace_back("/opt/homebrew/bin");
-        if (const char *home = std::getenv("HOME")) { directories.push_back(path_t(home) / ".local" / "bin"); }
+        if (const char *home = std::getenv("HOME")) {
+            directories.push_back(path_t(home) / ".local" / "bin");
+            directories.push_back(path_t(home) / ".cargo" / "bin"); // where rustup puts the tools of Rust
+        }
+        // And where the rustup of Homebrew puts them: its formula is linked into no bin folder.
+        directories.emplace_back("/opt/homebrew/opt/rustup/bin");
+        directories.emplace_back("/usr/local/opt/rustup/bin");
 #endif
         for (const path_t &directory : directories) {
             for (const std::string &candidateName : names) {

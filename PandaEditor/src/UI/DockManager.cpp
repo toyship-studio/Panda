@@ -37,10 +37,10 @@ DockManager::DockManager(std::shared_ptr<View> toolbar, std::shared_ptr<TabView>
     m_bottomDock = std::make_shared<TabView>();
     // What a UI test finds a dock by: two tabs of different docks may say the same, and the dock
     // tells them apart.
-    m_leftDock->setAccessibilityId("leftDock");
-    m_rightDock->setAccessibilityId("rightDock");
-    m_bottomDock->setAccessibilityId("bottomDock");
-    m_center->setAccessibilityId("centerDock");
+    m_leftDock->setAccessibilityIdentifier("leftDock");
+    m_rightDock->setAccessibilityIdentifier("rightDock");
+    m_bottomDock->setAccessibilityIdentifier("bottomDock");
+    m_center->setAccessibilityIdentifier("centerDock");
     // All docks always show their tab bar — the tab is the panel title (no separate panel header),
     // and the tab bar carries «+»/fullscreen/close consistently.
     m_leftDock->setOnTabClosed([this](TabView &, int idx) { panelClosed(Dock::Left, idx); });
@@ -225,7 +225,7 @@ void DockManager::setPanelDirty(const std::string &id, bool dirty) {
     panel->dirty = dirty; // a rebuild of the docks keeps it
     std::shared_ptr<TabView> tabs = dockTabView(panel->dock);
     const int index = tabIndexOf(id);
-    if (tabs && index >= 0) { tabs->setTabDirty(index, dirty); }
+    if (tabs && index >= 0) { tabs->setDirty(dirty, index); }
 }
 
 void DockManager::setPanelTitle(const std::string &id, std::string title) {
@@ -234,7 +234,7 @@ void DockManager::setPanelTitle(const std::string &id, std::string title) {
     panel->title = title; // a rebuild of the docks keeps it
     std::shared_ptr<TabView> tabs = dockTabView(panel->dock);
     const int index = tabIndexOf(id);
-    if (tabs && index >= 0) { tabs->setTabTitle(index, std::move(title)); }
+    if (tabs && index >= 0) { tabs->setTitle(std::move(title), index); }
 }
 
 void DockManager::setPanelIcon(const std::string &id, const std::string &icon) {
@@ -243,7 +243,7 @@ void DockManager::setPanelIcon(const std::string &id, const std::string &icon) {
     panel->icon = icon; // a rebuild of the docks keeps it
     std::shared_ptr<TabView> tabs = dockTabView(panel->dock);
     const int index = tabIndexOf(id);
-    if (tabs && index >= 0) { tabs->setTabIcon(index, icons().get(icon)); }
+    if (tabs && index >= 0) { tabs->setIcon(icons().get(icon), index); }
 }
 
 /* ------------------------------ transient panels (the tabs of documents) ------------------------------ */
@@ -599,7 +599,7 @@ void DockManager::rebuild() {
             const TabDrag drag = !p.closable ? TabDrag::None : p.movable ? TabDrag::Free : TabDrag::WithinBar;
             const int idx = dock->addTab(p.title, p.content, p.closable, tabIdForPanel(p.id), drag, icons().get(p.icon));
             // The unsaved dot lives in the specification, its look in the tab.
-            if (p.dirty) { dock->setTabDirty(idx, true); }
+            if (p.dirty) { dock->setDirty(true, idx); }
         }
     }
 
@@ -610,7 +610,7 @@ void DockManager::rebuild() {
         // The selected tab is gone (closed; its panel has no id by now): the tab shown before it
         // comes back; with none, the tab that took its place in the row.
         if (idx < 0) { idx = tabIndexOf(lastShownIn(docks[i])); }
-        if (idx < 0) { idx = std::min(selectedIndex[i], tabs->tabCount() - 1); }
+        if (idx < 0) { idx = std::min(selectedIndex[i], tabs->numberOfTabs() - 1); }
         if (idx >= 0) { tabs->setSelectedIndex(idx); }
     }
 
@@ -679,7 +679,7 @@ void DockManager::setTabToggles(std::vector<TabToggle> toggles, std::function<bo
     for (size_t index = 0; index < m_tabToggles.size(); index++) {
         const TabToggle &toggle = m_tabToggles[index];
         auto button = std::make_shared<IconButton>(toggle.icon, Ic::HeaderSize, 23.f);
-        button->setAccessibilityId(toggle.id);
+        button->setAccessibilityIdentifier(toggle.id);
         button->setTooltip(toggle.tooltip);
         button->setOnClick([this, index] {
             if (index >= m_tabToggles.size()) { return; }

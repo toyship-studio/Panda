@@ -65,7 +65,7 @@ void ColorSchemeSection::addSubviews() {
 
     m_picker = std::make_shared<ColorPicker>();
     m_picker->setOnColorChanged([this](ColorPicker &picker) {
-        m_theme.*m_fields[m_selected] = picker.getColor();
+        m_theme.*m_fields[m_selected] = picker.getSelectedColor();
         if (m_applyTheme) { m_applyTheme(m_theme); }
     });
     editor->addSubview(m_picker);
@@ -80,7 +80,7 @@ void ColorSchemeSection::selectField(int index) {
     for (int i = 0; i < static_cast<int>(m_buttons.size()); ++i) {
         m_buttons[i]->setStyle(i == index ? ButtonStyle::Accent : ButtonStyle::Neutral);
     }
-    if (m_picker) { m_picker->setColor(m_theme.*m_fields[index]); }
+    if (m_picker) { m_picker->setSelectedColor(m_theme.*m_fields[index]); }
 }
 
 void ColorSchemeSection::setupLayout() {

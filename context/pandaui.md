@@ -1,7 +1,7 @@
 # PandaUI
 
-A retained-mode UI library for games, editor tools and standalone applications. It is closer to
-UIKit / AppKit than to immediate-mode ImGui. Code: `PandaUI/` (structure: `Core`, `Elements`,
+A retained-mode UI library for games, editor tools and standalone applications. Its API is that of
+UIKit ("UIKit is the reference", below), not of an immediate-mode ImGui. Code: `PandaUI/` (structure: `Core`, `Elements`,
 `Layout`, `Rendering`, `Runtime`); the gallery is `PandaUI/examples/gallery/` — a library of pure
 PandaUI the editor shows in a tab (Help → UI Gallery) and the standalone example runs on a backend.
 The folder is complete without the engine, the way Dear ImGui is: `PandaUI/backends/` draws it
@@ -18,15 +18,98 @@ are applications on a backend, and `PandaUI/Readme.md` is the front page of its 
 - The library (the target `PandaUI`) does not depend on Panda, Miren, Fern or Foundation, does
   not log, and stores abstract texture handles. What joins it to a window and to a graphics API
   is a backend: a target of its own in `PandaUI/backends/`, which the library never links.
-- **Universality.** Only universal elements go into the library (Button, Toggle, TextField,
+- **Universality.** Only universal elements go into the library (Button, Switch, TextField,
   Combobox, TreeView, Menu, Popup and so on). Editor-specific widgets (those that know about
   Entity, Asset or ScriptFieldType) live in `PandaEditor/src/UI/` (namespace `Editor`: panels in
   `UI/Panels/`, widgets in `UI/Widgets/`) and in `PandaEditorKit`. Every new universal primitive
   must have a demonstration in the gallery.
 
+## UIKit is the reference
+
+The API reproduces UIKit: whoever makes interfaces for iOS finds a thing under the name they
+know, and it does what they expect of it. The rule is for what is added as well. Before a public
+name is given, UIKit is asked — Core Animation about a layer, SwiftUI about an animation —: the
+same word, the same meaning of the number, the same default, the same coordinates, the same
+moment of a call. What UIKit has no word for gets one in its manner. A difference is a decision
+and is written below; one that is not there is a mistake.
+
+C++ says a property as `setAlpha` / `getAlpha`; Swift has it as UIKit writes it —
+`view.alpha = 0.5`, `button.setTitle("Play", for: .highlighted)`, `view.convert(point, to: other)`,
+a view of one's own as `class Dial: View`. Where the C++ name does not become the Swift one by
+itself, the table of names says it (`names` in `bindings/api/rules.json`; `bindings/README.md`):
+a function of UIKit that is added gets its line there. What is set can be read: a setter comes
+with its getter, or Swift has no property.
+
+| UIKit | PandaUI |
+|---|---|
+| `UIView` | `View`: the frame, the bounds and the center, `transform`, `alpha`, `isHidden`, `tag`, `backgroundColor`, `clipsToBounds`, the subviews and their order, `setNeedsLayout`, `layoutIfNeeded`, `layoutSubviews`, `intrinsicContentSize`, `sizeThatFits`, `sizeToFit`, `didMoveToSuperview`, `didMoveToWindow`, `draw`, `setNeedsDisplay`, `hitTest`, `pointInside`, the conversions, the first responder |
+| `CALayer` | `Layer`: the corners, the border, the gradient, the picture, `masksToBounds`, `opacity`, and the shadow by its properties — `shadowOpacity` is 0 unless set, so a color alone casts none |
+| `UIWindow` | `Window`, over the `Context` that has its state |
+| `UIControl`, `UIControl.Event` | `Control` with its three states — `isEnabled`, `isSelected`, `isHighlighted`, each open to a control of one's own —, `ControlEvent`: told by the user, not by a value the code sets |
+| `UIButton`, `UILabel`, `UIImageView`, `UIStackView`, `UIScrollView`, `UISwitch`, `UISlider`, `UIStepper`, `UISegmentedControl`, `UIProgressView`, `UIColorWell` | the same names without `UI` |
+| `UITextField`, `UITextView` | `TextField`, of one line or of many (`setNumberOfLines(0)`) |
+| `UITextInput` | `TextInput` |
+| `UICollectionView`, its layout, its data source | `CollectionView`, `CollectionViewLayout`, `CollectionViewDataSource` |
+| `UITableView` | `CollectionView` with a list layout; `TreeView` where rows have rows; `ListView` for a few |
+| `UIColor` | `ThemeColor` — a color of the theme, which follows it, or a plain `Color` |
+| `UIFont`, `UIEdgeInsets`, `CGAffineTransform` | `Font`, `EdgeInsets`, `AffineTransform` |
+| the current graphics context, `UIImage.draw(in:)`, `draw(at:)` of a string | `UIRenderer`, the renderer of the context: `drawRect`, `drawRoundedRect`, `drawLine`, `drawImage`, `drawText`, … |
+| `UIView.animate`, `performWithoutAnimation` | `animate`, `withoutAnimation` ("Animation", below) |
+| `UIAlertController`, a presented controller | `Dialog`, `Modal`, presented by `ModalManager` ("Overlays", below) |
+| a popover, a menu | `Popup`, `Menu`, `View::contextMenu` |
+| a drag and a drop interaction | `prepareDrag`, `canAcceptDrop`, `performDrop` of a view |
+| `accessibilityIdentifier`, the label, the value | the same ("Elements", below) |
+
+**Coordinates** are of two kinds, as there, and a method of a view has its points in the first
+unless it says "of the window".
+
+- A view's own: `getBounds()`, from its top left corner. In them are the frames of the subviews,
+  what `draw(bounds)` draws, the points of `hitTest`, `pointInside` and `prepareDrag`, the caret
+  of a text. They know nothing of where the view is, nor of what scales and turns it or a view
+  above it. Those of a scroll view — and of a collection and a tree, which are ones — are the
+  coordinates of its content: the bounds start at the content offset. So the frame of an item is
+  the same however far the list is scrolled (`frameForItem`: of any item, in sight or not), and
+  `scrollRectToVisible` takes a rectangle of the content.
+- The window's, as it is seen: the `position` of an event and of a drag, the same for every view
+  it comes to; the point a menu is asked for at; the place a popup opens.
+
+`PointerEvent::locationInView(this)` brings an event into the view that handles it.
+`convertPointToView`, `convertPointFromView` and the same two of a rectangle go between any two
+views of a window; null in the place of a view is the window. `getWorldFrame()` is where the view
+is seen: the box around it when it is turned.
+
+**What differs, and why.**
+
+- The layout is flexbox, not constraints: a view stands in the flow of its superview, and
+  `layout()` says how much it takes and how it stretches. `setFrame` and `setCenter` place one by
+  hand, out of the flow, and the frame is read back at once as it was set — on whole points, as
+  every frame is. An edge that names several sides sets each of them, and of two values of a side
+  the one set last is in force.
+- `layoutSubviews` is told when the layout has given its frames, the innermost view first: by then
+  the subviews have theirs, and what it places by hand it places over them. Nothing has to be
+  called for the layout itself to happen.
+- What a view draws has its color in each call (`drawRect(rect, color)`): the renderer keeps no
+  current fill, line or font, and has no path.
+- There are no view controllers. A screen is a view (`Window::setRootView`), a modal is presented
+  by the manager of its window.
+- The events are of a pointer (`pointerDown`, not `touchesBegan`): a mouse has a hover, buttons and
+  a wheel. There are no gesture recognizers: a click counts itself, a long press and a menu are
+  asked of the views under the finger, a list takes the finger that moves ("Input", below).
+- What happened is told to a closure, not to a delegate or a selector: `setOnValueChanged`, a data
+  source as a structure of functions, in which what a list has no use for is left out.
+- The look of a widget is a value (`SwitchAppearance`), its own or of all that are made
+  (`defaultAppearance()`): a game has a skin, not a tint.
+- The content insets of a scroll view are its padding: `layout().setPadding`.
+- `setCollapsed` beside `setHidden` (out of the layout, as a hidden view of a `UIStackView` is),
+  `themeChanged`, `hoverChanged`, `focusChanged`, `Combobox`, `NumberField`, `PropertyRow`,
+  `CollapsibleSection`: UIKit has no such thing, or another one under the name.
+
+Not there yet: the paging and the indicators of a scroll view, a secure field and the kinds of a
+keyboard, an attributed text.
+
 ## Structure
 
-- `View` is the base retained object. `Surface` is the visual layer (a light CALayer: background,
+- `View` is the base retained object. `Layer` is the visual layer (a light CALayer: background,
   opacity, clip, corner radius, border, shadow). The opacity is of the view with everything in
   it — its text or picture and its subviews: `View::render` pushes it onto the renderer
   (`UIRenderer::pushOpacity`), which scales the alpha of every primitive drawn until the pop
@@ -36,15 +119,38 @@ are applications on a backend, and `PandaUI/Readme.md` is the front page of its 
   game rasterizes the weights of its default font as its texts first use them, at 40 px on a
   dense screen and 20 px on a plain one (`Bamboo::UI::WindowRegistry`); the editor registers all
   of its faces at its start. A view that draws something of its own overrides
-  `draw(Rect frame)` and draws into the renderer of its context; the frame is its rectangle in
-  the window. `Control` is the interactive layer (state flags, pointer tracking, actions).
+  `draw(Rect bounds)` and draws into the renderer of its context (`Context::getRenderer`), in its
+  own coordinates; when its picture is another one it says so — `setNeedsDisplay()` —, because a
+  UI at rest draws nothing. What a view draws with (`Rendering/UIRenderer.hpp`) is written with
+  the types of the library — a rectangle of the renderer has a `Point` and an `AffineTransform`,
+  not a vector and a matrix of GLM —, so a view written in another language draws with the same
+  calls (`bindings/README.md`).
+  `Control` is the interactive layer: the pointer tracked, the actions, and the states. It is put
+  into each of the three by its own setter — highlighted while a press is on it —, and the setters
+  are virtual, so a control of one's own that looks otherwise in one of them overrides that one
+  (`controlStateChanged` hears of all, of the hover and the focus too).
   `Context` is the state of one UI context: it owns the root, the overlays, the passive layers
   above them — views of the size of the window that take no pointer: the tooltip, the caption
   of a drag —, the layout and the draw list. `Window` is the window abstraction over a context.
   A parent owns its children; lifetime is expressed by the tree.
 - Layout: flex, padding, margin, gap, grow, intrinsic sizes. A Label measures text, an ImageView
-  its texture, a ScrollView takes contentSize from its content view. Hard-coded sizes are a design
+  its texture, a ScrollView takes its content size from its subviews. Hard-coded sizes are a design
   decision only.
+- The size a view asks for (`src/PandaUI/Core/ViewSize.cpp`) is said as in UIKit:
+  `intrinsicContentSize()` by what it shows, and `sizeThatFits(room)` when that depends on the room
+  there is; the layout asks for the second, which answers with the first unless a view says
+  otherwise. `NO_INTRINSIC_METRIC` in a direction leaves it to the subviews. A view that has
+  subviews may say a size too — a button larger than its title needs —, and starts from what its
+  base class answers. Yoga asks only a node with no children for its size, so such a view is one:
+  its subviews lie in a box of their own, laid out in the size the view got
+  (`ViewInternal::content`). Which views these are is found out by asking, once, before the first
+  layout of a view and after `invalidateIntrinsicContentSize()`: a view that answers with another
+  size than its subviews need says its own. A plain container costs nothing by it after that.
+- What a layout changes in `layoutSubviews` — a frame set by hand, a size asked for again — is laid
+  out in the same update, before the frame is drawn: the pass is repeated while a view asks for it
+  (`Context::LAYOUT_PASSES`, a limit for views that never agree).
+- The tree is a tree: a view put into itself, or into a view it holds, is refused with
+  `std::invalid_argument` in every build. A circle would have no end for whoever walks it.
 - Text: one `TextLayout` serves Label (`numberOfLines`) and TextField (0 means multiline). Text is
   one of the most important and complex parts of the library. A line ends at a space, or after a
   joint of a name or a path (`_`, `/`, `\`, a hyphen not before a digit, a point before a letter:
@@ -67,8 +173,8 @@ are applications on a backend, and `PandaUI/Readme.md` is the front page of its 
   the face.
 - Input: pointer events that know their type (mouse, touch, pen), hover, scroll, key, text input,
   focus, pointer capture. Hit testing is in the core (`View::hitTest`): the topmost view under
-  the pointer takes it — where it is drawn, a scaled or turned view too ("the coordinates a
-  view works in", below). `setUserInteractionEnabled(false)` takes a view out with everything in
+  the pointer takes it — where it is drawn, a scaled or turned view too.
+  `setUserInteractionEnabled(false)` takes a view out with everything in
   it — a label or an icon inside a control; `setPassesPointerThrough(true)` takes out the view
   alone and leaves its subviews theirs — a layer that only places controls over something else,
   where the pointer between the controls belongs to what is behind the layer. A disabled view
@@ -84,7 +190,10 @@ are applications on a backend, and `PandaUI/Readme.md` is the front page of its 
   A press knows which one in a row it is (`PointerEvent::clickCount`: 2 — a double click or a
   double tap). The context counts it, for a mouse and a finger alike: a press of the same kind
   within 0.35 s of the last and near it — 5 points for a mouse, 20 for a finger — is the next of
-  the chain; a finger that became a drag ends it. A control compares no times itself: a row is
+  the chain; a finger that became a drag ends it. The time is that of the events
+  (`PointerEvent::timestamp`: the moment the system noted, which the host hands on), not of the
+  frames they were handled in, so a double click made while a frame was long is one. The speed
+  of a flick is measured by it too. A control compares no times itself: a row is
   activated, a tab pinned, a word taken by the count. `PointerEvent::isPrimaryButton` is the
   press that acts — a finger, or the main button of a mouse.
   The menu of a view is one request, however it is made (`View::contextMenu`): the secondary
@@ -126,7 +235,7 @@ are applications on a backend, and `PandaUI/Readme.md` is the front page of its 
   a list scrolls from anywhere in its text. A mouse selects from its press.
   The caret of the focused text stays in sight (`Context::revealCaret`, `TextInput::caretRect`):
   after the layout of the frame every scroll view above the field moves as little as it takes
-  (`ScrollView::scrollToVisible`). A text field asks for it when its caret moves — typing,
+  (`ScrollView::scrollRectToVisible`). A text field asks for it when its caret moves — typing,
   deleting, the arrows, a tap, taking the focus; the context does it by itself when a layout
   takes a caret that was in sight out of it (the window got lower, a keyboard came up, what is
   above the text grew). A caret the user scrolled away from is left where it is. `PandaSmoke`
@@ -149,41 +258,53 @@ are applications on a backend, and `PandaUI/Readme.md` is the front page of its 
   when there is nothing else: choosing a tab is not the wish to type. A content that is to take
   the focus as a whole — a form, a panel that only shows — is focusable itself. A tab answers a
   finger as it answers the main button: a tap chooses it, a second tap is its double click.
-- ScrollView: a real `contentOffset` within bounds plus a separate `overscrollOffset` layer
-  (drawOffset is the sum), nonlinear overscroll, a spring return, inertia → bounce. macOS momentum
-  events must be told apart and muted where they break the bounce. A scroll view that is not laid
+- ScrollView: its subviews are its content, as of a `UIScrollView`, and `layout()` of the view lays
+  them out — the padding, the gap, the direction —, in an area as wide as the view and as long as
+  they need, but no shorter than the view: what fits may be centered in it or fill it, what does
+  not scrolls. For Yoga that area is a node inside the node of the view. `contentOffset` is kept
+  within its bounds, and the pull past an end (`overscrollOffset`) apart from it; the bounds of the
+  view start at the sum, and that is the whole of scrolling — no view is moved and nothing is laid
+  out for it. `setOnScroll` hears of every move, whatever made it. The overscroll is nonlinear, a
+  spring takes it back, a throw goes over into a bounce. A drag lets
+  the content go with the speed of its last tenth of a second — by the time of its events, so a
+  screen that tells of a finger twice as often throws it no farther —, and the content slows down
+  as that of a `UIScrollView` does (`decelerationRate` `.normal`); a finger that stood still
+  before it was lifted throws nothing. Content that comes to its end gives the spring there the
+  speed it came with, so it bounces alike at any frame rate. macOS momentum
+  events must be told apart and muted where they break the bounce. Scroll views in one another
+  chain: a view at its end leaves a new turn of the wheel (a new swipe of the trackpad) to a
+  scroll view around it that can still go that way — a list inside a page scrolls the page once
+  it shows its last row; a swipe that began in a view stays there, and with nobody around to
+  take it the pull past the end is the view's own bounce. A finger is not chained: the view under
+  it bounces. A scroll view that is not laid
   out — the content of a tab that is not the selected one has no size — measures nothing and
-  keeps its offset: it is where it was when it is shown again. Its content lies over it and does
-  not count for its size (a panel fills the room its parent gives). `setSizesToContent(true)`
+  keeps its offset: it is where it was when it is shown again. Its content does not count for its
+  size (a panel fills the room its parent gives). `setSizesToContent(true)`
   turns that around for one axis, as a box of a web page with `overflow: auto`: the content takes
   part in the layout (the view is a Yoga scroll box: the content is measured at its whole length),
   the view is as long as it and gives way (flexShrink 1) to a parent with less room or a max size
   of the view itself — only what does not fit scrolls. A popover or a dialog of a length nobody
   knows in advance is made of it: the card of the Display popover has a max height of 100% of
   its popup, that is the window.
-- Rendering: primitives rect, rounded rect, border, shadow, text, image, plus `PrimBuffer`
-  (drawTriangle, drawGradientRect, drawLine with round caps). Rebuilding all draw commands every
-  frame is acceptable; do not complicate things with dirty regions ahead of need.
-- A view is drawn apart from where the layout put it by four properties: `setOffset` (the
-  content of a scroll view, the knob of a toggle), `setScale`, `setRotation` (degrees clockwise)
-  and `setTransformAnchor` — the point it is scaled and turned about, in shares of its size, its
-  center unless set. With everything in it, with no layout pass, and with the views around it
-  staying where they are: the `transform` of a `UIView`, kept as the properties it is made of
-  (a view that has none pays nothing). **The coordinates a view works in** know nothing of a
-  scale or a rotation, its own or of a view above it: `getWorldFrame()`, the frame `draw()` is
-  given, the position and the delta of an event the view is handed and `DragInfo::position` are
-  what they would be with none. The transform is applied where a view meets the window, in both
-  directions: the renderer applies it to what is drawn (`UIRenderer::pushTransform`, on the
-  vertices — a draw command knows nothing of it), and the context takes input back through it
-  (`View::hitTest` takes a point of the superview back through the transform of the view; an
-  event goes up the responder chain in the coordinates of each view it is handed to). So a view
-  measures, draws and answers a press as it always does, and is pressed where it is seen. What
-  leaves these coordinates is led out with `View::convertToWindow` (a point, or the box around
-  what a rectangle becomes) and comes in with `convertFromWindow`: the place a popup, a menu or
-  a tooltip opens at, the frame of an element of a UI test, `TreeView::frameOfItem`,
-  `CollectionView::frameOfIndex`, the position a context-menu callback is given. A method of a
-  view that takes a point takes it in the coordinates of that view unless it says "of the
-  window". A view scaled to nothing is not drawn and takes no input.
+- Rendering: `UIRenderer` has a rectangle, a rounded one and its border, a gradient, a shadow, an
+  image (also one stretched between its caps), a line with round ends, a triangle and a text,
+  each given its color; and the clips, the transforms and the opacities pushed around them. It
+  assembles the draw list (`PrimBuffer` holds the geometry of a shape). A window whose picture
+  changed anywhere makes all of its draw commands anew: that is acceptable, do not complicate
+  things with dirty regions ahead of need.
+- A view is drawn apart from where the layout put it by its transform: `setOffset` (the knob of a
+  switch, a card that follows a finger), `setScale`, `setRotation` (degrees clockwise), about
+  `setTransformAnchor` — a point in shares of its size, its center unless set —, or the three as
+  one, `setTransform`. With everything in it, with no layout pass, and with the views around it
+  staying where they are: the `transform` of a `UIView`, kept as the properties it is made of (a
+  view that has none pays nothing), so in an animation each goes on its way and a turn goes the
+  short way round. A skew is no part of it. The view's own coordinates know nothing of it: it is
+  applied where a view meets the window, in both directions. The renderer applies it to what is
+  drawn (`UIRenderer::pushTransform`, on the vertices — a draw command knows nothing of it; the
+  place of an untransformed view is only added to what it draws), and `View::hitTest` takes a
+  point of the superview back through the transform of the view. So a view measures, draws and
+  answers a press as it always does, and is pressed where it is seen. A view scaled to nothing is
+  not drawn and takes no input.
 - A clip under a transform: one that keeps the axes (a scale) turns the clip into the scissor of
   what the rectangle becomes; a rounded clip, and any clip under a rotation, is cut by the mask
   of the draw command, which carries the way back to where the rectangle is straight
@@ -201,7 +322,7 @@ are applications on a backend, and `PandaUI/Readme.md` is the front page of its 
   dropping the tail of the lines, which come ordered by importance.
 - Forms: `PropertyRow` is a label and an editor. A filling editor (a field) starts at a fixed
   label column, so the fields of neighboring rows align; an editor that keeps its own size is
-  placed by what it is — a `Toggle` goes to the right edge and the label takes the rest of the
+  placed by what it is — a `Switch` goes to the right edge and the label takes the rest of the
   row (`PropertyRowPlacement::Trailing`), anything else stays at the start of the field column.
   A filling editor that has a least width (`Layout::setMinWidth`: the well of an asset) goes
   under the label, the whole width of the row, in a form too narrow for the two in a line — the
@@ -211,18 +332,19 @@ are applications on a backend, and `PandaUI/Readme.md` is the front page of its 
   A row may carry a description under its title and a tooltip over it. A row whose editor is a
   `NumberField` scrubs it: the label is a drag handle (`NumberField::beginScrub` / `scrub` /
   `endScrub`; a pixel is a hundredth of the value, never more than a hundredth of the range,
-  and the value lands on round numbers). `NumberField::setStep(1)` makes a field of whole numbers.
+  and the value lands on round numbers). `NumberField::setStepValue(1)` makes a field of whole numbers.
   A number field reads arithmetic as Unity, Godot and Blender do — "2*3", "(1 + 0.5) / 4", a
   comma as a decimal point ("1,5") — and takes the value when the expression is whole
   (`NumberField::evaluate`; `PandaSmoke`, "arithmetic in a number field").
 - `View::setHidden` keeps the place of a view in the layout; `setCollapsed` takes it out. The
   two are states of their own and neither undoes the other: `isHidden()` and `isCollapsed()`
   say what was set, each its own, and `isShown()` what they come to — the view is neither. A
-  view shown or not with its place given up is collapsed — not hidden with its display set by hand, and not taken out by the
-  display of its layout alone (`layout().setDisplay`): the context would go on updating such a
-  view, give it the focus by Tab and list it among the elements of the window.
+  view shown or not with its place given up is collapsed — not hidden with its display set by
+  hand, and not taken out by the display of its layout alone (`layout().setDisplay`): the context
+  would go on updating such a view, give it the focus by Tab and list it among the elements of
+  the window.
 - The safe area of a window is said by its host (`Context::setSafeAreaInsets`). Every view of the
-  window, an overlay too, hears of a change (`View::safeAreaInsetsChanged`, as `themeChanged`),
+  window, an overlay too, hears of a change (`View::safeAreaInsetsDidChange`, as `themeChanged`),
   and a `SafeAreaView` pads itself by the insets: when they change and when it joins a window.
   No desktop shows it; `PandaSmoke` ("the safe area of a window") holds it.
 - Drag and drop with the mouse is one part of a context (`src/PandaUI/Runtime/DragSession`): a
@@ -252,10 +374,11 @@ are applications on a backend, and `PandaUI/Readme.md` is the front page of its 
 - Files dropped onto the window from the file manager are a drop of the type "files" with their
   paths (`DragPayload::files`): `Context::dropFiles` gives it to the nearest view under the point
   that takes it (`canAcceptDrop` / `performDrop`); a host on Fern calls it for `FilesDropped`.
-  The place of a drag is handed to a view in its own coordinates (`DragInfo::position`), and
-  `CollectionView::indexAt` and `TreeView::itemAt` name the item under such a point.
+  `DragInfo::locationInView` is the place of a drag in the view that asks, and
+  `CollectionView::indexForItemAt` and `TreeView::itemAt` name the item at such a point — of the
+  whole content: whether the pointer is over the list at all is asked first (`pointInside`).
 - A view that takes a drop INTO an item (a folder) marks it while the drag is over it:
-  `CollectionView::setDropHighlightIndex`, `TreeView::setDropHighlightItem` draw the drop border
+  `CollectionView::setDropHighlightItem`, `TreeView::setDropHighlightItem` draw the drop border
   of the appearance (`dropBorder`, `dropBorderWidth`) around that cell or row; -1 (null) takes it
   away. What is a target is decided by the view that takes the drop — the collection only draws.
 - A tree whose drag payload depends on what is dragged — files of several kinds — fills it itself
@@ -274,7 +397,7 @@ animate(Animation::spring(0.4f, 0.2f), [&] { card->setScale(1.2f); }, [&] { /* i
 ```
 
 - **What a view is, and what is drawn of it.** A view has its frame from the layout, its offset,
-  scale, rotation and opacity, the colors of its surface, its place in the tree — the model.
+  scale, rotation and alpha, the colors of its layer, its place in the tree — the model.
   Everything but the drawing reads the model and nothing else: the layout, hit testing, the
   focus, the elements of a UI test. So a press during a transition goes to where the views are,
   not to where they are still drawn, and a view that left takes no input though it is still
@@ -287,7 +410,7 @@ animate(Animation::spring(0.4f, 0.2f), [&] { card->setScale(1.2f); }, [&] { /* i
   brought up to date before the changes — what was changed earlier is not animated —, the
   changes are made, and the layout pass after them is the animated one. Shown on their way: the
   frame the layout gives a view that was shown and stays shown; `setOffset`, `setScale`,
-  `setRotation` and `setOpacity`; the background and the border color of a surface; a value of a
+  `setRotation` and `setAlpha`; the background and the border color of a layer; a value of a
   view's own kept as `Animated<T>`; a view that comes or goes — `addSubview`, `insertSubview`,
   `removeSubview`, `setHidden`, `setCollapsed`, an overlay or a passive layer of the context.
   Everything else — a text, an image, a gradient, a corner radius, a border width, a shadow — is
@@ -331,7 +454,7 @@ animate(Animation::spring(0.4f, 0.2f), [&] { card->setScale(1.2f); }, [&] { /* i
   set again — inside an `animate` or not —, and that change starts from what is drawn (a mark
   that pulses is stopped by setting its scale). The two the library uses are tokens of
   `Core/Style.hpp`: `Motion::quick` (what appears and disappears: a popup, a tooltip, the knob
-  of a toggle) and `Motion::standard` (what opens and closes and moves its neighbours: a
+  of a switch) and `Motion::standard` (what opens and closes and moves its neighbours: a
   section, the rows of a tree).
 - **Changes add up.** A value that goes from A to B is at B at once, and a run is added that
   draws it `A − B` away and decays to nothing by the animation; what is drawn is the model plus
@@ -345,7 +468,7 @@ animate(Animation::spring(0.4f, 0.2f), [&] { card->setScale(1.2f); }, [&] { /* i
   property of a `CALayer`, the `animatableData` of SwiftUI): a member made with its view
   (`Animated<float> m_progress{*this, 0.f}`), set where a plain field was set, read by the logic
   as `value()` and drawn from `presented()`. Its runs are runs of its view: what takes the view
-  out of its window, or away, ends them. `ProgressBar` keeps its share so, and a tree row and
+  out of its window, or away, ends them. `ProgressView` keeps its share so, and a tree row and
   the header of a section the turn of their arrow.
 - **`Transition`** (`View::setTransition`) is how a view comes and goes: what it differs by,
   while it is away, from the view in its place. `automatic()`, the default: a view in the flow
@@ -378,15 +501,15 @@ animate(Animation::spring(0.4f, 0.2f), [&] { card->setScale(1.2f); }, [&] { /* i
   anyway, so a second owner of the tree would bring its locks and copies and buy nothing —, and
   no layers kept on the GPU: while something moves the draw list of the window is made anew,
   which the editor does in a fraction of a millisecond.
-- **The elements.** A `Toggle` moves its knob and changes the color of its track with it
-  (`ToggleAppearance::animation`). A `CollapsibleSection` opens and closes by
+- **The elements.** A `Switch` moves its knob and changes the color of its track with it
+  (`SwitchAppearance::animation`). A `CollapsibleSection` opens and closes by
   `CollapsibleSectionAppearance::animation` when its header is used; `setExpanded` from code is
   at once unless it is called inside an `animate`. A `TreeView` opens and closes a row by
   `TreeViewAppearance::animation` — the arrow, the keys, a branch with Alt —, and `setExpanded`,
   `setExpandedItems` and `reloadData` called inside an `animate` are shown by it too: the rows
   follow their items, the rows of a branch are uncovered and covered together under the row
   that opened it, and rows that come from outside the window slide in. The arrow of a row and of
-  a section turns. `ProgressBar::setProgress` inside an `animate` fills on its way. `Popup`,
+  a section turns. `ProgressView::setProgress` inside an `animate` fills on its way. `Popup`,
   `Tooltip` and `Modal` fade in and out (`TooltipAppearance::fade`, `ModalAppearance::fade`). A
   control animates what it changes itself and calls the application outside of it: what a
   callback changes is at once unless the callback asks otherwise.
@@ -468,12 +591,12 @@ label, a value and the traits — and nothing of it costs a view that is not ask
   are its parts (the title of a button), not elements of their own. Every control of the library
   describes itself; a new control overrides the one method. A view without a role is a plain
   container and is not an element.
-- **The id** (`View::setAccessibilityId`) is the `accessibilityIdentifier` of UIKit: a name the
+- **The id** (`View::setAccessibilityIdentifier`) is the `accessibilityIdentifier` of UIKit: a name the
   code that builds a screen gives a view, shown nowhere. It is for what a label cannot tell
   apart or does not name: the three fields of a vector ("X", "Y", "Z"), a panel, a row whose
   label is a number. A view that was only given an id is an element of the role "view".
 - **The tree** (`Runtime/AccessibilityTree.hpp`). `accessibilityTree(context)` is a snapshot of
-  everything the context shows, the lowest layer first (`Context::layers`: the root, the
+  everything the context shows, the lowest first (`Context::subviews`: the root, the
   overlays — popups, menus, modals — and the passive layers: the tooltip, the caption of a drag,
   of the roles "tooltip" and "dragGhost"). Plain containers are not in it: the elements
   inside one stand in its place. An element carries its frame in the window — the box around it
@@ -492,7 +615,7 @@ label, a value and the traits — and nothing of it costs a view that is not ask
 - **Rows made on demand.** `TreeView` and `CollectionView` make only the rows in sight and reuse
   them, so a row is named by the data, not by the view: `titleForItem` of the data source is the
   label of the row that shows the item, and `View::revealAccessibilityElement(name)` scrolls to
-  an item that has no row yet. `ScrollView::scrollToVisible` brings a view of its content into
+  an item that has no row yet. `ScrollView::scrollRectToVisible` brings a place of its content into
   sight. A caller that wants to press an element reveals it, waits for it to stand still, and
   asks `Context::viewAt` whether the press reaches it.
 - The library only describes. Who reads the description is outside: the editor's MCP server
@@ -533,7 +656,9 @@ label, a value and the traits — and nothing of it costs a view that is not ask
   `context/architecture.md`.
 - Other languages reach the library through `PandaUI/bindings`: a description of the public API
   read from the headers, a C ABI made from it (`CPandaUI`) and a module per language over that
-  (Swift). Opt-in (`PANDAUI_BINDINGS`), and nothing of it is read by a build that does not ask.
+  (Swift, Rust). Opt-in (`PANDAUI_BINDINGS`), and nothing of it is read by a build that does not
+  ask. A view may be written in another language: `View` is made from a table of its virtual
+  methods there, so a virtual method added to it is a method of that table.
   The contract is `PandaUI/bindings/README.md`; what the SDK does with it is
   `context/bindings.md`. A public member added to an exported class (`bindings/api/rules.json`)
   needs a rule for its types or a line of the rules with a reason — a build with the bindings
@@ -636,7 +761,7 @@ millisecond, and a measurement that says otherwise comes first. What "Animation"
 done, in the order it would be asked for: the speed of a finger handed to a spring, with a way
 to read what is drawn of a property and to stop it there; a reload of a `CollectionView` shown
 by its items; a cross-fade of a content that changes; keyframes; the corner radius, the border
-width and the shadow of a surface on their way; an exact clip for every one of several rounded
+width and the shadow of a layer on their way; an exact clip for every one of several rounded
 clips under a rotation (a command has one mask).
 
 Anti-aliasing of fills and lines; scrolling of tall modal content (the content is squeezed into

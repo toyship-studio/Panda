@@ -8,7 +8,7 @@
 #include "PandaUI/Core/KeyboardEvent.hpp"
 #include "PandaUI/Layout/Layout.hpp"
 #include "PandaUI/Core/PointerEvent.hpp"
-#include "PandaUI/Rendering/Surface.hpp"
+#include "PandaUI/Rendering/Layer.hpp"
 
 #include <functional>
 #include <memory>
@@ -25,22 +25,35 @@ struct ViewInternal;
 class View : public std::enable_shared_from_this<View> {
 public:
     View();
-    View(Rect frame);
+    // A view placed by hand (the init(frame:) of a UIView): setFrame(frame). A frame of zero is
+    // none — the layout of the superview places the view.
+    explicit View(Rect frame);
     virtual ~View();
     /* ------------------------------ Life cycle ------------------------------ */
     virtual void update(double deltaTime) {}
-    virtual void viewDidCalculateLayout() {}
+    // The layout gave the view and its subviews their frames (the layoutSubviews of UIKit): a view
+    // that places something by hand does it here. What it places is there in the frame that is
+    // drawn next, laid out in the size it was given.
+    virtual void layoutSubviews() {}
 
     /* ------------------------------ Hierarchy ------------------------------ */
-    // IMPORTANT: a view with an intrinsic content size (measure-leaf — Label/TextField) must NOT have
-    // children (Yoga limitation; caught by an assert in addSubview). Accessories/icons go into a
-    // wrapper container.
+    // The last of the subviews, drawn over the others. A view that is in another one leaves it.
+    // The view itself and the views it is in cannot be put into it: std::invalid_argument.
     void addSubview(std::shared_ptr<View> view);
     // The view at this place among the subviews (the end, when there are fewer). A subview of
     // this view goes to the place and stays what it is — in the window, with its state and with
     // what moves it: a list is put in another order by this, and inside animate() its rows go
     // to their new places.
     void insertSubview(std::shared_ptr<View> view, size_t index);
+    // The view right above a subview of this one — drawn over it, after it in the layout — or
+    // right below it (the insertSubview(_:aboveSubview:) and (_:belowSubview:) of UIKit). With a
+    // sibling that is no subview of this view the view is added on top.
+    void insertSubviewAbove(std::shared_ptr<View> view, const View &sibling);
+    void insertSubviewBelow(std::shared_ptr<View> view, const View &sibling);
+    // A subview of this view goes over all the others — the last of them — or under them all.
+    // What is no subview of this view is left where it is.
+    void bringSubviewToFront(const View &view);
+    void sendSubviewToBack(const View &view);
     void removeSubview(std::shared_ptr<View> view);
     void removeSubview(View *view);
     void removeAllSubviews();
@@ -48,6 +61,18 @@ public:
     View *getSuperview() const {
         return m_superview;
     }
+    // The view is `view` or lies in it, however deep.
+    bool isDescendantOf(const View &view) const;
+    // A number the code that builds a screen tells its views apart by (the tag of a UIView); 0
+    // unless set. viewWithTag looks through the view and everything in it, the view first, and
+    // gives the first with the tag; none — null.
+    void setTag(int tag) {
+        m_tag = tag;
+    }
+    int getTag() const {
+        return m_tag;
+    }
+    std::shared_ptr<View> viewWithTag(int tag);
     Context *getContext() const {
         return m_context;
     }
@@ -59,36 +84,45 @@ public:
     const Layout &layout() const {
         return m_layout;
     }
-    // Shortcuts for a view placed by hand: its size, its origin in the superview, out of the flow,
-    // the insets from the edges of the superview. Everything else is layout().
-    void layoutSetSize(Size size);
-    void layoutSetOrigin(Point point);
-    void layoutSetAbsolute();
-    void layoutSetInsetsFromParent(EdgeInsets insets);
     void setNeedsLayout();
     void setNeedsDisplay();
     bool needsLayout() const {
         return m_needsLayout;
     }
-    virtual Size intrinsicContentSize(Size availableSize = {}) const {
-        return {};
-    }
+    // Lays out the window the view is in now — of a view in none, all that it is in —, when
+    // something asked for a layout since the last one (the layoutIfNeeded of UIKit): the frames are
+    // read right after a change, and inside animate() the views go to them by its animation.
+    void layoutIfNeeded();
+    // The size the view asks for by what it shows, its padding included — a picture its own, a
+    // dial the one it is drawn for (the intrinsicContentSize of a UIView). It gets it where nothing
+    // else says its size: none was set, nothing stretches it. NO_INTRINSIC_METRIC in a direction,
+    // the answer of a view that shows nothing itself in both: as large as its subviews need. A view
+    // with subviews may say a size too — they are laid out in the one it gets —, and its base class
+    // answers with what they need: an override of a button starts from that.
+    virtual Size intrinsicContentSize() const;
+    // Said of a direction by intrinsicContentSize(): the view has no size of its own there (the
+    // noIntrinsicMetric of a UIView).
+    static constexpr float NO_INTRINSIC_METRIC = -1.f;
+    // The size the view asks for in the room there is, 0 in a direction — without end: a text is
+    // higher where it is narrower (the sizeThatFits(_:) of a UIView). It is this the layout asks
+    // for; the intrinsicContentSize() unless a view says otherwise.
+    virtual Size sizeThatFits(Size size) const;
+    // What the view shows is another thing, and with it the size it asks for: it is asked again.
+    void invalidateIntrinsicContentSize();
+    // The view takes the size it asks for, where it is; what wraps keeps the width it has (the
+    // sizeToFit of a UIView). For a view placed by hand: one the layout places asks for its size
+    // itself.
+    void sizeToFit();
 
     /* ------------------------------ Transform ------------------------------ */
     // How the view is drawn apart from where the layout put it — moved, scaled, turned — with
     // everything in it, with no layout pass, and with the views around it staying where they
     // are (the transform of a UIView, kept as the properties it is made of). Set inside
-    // animate() (Core/Animation.hpp), each is drawn on its way.
-    //
-    // The coordinates the view works in know nothing of its scale and its rotation, nor of
-    // those of the views above it: getWorldFrame(), the frame draw() is given and the position
-    // of an event the view is handed are what they would be with none — so a view measures and
-    // draws as it always does, and a press reaches a scaled or turned view where it is seen.
-    // Only what leaves these coordinates is led out of them (convertToWindow): the place a popup
-    // opens at, the rectangle a test clicks.
+    // animate() (Core/Animation.hpp), each is drawn on its way. The view and what is in it know
+    // nothing of it in their own coordinates (getBounds), and a press reaches a scaled or turned
+    // view where it is seen.
 
-    // Moved from the place the layout gave it: the content of a scroll view, the knob of a
-    // toggle, a card that follows a finger.
+    // Moved from the place the layout gave it: the knob of a switch, a card that follows a finger.
     void setOffset(Point offset);
     Point getOffset() const {
         return m_offset;
@@ -106,39 +140,76 @@ public:
     // anchorPoint of a CALayer). Takes effect at once, inside animate() as well.
     void setTransformAnchor(Point anchor);
     Point getTransformAnchor() const;
-    // The scale and the rotation as one transform of the coordinates the view works in; the
-    // identity while it has neither.
+    // The offset, the scale and the rotation as one (the transform of a UIView): scaled and
+    // turned about the anchor, then moved by the offset; the identity while the view has none of
+    // them. Set, a transform is taken apart into the three — a skew is no part of a view and is
+    // left out —, so inside animate() each goes on its way; of the rotations that give its
+    // direction the one nearest to what the view has is taken, so a turn goes the short way round.
+    void setTransform(const AffineTransform &transform);
     AffineTransform getTransform() const;
-    // A point of the coordinates the view works in as it is in the window — through the scale
-    // and the rotation of the view and of every view above it —, the rectangle around what a
-    // rectangle becomes there, and a point of the window in the coordinates of the view.
-    Point convertToWindow(Point point) const;
-    Rect convertToWindow(Rect rect) const;
-    Point convertFromWindow(Point point) const;
+
+    /* ------------------------------ Coordinates ------------------------------ */
+    // The view in its own coordinates (the bounds of a UIView): its size, at (0, 0). They are
+    // counted from its top left corner, in points, and know nothing of where the view is nor of
+    // what scales and turns it and the views above it. In them are the frames of its subviews,
+    // what it draws and the points it is asked about (hitTest, pointInside). The coordinates of a
+    // scroll view are those of its content: what is scrolled keeps its place, and the bounds
+    // start at the content offset.
+    //
+    // The only other ones are those of the window, as it is seen: there an event is
+    // (PointerEvent::locationInView brings it into the view) and there a popup opens.
+    Rect getBounds() const {
+        return Rect(m_boundsOrigin, m_frame.size);
+    }
+    // A point or a rectangle of this view in the coordinates of another view of the window — null:
+    // of the window itself — and one of another view in the coordinates of this one (the
+    // convert(_:to:) and convert(_:from:) of a UIView). Of a rectangle that is turned on the way —
+    // the one around it.
+    Point convertPointToView(Point point, const View *view) const;
+    Point convertPointFromView(Point point, const View *view) const;
+    Rect convertRectToView(Rect rect, const View *view) const;
+    Rect convertRectFromView(Rect rect, const View *view) const;
+    // Where the view is seen in the window: convertRectToView(getBounds(), nullptr).
+    Rect getWorldFrame() const;
 
     /* ------------------------------ Transitions ------------------------------ */
     // How the view comes and goes (Transition): Transition::automatic() unless set.
     void setTransition(const Transition &transition);
+    Transition getTransition() const {
+        return m_transition ? *m_transition : Transition();
+    }
 
     /* ------------------------------ Properties ------------------------------ */
-    Surface &surface() {
-        return m_surface;
+    Layer &layer() {
+        return m_layer;
     }
-    const Surface &surface() const {
-        return m_surface;
+    const Layer &layer() const {
+        return m_layer;
     }
+    // Where the view is in its superview: where it was placed by hand, or by the last layout.
     Rect getFrame() const {
         return m_frame;
     }
-    // Where the view is in the coordinates it works in: its frame and its offset, with those of
-    // every view above it. A scale or a rotation is no part of it (convertToWindow).
-    Rect getWorldFrame() const;
-    // A theme token (ThemeColor::surface) follows the theme by itself; a Color is a snapshot.
-    void setBackgroundColor(ThemeColor color) {
-        m_surface.setBackgroundColor(color);
+    // Places the view by hand, as a UIView with no constraints is placed: out of the flow of its
+    // superview (PositionType::Absolute), at this origin in it, of this size, on whole points. What
+    // is in the view is laid out in that size before it is drawn (layoutIfNeeded() — now).
+    void setFrame(Rect frame);
+    // The middle of the frame, in the superview (the center of a UIView). Set, the view is
+    // placed by hand with its middle there, whatever size the layout gives it — a mark over a
+    // point of the scene, a label that follows a finger. setFrame takes a center that was set
+    // back.
+    void setCenter(Point center);
+    Point getCenter() const {
+        return Point(m_frame.origin.x + m_frame.size.width * 0.5f, m_frame.origin.y + m_frame.size.height * 0.5f);
     }
-    Color getBackgroundColor() const {
-        return m_surface.backgroundColor();
+    // The color of the layer (the backgroundColor of a UIView). A theme token
+    // (ThemeColor::surface) follows the theme by itself; a Color is a snapshot. What it is now —
+    // getBackgroundColor().resolve().
+    void setBackgroundColor(ThemeColor color) {
+        m_layer.setBackgroundColor(color);
+    }
+    const ThemeColor &getBackgroundColor() const {
+        return m_layer.backgroundColor();
     }
     // Not drawn and not hit, the place in the layout is kept.
     void setHidden(bool hidden);
@@ -161,7 +232,7 @@ public:
     // does, nor takes the focus. It is still what the pointer is over: its tooltip shows, and a
     // press on it reaches no view behind it; the events it does not take go on to the views
     // above it (a click on a disabled button of a row is a click on the row).
-    void setEnabled(bool enabled);
+    virtual void setEnabled(bool enabled);
     bool isEnabled() const {
         return m_isEnabled;
     }
@@ -173,6 +244,15 @@ public:
         return m_isFocused;
     }
     virtual bool canBecomeFocused() const;
+    // The view takes the keys of its window — it is focused (the becomeFirstResponder of
+    // UIKit): a text field starts to be typed in. false — it cannot (canBecomeFocused) or it is
+    // in no window. resignFirstResponder gives the focus up: nobody has it then; false — the
+    // view did not have it.
+    bool becomeFirstResponder();
+    bool resignFirstResponder();
+    bool isFirstResponder() const {
+        return m_isFocused;
+    }
     // false: the view and everything in it are no targets of the pointer, which goes to what is
     // behind them — a label or an icon inside a control, a decoration.
     void setUserInteractionEnabled(bool enabled);
@@ -206,11 +286,11 @@ public:
     /* ------------------------------ Accessibility ------------------------------ */
     // The name a UI test finds the view by, given by the code that builds the screen (the
     // accessibilityIdentifier of UIKit). Shown nowhere; empty by default.
-    void setAccessibilityId(std::string id) {
-        m_accessibilityId = std::move(id);
+    void setAccessibilityIdentifier(std::string identifier) {
+        m_accessibilityIdentifier = std::move(identifier);
     }
-    const std::string &getAccessibilityId() const {
-        return m_accessibilityId;
+    const std::string &getAccessibilityIdentifier() const {
+        return m_accessibilityIdentifier;
     }
     // What the view is and what it shows now (Core/Accessibility.hpp). A control fills its role,
     // its label and its value; a plain container leaves the description as it is.
@@ -222,28 +302,29 @@ public:
         return false;
     }
     void setClipsToBounds(bool clipsToBounds) {
-        m_surface.setClipsToBounds(clipsToBounds);
+        m_layer.setMasksToBounds(clipsToBounds);
     }
     bool clipsToBounds() const {
-        return m_surface.clipsToBounds();
+        return m_layer.masksToBounds();
     }
     // How much of the view is there, 0..1 — with everything in it: its text or picture and its
-    // subviews fade with it. At 0 the view is not drawn and takes no input. Inside animate() it
-    // is drawn on its way there.
-    void setOpacity(float opacity);
-    float getOpacity() const {
-        return m_surface.opacity();
+    // subviews fade with it (the alpha of a UIView; layer().opacity() is the same number). At 0
+    // the view is not drawn and takes no input. Inside animate() it is drawn on its way there.
+    void setAlpha(float alpha);
+    float getAlpha() const {
+        return m_layer.opacity();
     }
     const std::vector<std::shared_ptr<View>> &getSubviews() const {
         return m_subviews;
     }
-    // Whether a point of the coordinates the view works in is in the view.
-    virtual bool pointInside(Point position) const;
-    // The innermost view at the point that takes the pointer, this one or one in it; null — none
-    // here. The point is in the coordinates of the superview (of the window, for a layer of it):
-    // a view that is scaled or turned takes it back to its own before it asks itself and its
-    // subviews.
-    virtual View *hitTest(Point position);
+    // Whether a point is in the view: inside its bounds, unless the view says otherwise — a round
+    // button, a small one that takes a finger beside it. The point is in the view's own
+    // coordinates.
+    virtual bool pointInside(Point point) const;
+    // The innermost view at a point of this one that takes the pointer, itself or one in it; null
+    // — none. A view answers for the points it says are in it (pointInside), and asks its
+    // subviews in their own coordinates, the one on top first.
+    virtual View *hitTest(Point point);
     virtual bool pointerDown(PointerEvent &event) {
         return false;
     }
@@ -258,11 +339,11 @@ public:
     }
     // A finger that came down on this view or on what it holds is offered to it, nearest view
     // first (Context): at the down with `moved` zero, and once the finger moved past a few points
-    // with how far it went. A view that scrolls with a finger takes it (true) — as a UIScrollView
-    // takes a pan that began on a button: it gets the moves and the release of that finger from then
-    // on, and the views under the finger that had the press get interactionCancelled (a button lets
-    // go without its action). A scroll view still moving takes it at the down: the touch stops it and
-    // presses nothing.
+    // with how far it went, as the view has it: along its own axes. A view that scrolls with a
+    // finger takes it (true) — as a UIScrollView takes a pan that began on a button: it gets the
+    // moves and the release of that finger from then on, and the views under the finger that had
+    // the press get interactionCancelled (a button lets go without its action). A scroll view still
+    // moving takes it at the down: the touch stops it and presses nothing.
     virtual bool takesTouch(const PointerEvent &event, Point moved) {
         return false;
     }
@@ -283,10 +364,11 @@ public:
     // The menu of what is here was asked for: the secondary button of a mouse went down, or a
     // finger stood still and no view took it (longPress). The views are asked from the one under
     // the pointer up; the first that answers (true) shows its menu where the pointer is
-    // (convertToWindow(event.position)), and the press is over with that — no view gets it as a
-    // pointerDown, and what had the press of the finger lets go. A view answers only when it has
-    // a menu to show (a list with no menu callback does not). Asked of no view that answers, the
-    // secondary button is a press like any other (a viewport turns its camera with it).
+    // (event.position: a menu is a layer of the window), and the press is over with that — no
+    // view gets it as a pointerDown, and what had the press of the finger lets go. A view answers
+    // only when it has a menu to show (a list with no menu callback does not). Asked of no view
+    // that answers, the secondary button is a press like any other (a viewport turns its camera
+    // with it).
     virtual bool contextMenu(PointerEvent &event) {
         return false;
     }
@@ -299,9 +381,9 @@ public:
 
     /* ------------------------------ Drag and drop ------------------------------ */
     // Source: return true and fill the payload to start dragging this view (called at the start
-    // of a drag, after the movement threshold). localPosition is the grab point, counted from the
-    // top left corner of the view. By default a view is not a source.
-    virtual bool prepareDrag(DragPayload &payload, Point localPosition) {
+    // of a drag, after the movement threshold). `location` is the point of the view it was grabbed
+    // by. By default a view is not a source.
+    virtual bool prepareDrag(DragPayload &payload, Point location) {
         return false;
     }
     // Target: whether a drop is accepted here (checked on every move while looking for a target).
@@ -317,11 +399,15 @@ public:
         return false;
     }
 
-    // Called when attached to a Context (added to a shown hierarchy or as an overlay).
-    virtual void contextAttached() {}
+    // The view came into a window or left it (the didMoveToWindow of UIKit): getContext() is the
+    // window it is in now — null when it is in none. Its subviews are told before it.
+    virtual void didMoveToWindow() {}
+    // The view was put into another view or taken out of one (the didMoveToSuperview of UIKit):
+    // getSuperview() is the one it is in now — null when it is in none. Told after
+    // didMoveToWindow.
+    virtual void didMoveToSuperview() {}
 
     virtual void hoverChanged(bool hovered) {}
-    virtual void enabledChanged(bool enabled) {}
     virtual void focusChanged(bool focused) {}
     virtual void interactionCancelled() {}
     // Called when the theme changes. Stored colors need nothing: a ThemeColor token resolves at
@@ -333,21 +419,15 @@ public:
     // The edges of the window the device covers have changed (Context::getSafeAreaInsets; the
     // safeAreaInsetsDidChange of UIKit): a view that keeps its content off them places it anew
     // (SafeAreaView). Every view of the window hears of it. A view that joins a window reads the
-    // insets of the moment in contextAttached.
-    virtual void safeAreaInsetsChanged() {}
+    // insets of the moment in didMoveToWindow.
+    virtual void safeAreaInsetsDidChange() {}
 
 protected:
-    // What the view draws by itself, over its surface and under its subviews. `frame` is the view
-    // as it is drawn now — its origin with every offset of the views above it (a scroll view
-    // moves its content so), and its size: what is drawn goes straight to the renderer in these
-    // coordinates. A scale and a rotation, of the view or of one above it, are applied by the
-    // renderer to whatever is drawn.
-    virtual void draw(Rect frame) {}
-    // Makes the view a measure-leaf (the Yoga measure function measures the content by
-    // intrinsicContentSize). WARNING: such a view can NO LONGER have children — addSubview trips an
-    // assert (see addSubview).
-    void setUsesIntrinsicContentSize(bool usesIntrinsicContentSize);
-    void invalidateIntrinsicContentSize();
+    // What the view draws by itself, over its layer and under its subviews (the draw(_:) of a
+    // UIView): what is given to the renderer here is in the view's own coordinates. `bounds` are
+    // getBounds(), of the size the view is drawn at now — while its size is on its way, that of
+    // the moment.
+    virtual void draw(Rect bounds) {}
 
     std::vector<std::shared_ptr<View>> m_subviews;
 
@@ -355,12 +435,24 @@ private:
     void setContext(Context *context);
     void restyle(); // themeChanged(), stamped with the current theme generation
     void updateHierarchy(double deltaTime);
-    void propagateSafeAreaInsetsChanged();
+    void propagateSafeAreaInsetsDidChange();
     // The frames of the layout, for the view and all it holds. Inside an animate() — with its
     // transaction — the views that were shown before go to their frames by its animation.
     void calculateLayout(const std::shared_ptr<TransactionState> &transaction);
     void applyCalculatedLayout(const std::shared_ptr<TransactionState> &transaction, bool shown);
-    void configureYogaNode();
+    // The view is at `frame` from now on, on whole points: the layout will say the same.
+    void takeFrame(Rect frame);
+    // The view went from this frame to the one it has: with a transaction by its animation.
+    void frameChanged(Rect before, const std::shared_ptr<TransactionState> &transaction);
+    // The view came into its window — or was shown in it — in the layout being made: it is placed
+    // there, and nothing of it moves from a frame it had before.
+    bool enteredNow() const;
+    // The size the view asks for (ViewSize.cpp). For the layout a view that says its size is a
+    // leaf, and so is one with nothing in it (updateMeasure); the views with subviews that may say
+    // one are asked before a layout (askForSize).
+    void updateMeasure();
+    void askForSize();
+    Size fittingSize(Size said, Size room) const;
     void setFocused(bool focused);
     void detachSubview(View *view, bool animated);
     // The scale and the rotation of a view that has them.
@@ -374,23 +466,35 @@ private:
         return m_transform != nullptr &&
                (m_transform->scale.width != 1.f || m_transform->scale.height != 1.f || m_transform->rotation != 0.f);
     }
-    // getTransform() of the view and of every view above it, as one.
-    AffineTransform transformToWindow() const;
+    // From the coordinates of the view to those of its superview — of the window, for a layer of
+    // it —, and all the way to those of `view`; null — of the window.
+    AffineTransform transformToSuperview() const;
+    AffineTransform transformToView(const View *view) const;
+    // A point of the superview as the view has it. false — nothing is left of the view to have it:
+    // it is scaled to nothing.
+    bool takeFromSuperview(Point &point) const;
+    // A distance of the window — how far a pointer went, a turn of a wheel — as the view has it:
+    // along its own axes and in its own scale.
+    Point distanceFromWindow(Point distance) const;
     // A change of what is drawn of the view may have to be shown on its way: it is in a window,
     // and an animate() is being run or something already moves it.
     bool showsChanges() const;
-    // A color of the surface went from one to another (Surface): inside animate() it is drawn
-    // on its way.
-    void surfaceColorChanged(bool border, Color before, Color after);
-    // Draws the view inside its superview, which is drawn at `parentOrigin`: where and how the
-    // running animations show it, or what it looked like while it leaves.
+    // A color of the layer went from one to another: inside animate() it is drawn on its way.
+    void layerColorChanged(bool border, Color before, Color after);
+    // What of the view's own coordinates is at its top left corner (ScrollView).
+    void setBoundsOrigin(Point origin);
+    // Draws the view inside its superview, whose coordinates start at `parentOrigin` of the window:
+    // where and how the running animations show it, or what it looked like while it leaves.
     void render(Point parentOrigin);
-    // The view as it is, in `frame` of the window: its surface, what it draws, its subviews.
+    // The view as it is, in `frame` of the window: its layer, what it draws, its subviews.
     void renderBody(Rect frame);
     Rect m_frame;
     Point m_offset;
+    // The point of the view's own coordinates at its top left corner: the content offset of a
+    // scroll view, which sets it; (0, 0) of any other view.
+    Point m_boundsOrigin;
     Layout m_layout;
-    Surface m_surface;
+    Layer m_layer;
     std::unique_ptr<ViewInternal> m_internal;
     // What is drawn of the view while it is on its way (Runtime/Animator.hpp); none when it is not.
     std::shared_ptr<Presentation> m_presentation;
@@ -402,7 +506,7 @@ private:
     // The view has a frame from a layout it was shown in. One that was away — out of the window,
     // collapsed, or inside what was — comes as a whole: nothing in it moves from an old frame.
     bool m_laidOut;
-    bool m_enteredNow; // and it got that frame in the last layout
+    uint32_t m_enteredIn = 0; // the layout of the window it got the first such frame in
     bool m_isHidden;
     bool m_isCollapsed;
     bool m_isEnabled;
@@ -413,12 +517,15 @@ private:
     bool m_isHovered;
     Cursor m_cursor;
     std::string m_tooltip;
-    std::string m_accessibilityId;
+    std::string m_accessibilityIdentifier;
+    int m_tag = 0;
     uint64_t m_themeGeneration; // the theme this view was last styled under
+    friend struct ViewInternal;
     friend class Layout;
     friend class Context;
     friend class Animator;
-    friend class Surface;
+    friend class Layer;
+    friend class ScrollView;
 };
 
 } // namespace PandaUI

@@ -59,7 +59,7 @@ private:
     void beginResize(int index, float pointerMain);
     void updateResize(int index, float pointerMain);
 
-    void viewDidCalculateLayout() override; // centers the grab zones on the lines after layout
+    void layoutSubviews() override;         // centers the grab zones on the lines after layout
     void restackGrabs();                    // keeps the grab zones on top of all panes (z-order)
 
     SplitOrientation m_orientation;

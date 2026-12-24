@@ -36,9 +36,9 @@ void ProfilerPanelView::addSubviews() {
     auto body = std::make_shared<ScrollView>();
     body->setScrollDirection(ScrollDirection::Vertical);
     body->layout().setFlexGrow(1.f);
-    body->getContentView()->layout().setFlexDirection(FlexDirection::Column);
-    body->getContentView()->layout().setPadding(Edge::Horizontal, 12.f);
-    body->getContentView()->layout().setPadding(Edge::Vertical, 12.f);
+    body->layout().setFlexDirection(FlexDirection::Column);
+    body->layout().setPadding(Edge::Horizontal, 12.f);
+    body->layout().setPadding(Edge::Vertical, 12.f);
     addSubview(body);
 
     // Header: full frame by frameMark + copying the whole snapshot.
@@ -60,8 +60,8 @@ void ProfilerPanelView::addSubviews() {
     copy->setOnClick([this] { copyAll(); });
     header->addSubview(copy);
 
-    body->addContentSubview(header);
-    body->addContentSubview(thinDivider());
+    body->addSubview(header);
+    body->addSubview(thinDivider());
 
     for (Row &row : m_rows) {
         row.container = std::make_shared<Panel>();
@@ -88,7 +88,7 @@ void ProfilerPanelView::addSubviews() {
         row.container->addSubview(line);
         row.container->addSubview(thinDivider());
         row.container->setCollapsed(true);
-        body->addContentSubview(row.container);
+        body->addSubview(row.container);
     }
 }
 

@@ -25,7 +25,8 @@
    `save` ([Asset kinds](asset-kinds.md)).
 9. **The script API.** The table ABI header in `include/`, the host functions with
    `resolveScriptEntity`, the registration; the SDK part in `sdk/` with the cached table and
-   the main-thread guard ([The script API](script-api.md)).
+   the main-thread guard, and `sdk/bindings.json` with its headers, for the projects written
+   in another language ([The script API](script-api.md)).
 10. **The editor part.** `editor/` with the entry point, an inspector per component, the
     asset kind UI and creators, tools, overlays, settings sections, statistics, icons
     ([The editor part](editor-part.md)).
@@ -56,4 +57,6 @@
   is a command on the right stack; forms hold no state.
 - The script table has a version; the Bamboo wrappers return false or zeros without the
   module and are guarded on the main thread.
+- Every header of the SDK part is named in `sdk/bindings.json`, and the SDK packaged with the
+  languages builds: the API of the module is the same in every language of a project.
 - `README.md` and `CHANGELOG.md` describe the release; `module.json` has the passport.

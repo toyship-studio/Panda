@@ -33,7 +33,7 @@ enum class DialogActionRole {
 // The look of a dialog: the card (the radius and the shadow are the modal elevation), its width and
 // paddings, the fonts and colors of the title and the message.
 struct DialogAppearance {
-    SurfaceStyle card{ThemeColor::surface, ThemeColor::border};
+    LayerStyle card{ThemeColor::surface, ThemeColor::border};
     float width = 420.f;
     float padding = Spacing::xl;
     float gap = Spacing::lg;
@@ -56,16 +56,31 @@ public:
         return m_appearance;
     }
 
+    void setTitle(std::string title);
+    const std::string &title() const {
+        return m_titleLabel->getText();
+    }
     void setMessage(std::string message); // explanation under the title (wraps to the width)
-    void setBody(std::shared_ptr<View> body);
+    const std::string &message() const {
+        return m_messageLabel->getText();
+    }
+    void setBody(std::shared_ptr<View> body); // between the message and the buttons; null — none
+    const std::shared_ptr<View> &body() const {
+        return m_body;
+    }
     void setContentWidth(float width); // card width; 420 by default
+    float contentWidth() const {
+        return m_appearance.width;
+    }
 
     std::shared_ptr<Button>
     addAction(std::string title, DialogActionRole role, std::function<void()> handler = nullptr);
     void describeAccessibility(Accessibility &accessibility) const override;
 
-private:
+protected:
     bool keyDown(KeyEvent &event) override;
+
+private:
     void applyAppearance();
 
     DialogAppearance m_appearance;
@@ -73,6 +88,7 @@ private:
     std::shared_ptr<Label> m_titleLabel;
     std::shared_ptr<Label> m_messageLabel;
     std::shared_ptr<Panel> m_bodyHolder;
+    std::shared_ptr<View> m_body; // what the holder holds; null — nothing
     std::shared_ptr<Panel> m_actionRow;
     std::shared_ptr<Button> m_enterButton; // Primary/Destructive — triggered by Enter
     std::function<void()> m_enterAction;

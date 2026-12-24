@@ -11,8 +11,8 @@ namespace PandaUI {
 
 // Full-featured color picker: SV palette (saturation/value) + a draggable hue bar, a HEX field,
 // a preview and an eyedropper (if the platform provides a system sampler). Stores the color in HSV,
-// returns RGB via getColor()/onColorChanged. The alpha of the color it was given is kept and
-// returned as it is; with setAlphaEditable it gets a slider of its own and the HEX field takes
+// returns RGB via getSelectedColor()/onColorChanged. The alpha of the color it was given is kept
+// and returned as it is; with setSupportsAlpha it gets a slider of its own and the HEX field takes
 // eight digits.
 class ColorPicker : public Control {
 public:
@@ -21,11 +21,14 @@ public:
     ColorPicker();
     ~ColorPicker() override;
 
-    void setColor(Color color);
-    Color getColor() const;
+    void setSelectedColor(Color color);
+    Color getSelectedColor() const;
     // An Opacity row under the HEX field: for a color whose alpha means something (the base
     // color of a material, a sprite). Off by default — the alpha is then carried, not shown.
-    void setAlphaEditable(bool editable);
+    void setSupportsAlpha(bool supportsAlpha);
+    bool supportsAlpha() const {
+        return m_supportsAlpha;
+    }
     void setOnColorChanged(ColorChangedCallback callback);
 
     // System eyedropper: show the screen sampler and return the picked color (asynchronously;
@@ -35,6 +38,16 @@ public:
     using SystemColorSampler = std::function<void(std::function<void(Color)>)>;
     static void setSystemColorSampler(SystemColorSampler sampler);
 
+protected:
+    bool pointerDown(PointerEvent &event) override;
+    bool pointerMove(PointerEvent &event) override;
+    bool keepsTouch() const override {
+        return m_dragTarget != DragTarget::None; // the finger picks a color: no scroll view takes it
+    }
+    bool pointerUp(PointerEvent &event) override;
+    void draw(Rect bounds) override;
+    void themeChanged() override;
+
 private:
     enum class DragTarget {
         None,
@@ -42,16 +55,7 @@ private:
         Hue,
     };
 
-    bool pointerDown(PointerEvent &event) override;
-    bool pointerMove(PointerEvent &event) override;
-    bool keepsTouch() const override {
-        return m_dragTarget != DragTarget::None; // the finger picks a color: no scroll view takes it
-    }
-    bool pointerUp(PointerEvent &event) override;
-    void draw(Rect frame) override;
-    void themeChanged() override;
-
-    void updateFromPointer(Point position);
+    void updateFromPointer(Point location);
     void handleHexInput();
     void applyColorChanged(bool reformatHex, bool notify);
 
@@ -66,7 +70,7 @@ private:
     float m_saturation;
     float m_value;
     float m_alpha = 1.f;
-    bool m_alphaEditable = false;
+    bool m_supportsAlpha = false;
     DragTarget m_dragTarget;
 };
 

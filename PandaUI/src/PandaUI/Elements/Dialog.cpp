@@ -58,7 +58,7 @@ void Dialog::setAppearance(const DialogAppearance &appearance) {
 
 void Dialog::applyAppearance() {
     const DialogAppearance &a = m_appearance;
-    a.card.applyTo(m_card->surface());
+    a.card.applyTo(m_card->layer());
     m_card->layout().setPadding(a.padding);
     m_card->layout().setGap(a.gap);
     m_card->layout().setWidth(Length::points(a.width));
@@ -70,6 +70,10 @@ void Dialog::applyAppearance() {
     m_actionRow->layout().setMargin(Edge::Top, a.actionsTopMargin);
 }
 
+void Dialog::setTitle(std::string title) {
+    m_titleLabel->setText(std::move(title));
+}
+
 void Dialog::setMessage(std::string message) {
     m_messageLabel->setHidden(message.empty());
     m_messageLabel->setText(std::move(message));
@@ -77,8 +81,9 @@ void Dialog::setMessage(std::string message) {
 
 void Dialog::setBody(std::shared_ptr<View> body) {
     m_bodyHolder->removeAllSubviews();
-    m_bodyHolder->setHidden(body == nullptr);
-    if (body) { m_bodyHolder->addSubview(std::move(body)); }
+    m_body = std::move(body);
+    m_bodyHolder->setHidden(m_body == nullptr);
+    if (m_body) { m_bodyHolder->addSubview(m_body); }
 }
 
 void Dialog::setContentWidth(float width) {

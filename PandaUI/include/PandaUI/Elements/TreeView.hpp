@@ -69,7 +69,7 @@ struct TreeViewAppearance {
     ThemeColor selection = ThemeColor::selection; // when the tree is focused
     ThemeColor selectionInactive = ThemeColor::selectionInactive;
     ThemeColor hover = ThemeColor::rowHover;
-    SurfaceImage selectionImage;
+    LayerImage selectionImage;
     ThemeColor dropBorder = ThemeColor::accent; // "drop into this node"
     float dropBorderWidth = 1.5f;
     Animation animation = Motion::standard; // the rows opening and closing under a row
@@ -85,20 +85,14 @@ public:
     using MoveCallback = std::function<void(const std::vector<TreeItem> &items, TreeItem newParent)>;
 
     TreeView();
-
+    ~TreeView() override;
 
     // The look of the trees created from now on (Appearance.hpp).
-
     static TreeViewAppearance &defaultAppearance();
-
     void setAppearance(const TreeViewAppearance &appearance);
-
     const TreeViewAppearance &appearance() const {
-
         return m_appearance;
-
     }
-    ~TreeView() override;
 
     void setDataSource(TreeDataSource dataSource);
     void reloadData(); // re-read the structure from the data source (after model changes)
@@ -146,15 +140,18 @@ public:
     // "Here it is": reveals the item and blinks its row for a moment. The selection is not
     // touched — the answer to "where does this reference point", not a navigation.
     void flashItem(TreeItem item);
-    // The item whose row is under a point; null — none (below the rows, or outside). The point is
-    // in the coordinates of the tree, as the position of an event it is handed.
-    TreeItem itemAt(Point position) const;
-    // The frame of the row of an item in the window while it is in sight (a popover opens at it);
-    // an empty Rect — not.
-    Rect frameOfItem(TreeItem item) const;
+    // The item whose row is at a point of the content, in sight or not (the indexPathForRow(at:)
+    // of a UITableView); null — none is there: below the last row. A point of the window has to be
+    // over the tree first (pointInside).
+    TreeItem itemAt(Point point) const;
+    // The frame of the row of an item in the content, in sight or not (the rectForRow(at:) of a
+    // UITableView); a zero one — the item has no row: it is in a closed one, or not of this tree.
+    // In the window, for a popover that opens at the row: convertRectToView.
+    Rect frameForItem(TreeItem item) const;
     // The row a drag of another source would drop into wears the drop border (its own drag shows
     // its target itself); null — none.
     void setDropHighlightItem(TreeItem item);
+    TreeItem dropHighlightItem() const;
     void setOnSelectionChanged(SelectionChangedCallback callback);
     void setOnContextMenu(ContextMenuCallback callback);
     // A double click on a row (not on its arrow): "open this" — what it means is the
@@ -167,6 +164,9 @@ public:
     // The payload.type tag of the dragged nodes (compatibility key for external drop targets, e.g.
     // a reference field in the inspector). "treeview.nodes" by default; Hierarchy sets, e.g., "entity".
     void setDragType(std::string type);
+    const std::string &dragType() const {
+        return m_dragType;
+    }
 
     void update(double deltaTime) override;
     bool keyDown(KeyEvent &event) override;     // ↑/↓ — navigation, ←/→ — collapse/expand (Alt: the branch), Shift+↑/↓ — range
@@ -221,7 +221,7 @@ private:
 
     void handleRowClicked(TreeItem item, bool additive, bool range);
     void handleDisclosureClicked(TreeItem item, bool wholeBranch);
-    bool handleContextMenu(TreeItem item, Point position); // false — the tree has no menu
+    bool handleContextMenu(TreeItem item, Point windowPosition); // false — the tree has no menu
     void applySelectionToVisible();
     void selectSingle(TreeItem item);                   // select exactly one + make it the cursor/anchor + reveal it
     void selectRange(TreeItem anchor, TreeItem target); // select a range in the flat list [anchor..target]
@@ -229,13 +229,14 @@ private:
     void moveCursor(int delta, bool extend);            // ↑/↓ (extend=Shift extends the range from the anchor)
     void collapseOrMoveToParent();                      // ←
     void expandOrMoveToChild();                         // →
-    void scrollItemIntoView(int flatIndex);
+    Rect rowFrame(int flatIndex) const;                 // in the content
 
     std::string beginItemDrag(TreeItem item);
     std::vector<std::uint64_t> dragItemIds() const; // ids of the dragged nodes → payload.items
-    DropTarget computeDropTarget(Point position) const;
+    int flatIndexAt(float y) const; // the row at a height of the content; -1 — below the last one, or above the first
+    DropTarget computeDropTarget(Point point) const;
     void applyDropHighlight(int flatIndex);
-    void updateDropForCursor(Point position);
+    void updateDropForCursor(); // where the content is under the cursor now
     void clearDrag();
 
     TreeViewAppearance m_appearance;

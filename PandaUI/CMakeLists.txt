@@ -84,9 +84,9 @@ endif ()
 # Bindings for other languages (bindings/, and its README.md): the description of
 # the API, the C ABI made from it (CPandaUI) and a module per language over that. Nothing of it
 # is read, looked for or run unless asked for: -DPANDAUI_BINDINGS=c builds the C ABI alone,
-# -DPANDAUI_BINDINGS=swift the Swift module with it.
+# -DPANDAUI_BINDINGS=swift the Swift module with it, -DPANDAUI_BINDINGS=rust the Rust crate.
 set(PANDAUI_BINDINGS "" CACHE STRING
-    "The bindings of PandaUI to build: a list of `c` and of the languages of bindings/ (swift); empty — none")
+    "The bindings of PandaUI to build: a list of `c` and of the languages of bindings/ (swift, rust); empty — none")
 if (PANDAUI_BINDINGS)
     add_subdirectory(bindings)
 endif ()

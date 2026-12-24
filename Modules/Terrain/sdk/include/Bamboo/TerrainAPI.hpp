@@ -3,6 +3,7 @@
 #include "Bamboo/Base.hpp"
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace Bamboo {
@@ -33,22 +34,23 @@ namespace TerrainAPI {
         Vec3 &outNormal
     );
 
-    // Heights of an inclusive VERTEX rectangle [min..max], (z, x) order.
+    // Heights of an inclusive VERTEX rectangle [min..max], (z, x) order: (maxX - minX + 1) *
+    // (maxZ - minZ + 1) of them. False — no terrain, a rectangle outside it, another count.
     bool setHeights(
         EntityHandle terrainEntity,
         uint32_t minX,
         uint32_t minZ,
         uint32_t maxX,
         uint32_t maxZ,
-        const float *heights
+        std::span<const float> heights
     );
-    bool getHeights(
+    // Empty — no terrain, or a rectangle outside it.
+    std::vector<float> getHeights(
         EntityHandle terrainEntity,
         uint32_t minX,
         uint32_t minZ,
         uint32_t maxX,
-        uint32_t maxZ,
-        std::vector<float> &outHeights
+        uint32_t maxZ
     );
 
 } // namespace TerrainAPI

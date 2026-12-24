@@ -111,7 +111,7 @@ namespace {
     PandaUI::EdgeInsets safeAreaOf(const WindowEntry &entry) {
         if (inFrame(entry) || !entry.window) { return {}; }
         const Fern::EdgeInsets insets = entry.window->getSafeAreaInsets();
-        return {insets.top, insets.left, insets.right, insets.bottom};
+        return {insets.top, insets.left, insets.bottom, insets.right};
     }
 
     void fillWindowFields(const WindowEntry &entry, PandaUI::Event &event) {

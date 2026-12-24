@@ -20,9 +20,9 @@ struct SliderAppearance {
     ThemeColor thumbBorder = ThemeColor::borderMed;
     ThemeColor thumbBorderHovered = ThemeColor::borderStrong;
     ThemeColor focusHalo = ThemeColor::focusRing.withAlpha(0.30f); // the soft halo behind the thumb in focus
-    SurfaceImage trackImage;
-    SurfaceImage fillImage;
-    SurfaceImage thumbImage;
+    LayerImage trackImage;
+    LayerImage fillImage;
+    LayerImage thumbImage;
     ShadowStyle thumbShadow{Color(0.f, 0.f, 0.f, 0.2f), Point(0.f, 1.f), 2.f};
     float height = 22.f;
     float trackHeight = 4.f;
@@ -45,21 +45,28 @@ public:
         return m_appearance;
     }
 
-    void setRange(float minimum, float maximum);
+    // Set by the code, the value calls nobody. `animated` — the knob goes there on its way (the
+    // setValue(_:animated:) of a UISlider).
     void setValue(float value);
+    void setValue(float value, bool animated);
     float getValue() const {
         return m_value;
     }
-    float getMinimum() const {
+    // The ends of the range, 0 and 1 unless set (the minimumValue and the maximumValue of a
+    // UISlider). A minimum above the maximum raises the maximum to it, a maximum below the
+    // minimum lowers the minimum; the value stays inside.
+    void setMinimumValue(float minimum);
+    float getMinimumValue() const {
         return m_minimum;
     }
-    float getMaximum() const {
+    void setMaximumValue(float maximum);
+    float getMaximumValue() const {
         return m_maximum;
     }
     void setOnValueChanged(ValueChangedCallback callback);
     void describeAccessibility(Accessibility &accessibility) const override;
 
-private:
+protected:
     bool pointerDown(PointerEvent &event) override;
     bool pointerMove(PointerEvent &event) override;
     bool keepsTouch() const override {
@@ -70,8 +77,9 @@ private:
     void controlStateChanged(ControlState previous, ControlState current) override;
     void focusChanged(bool focused) override;
     void themeChanged() override;
-    void viewDidCalculateLayout() override;
+    void layoutSubviews() override;
 
+private:
     void applyAppearance();
     void updateAppearance();
     void updateThumbAndFill();

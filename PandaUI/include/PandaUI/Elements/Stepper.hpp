@@ -2,7 +2,7 @@
 
 #include "PandaUI/Core/Appearance.hpp"
 
-#include "PandaUI/Elements/Panel.hpp"
+#include "PandaUI/Elements/Control.hpp"
 
 #include <functional>
 #include <memory>
@@ -26,7 +26,7 @@ struct StepperAppearance {
     ThemeColor symbol = ThemeColor::textMuted;
     ThemeColor symbolDisabled = ThemeColor::textDisabled;
     ThemeColor divider = ThemeColor::border;
-    SurfaceImage backgroundImage;
+    LayerImage backgroundImage;
     Font font = Font(16.f);
     float height = 28.f; // the height of the fields and buttons
     float buttonWidth = 26.f;
@@ -37,7 +37,7 @@ struct StepperAppearance {
     float borderWidth = 1.f;
 };
 
-class Stepper : public Panel {
+class Stepper : public Control {
 public:
     using ValueChangedCallback = std::function<void(Stepper &)>;
 
@@ -55,12 +55,35 @@ public:
     float getValue() const {
         return m_value;
     }
-    void setRange(float minimum, float maximum);
-    void setStep(float step);
+    // The ends of the range — none unless set — and what one press adds or takes, 1 unless set
+    // (the minimumValue, the maximumValue and the stepValue of a UIStepper). A minimum above the
+    // maximum raises the maximum to it, a maximum below the minimum lowers the minimum; the
+    // value stays inside.
+    void setMinimumValue(float minimum);
+    float getMinimumValue() const {
+        return m_minimum;
+    }
+    void setMaximumValue(float maximum);
+    float getMaximumValue() const {
+        return m_maximum;
+    }
+    void setStepValue(float step);
+    float getStepValue() const {
+        return m_step;
+    }
     void setOnValueChanged(ValueChangedCallback callback);
 
+    void setEnabled(bool enabled) override; // its buttons with it
     bool keyDown(KeyEvent &event) override; // ↑/→ — step up, ↓/← — down (when the stepper is focused)
     void describeAccessibility(Accessibility &accessibility) const override;
+
+protected:
+    // The buttons take the presses: the stepper itself is pressed nowhere.
+    bool acceptsPointer(const PointerEvent &) const override {
+        return false;
+    }
+    void focusChanged(bool focused) override;
+    void themeChanged() override;
 
 private:
     class StepperButton;
@@ -71,8 +94,6 @@ private:
     void syncLabel();
     void updateButtonsEnabled();
     void updateBorder(); // focusRing border when focused, otherwise the regular one
-    void focusChanged(bool focused) override;
-    void themeChanged() override;
     float clampValue(float value) const;
 
     StepperAppearance m_appearance;

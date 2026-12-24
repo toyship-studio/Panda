@@ -68,7 +68,7 @@ void TextFieldSection::addSubviews() {
         example->addContent(field);
         auto mono = std::make_shared<TextField>(text);
         mono->setPlaceholder("Monospaced");
-        mono->setFont(Font::monospaced(Style::BodyFont));
+        mono->setFont(Font::monospacedSystemFont(Style::BodyFont));
         mono->layout().setWidth(Length::points(220.f));
         example->addContent(mono);
         addSubview(example);

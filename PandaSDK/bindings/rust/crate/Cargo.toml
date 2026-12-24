@@ -1,0 +1,21 @@
+# The game API of Panda Engine for Rust. The sources of the crate are those of src/ written by
+# hand — the root and what a script and its fields are in Rust — and two modules the build of
+# the bindings writes next to them (PandaUI/bindings/rust/generate.py): generated.rs, the API,
+# and runtime.rs, what it stands on. The crate links nothing itself: the script library it is a
+# part of is linked with the C ABI of the game API (CBamboo).
+
+[package]
+name = "bamboo"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "The game API of Panda Engine for Rust: scripts, their fields and the calls of the engine, over its C ABI."
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+# The game API is written with types of the interface (a font, a picture of the UI): the crate
+# of PandaUI lies next to this one, in the SDK and in a project.
+pandaui = { path = "../pandaui" }

@@ -30,7 +30,7 @@ ViewportView::ViewportView(ViewportViewOutput *output)
     // The FBO is rendered exactly at the panel size/aspect (syncExternalFrame) → Stretch = 1:1,
     // independent of the texture size (frozen at wrap). Fill (aspect-fill) would distort here when the
     // panel is resized.
-    m_sceneImage->setContentMode(ImageContentMode::Stretch);
+    m_sceneImage->setContentMode(ImageContentMode::ScaleToFill);
     m_sceneImage->layout().setPositionType(PositionType::Absolute);
     m_sceneImage->layout().setPosition(Edge::Left, Length::points(0.f));
     m_sceneImage->layout().setPosition(Edge::Top, Length::points(0.f));
@@ -55,8 +55,8 @@ ViewportView::ViewportView(ViewportViewOutput *output)
 }
 
 void ViewportView::setSceneTexture(TextureHandle texture, bool flipVertical) {
-    m_sceneImage->setTexture(texture);
-    m_sceneImage->setFlipVertical(flipVertical);
+    m_sceneImage->setImage(texture);
+    m_sceneImage->setFlippedVertical(flipVertical);
     const bool hasTexture = texture.isValid();
     m_placeholder->setCollapsed(hasTexture);
 }
@@ -170,10 +170,10 @@ bool ViewportView::pointerMove(PointerEvent &event) {
         return true; // still a click: the hand trembles, the pick of the press stands
     }
     m_dragging = true; // past the slop the press is a rectangle, also when it comes back
-    positionMarquee(m_pressPosition, event.position);
-    m_output->viewportViewDidRectSelect(
-        toLocal(m_pressPosition), toLocal(event.position), m_dragAdditive, RectSelectPhase::Stretch
-    );
+    const Point start = toLocal(m_pressPosition);
+    const Point current = toLocal(event.position);
+    positionMarquee(start, current);
+    m_output->viewportViewDidRectSelect(start, current, m_dragAdditive, RectSelectPhase::Stretch);
     return true;
 }
 
@@ -217,20 +217,14 @@ bool ViewportView::scroll(ScrollEvent &event) {
     return true;
 }
 
-Point ViewportView::toLocal(Point screenPoint) const {
-    const Rect wf = getWorldFrame();
-    return Point(screenPoint.x - wf.origin.x, screenPoint.y - wf.origin.y);
+Point ViewportView::toLocal(Point windowPoint) const {
+    return convertPointFromView(windowPoint, nullptr);
 }
 
-void ViewportView::positionMarquee(Point startScreen, Point currentScreen) {
-    const Rect wf = getWorldFrame();
-    const float x = std::min(startScreen.x, currentScreen.x) - wf.origin.x;
-    const float y = std::min(startScreen.y, currentScreen.y) - wf.origin.y;
-    const float w = std::abs(currentScreen.x - startScreen.x);
-    const float h = std::abs(currentScreen.y - startScreen.y);
-    m_marquee->layout().setPosition(Edge::Left, Length::points(x));
-    m_marquee->layout().setPosition(Edge::Top, Length::points(y));
-    m_marquee->layout().setSize({w, h});
+void ViewportView::positionMarquee(Point start, Point current) {
+    m_marquee->layout().setPosition(Edge::Left, Length::points(std::min(start.x, current.x)));
+    m_marquee->layout().setPosition(Edge::Top, Length::points(std::min(start.y, current.y)));
+    m_marquee->layout().setSize({std::abs(current.x - start.x), std::abs(current.y - start.y)});
     m_marquee->setCollapsed(false);
 }
 

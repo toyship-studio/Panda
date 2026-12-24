@@ -12,9 +12,11 @@ class SafeAreaView : public Panel {
 public:
     SafeAreaView();
 
+protected:
+    void didMoveToWindow() override;
+    void safeAreaInsetsDidChange() override;
+
 private:
-    void contextAttached() override;
-    void safeAreaInsetsChanged() override;
     void applyInsets();
 };
 

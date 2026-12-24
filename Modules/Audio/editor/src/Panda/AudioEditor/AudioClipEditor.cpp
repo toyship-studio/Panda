@@ -63,7 +63,7 @@ namespace {
             layout().setAlignItems(Align::Center);
             layout().setGap(10.f);
             layout().setMargin(Edge::Vertical, 4.f);
-            m_progress = std::make_shared<ProgressBar>();
+            m_progress = std::make_shared<ProgressView>();
             m_progress->layout().setFlexGrow(1.f);
             m_progress->layout().setFlexBasis(0.f);
             addSubview(m_progress);
@@ -82,7 +82,7 @@ namespace {
 
     private:
         std::shared_ptr<ClipPreview> m_preview;
-        std::shared_ptr<ProgressBar> m_progress;
+        std::shared_ptr<ProgressView> m_progress;
         std::shared_ptr<Label> m_time;
         float m_length;
     };

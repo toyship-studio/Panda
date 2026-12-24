@@ -5,6 +5,8 @@
 #include "Panda/ScriptEngine/InnerScriptHook.hpp" // updateScriptAsync, cancelAndWaitScriptAsync
 
 #include <algorithm>
+#include <map>
+#include <optional>
 #include <vector>
 
 namespace Panda::ScriptSystem {
@@ -37,8 +39,42 @@ namespace {
 
 namespace {
 
+    // What the containers of a world hold that the classes of the loaded scripts have no field
+    // for: whether it is kept — asked of the disk once, when there is something to ask for —,
+    // and how many values of a field it is, for one line of the log each.
+    struct Leftovers {
+        std::optional<bool> kept;
+        std::map<std::string, int> values;
+
+        bool keep(const ExternalScript &container, const ScriptField &field) {
+            if (!kept) {
+                const ScriptEngine *scriptEngine = GameContext::getScriptEngine();
+                kept = scriptEngine != nullptr && scriptEngine->isOutdated();
+            }
+            values[container.getName() + "." + field.name] += 1;
+            return *kept;
+        }
+
+        void log() const {
+            constexpr const char *KEPT = "The scripts changed since they were built, and the build has no field %s: "
+                                         "its values (%d) are kept until the next one.";
+            constexpr const char *DROPPED = "The scripts have no field %s any more: its values (%d) are dropped.";
+            for (const auto &[field, count] : values) {
+                LOG_INFO_EDITOR(kept.value_or(false) ? KEPT : DROPPED, field.c_str(), count);
+            }
+        }
+    };
+
+    // The value can be the value of the field: one of its type, or a list of them where the field
+    // is a list. So is a reference to an asset of its kind — the world file does not hold the
+    // kind, so a field that comes from a file takes it from the class.
+    bool fits(const ScriptField &field, const ScriptFieldManifest &fieldManifest) {
+        const bool otherKind = !field.kind.empty() && field.kind != fieldManifest.kind;
+        return field.type == fieldManifest.type && field.isList() == fieldManifest.list && !otherKind;
+    }
+
     // The script containers of one entity against the manifest of the loaded scripts.
-    void syncEntity(Entity entity, const ScriptBundleManifest &manifest) {
+    void syncEntity(Entity entity, const ScriptBundleManifest &manifest, Leftovers &leftovers) {
         for (ExternalScript &container : entity.getComponent<ScriptListComponent>().scripts) {
             const ScriptClassManifest &clazz = manifest.getClass(container.getName().c_str());
             if (!clazz) {
@@ -49,45 +85,36 @@ namespace {
                 continue;
             }
             container.setOrder(clazz.order);
-            auto &fields = container.getFields();
-            fields.erase(
-                std::remove_if(
-                    fields.begin(),
-                    fields.end(),
-                    [&](const ScriptField &field) {
-                        const ScriptFieldManifest &fieldManifest = clazz.getField(field.name.c_str());
-                        if (!fieldManifest) {
-                            LOG_INFO_EDITOR(
-                                "The script %s has no field %s any more: its value is dropped.",
-                                container.getName().c_str(), field.name.c_str()
-                            );
-                            return true;
-                        }
-                        return false;
+            std::vector<ScriptField> &fields = container.getFields();
+            for (auto field = fields.begin(); field != fields.end();) {
+                const ScriptFieldManifest fieldManifest = clazz.getField(field->name.c_str());
+                field->inBuild = fieldManifest && fits(*field, fieldManifest);
+                if (!field->inBuild && !leftovers.keep(container, *field)) {
+                    if (!fieldManifest) {
+                        field = fields.erase(field);
+                        continue;
                     }
-                ),
-                fields.end()
-            );
+                    // The class decides what the field is: a field of another type starts anew.
+                    field->type = fieldManifest.type;
+                    field->value = defaultScriptFieldValue(fieldManifest.type, fieldManifest.list);
+                    field->inBuild = true;
+                }
+                if (field->inBuild) {
+                    field->fieldId = fieldManifest.handle;
+                    field->kind = fieldManifest.kind;
+                }
+                ++field;
+            }
             for (auto &fieldManifest : clazz.fields) {
-                if (!container.hasField(fieldManifest.name.c_str())) {
-                    container.addField(ScriptField(
-                        0, fieldManifest.handle, fieldManifest.name, fieldManifest.type,
-                        defaultScriptFieldValue(fieldManifest.type, fieldManifest.list), fieldManifest.kind
-                    ));
-                    continue;
-                }
-                ScriptField &field = container.getField(fieldManifest.name.c_str());
-                field.fieldId = fieldManifest.handle;
-                // The class decides what the field is: a value of another type, or one value
-                // where the class now has a list, cannot be kept. So is a reference to an asset
-                // of another kind — the world file does not hold the kind, so a field that comes
-                // from a file takes it here.
-                const bool otherKind = !field.kind.empty() && field.kind != fieldManifest.kind;
-                if (field.type != fieldManifest.type || field.isList() != fieldManifest.list || otherKind) {
-                    field.type = fieldManifest.type;
-                    field.value = defaultScriptFieldValue(fieldManifest.type, fieldManifest.list);
-                }
-                field.kind = fieldManifest.kind;
+                if (container.hasField(fieldManifest.name.c_str())) { continue; }
+                container.addField(ScriptField(
+                    0,
+                    fieldManifest.handle,
+                    fieldManifest.name,
+                    fieldManifest.type,
+                    defaultScriptFieldValue(fieldManifest.type, fieldManifest.list),
+                    fieldManifest.kind
+                ));
             }
         }
     }
@@ -128,10 +155,12 @@ void syncWithManifest(World &world) {
     if (!scriptEngine || !scriptEngine->isLoaded()) { return; }
     auto view = world.getAllEntitiesWith<ScriptListComponent>();
     const ScriptBundleManifest manifest = scriptEngine->getManifest();
+    Leftovers leftovers;
     for (auto entityHandle : view) {
         if (!world.isValidEntt(entityHandle)) { continue; }
-        syncEntity(world.entity(entityHandle), manifest);
+        syncEntity(world.entity(entityHandle), manifest, leftovers);
     }
+    leftovers.log();
 }
 
 void instantiate(World &world) {
@@ -149,10 +178,13 @@ void instantiate(World &, const std::vector<Entity> &entities) {
     if (!scriptEngine || !scriptEngine->isLoaded()) { return; }
     // The entities came from elsewhere — a world, a copy made in another build of the scripts:
     // their containers follow the classes that are loaded now, like those of a world at its load.
+    // The disk is not asked, nor the log told: a running world is not saved, and a game may make
+    // entities every frame.
     const ScriptBundleManifest manifest = scriptEngine->getManifest();
+    Leftovers leftovers{.kept = false, .values = {}};
     for (Entity entity : entities) {
         if (!entity.isValid() || entity.getComponent<ScriptListComponent>().scripts.empty()) { continue; }
-        syncEntity(entity, manifest);
+        syncEntity(entity, manifest, leftovers);
         instantiateEntity(entity);
     }
 }

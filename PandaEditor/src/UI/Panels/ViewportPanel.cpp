@@ -31,8 +31,8 @@ namespace {
             layout().setAlignItems(Align::Center);
             layout().setGap(3.f);
             layout().setPadding(4.f);
-            surface().setCornerRadius(Radius::lg);
-            surface().setBorderWidth(1.f);
+            layer().setCornerRadius(Radius::lg);
+            layer().setBorderWidth(1.f);
         }
 
     protected:
@@ -105,6 +105,8 @@ protected:
         Context *context = getContext();
         if (!context) { return; }
         UIRenderer &renderer = context->getRenderer();
+        // The lines are in the coordinates of the window.
+        renderer.pushTransform(AffineTransform::translation(convertPointFromView(Point(), nullptr)));
         for (const Panda::HelperLine &line : m_lines) {
             const UIRenderer::Statistics stats = renderer.getStats();
             if (stats.vertexCount > HELPER_LINES_VERTICES_FILL || stats.indexCount > HELPER_LINES_INDICES_FILL) {
@@ -112,6 +114,7 @@ protected:
             }
             drawHelperLine(renderer, line);
         }
+        renderer.popTransform();
     }
 
 private:
@@ -137,7 +140,7 @@ void ViewportPanelView::addSubviews() {
 
     // Scene surface (fills the column) — camera/picking input. Overlay toolbar on top.
     m_scene = std::make_shared<ViewportView>(this);
-    m_scene->setAccessibilityId("world"); // the surface of the World view, for a UI test
+    m_scene->setAccessibilityIdentifier("world"); // the surface of the World view, for a UI test
     m_sceneHost->addSubview(m_scene);
 
     m_helperLines = std::make_shared<HelperLinesOverlay>(); // helpers (colliders) — above the scene, below the gizmo
@@ -153,7 +156,7 @@ void ViewportPanelView::addSubviews() {
     const char *gizmoIds[3] = {"move", "rotate", "scale"}; // the tooltip follows the keymap: a test names the id
     for (int i = 0; i < 3; ++i) {
         auto button = std::make_shared<IconButton>(gizmoIcons[i], Ic::GizmoSize, 28.f);
-        button->setAccessibilityId(gizmoIds[i]);
+        button->setAccessibilityIdentifier(gizmoIds[i]);
         button->setOnClick([this, i] { applyGizmoMode(i); });
         m_overlay->addSubview(button);
         m_gizmoButtons.push_back(button);
@@ -180,7 +183,7 @@ void ViewportPanelView::addSubviews() {
 
     // Camera toggle (Fly/Orbit): one button that swaps its icon, like the space of the gizmo.
     m_cameraButton = std::make_shared<IconButton>(Ic::CameraFly, Ic::GizmoSize, 28.f);
-    m_cameraButton->setAccessibilityId("cameraWay");
+    m_cameraButton->setAccessibilityIdentifier("cameraWay");
     m_cameraButton->setOnClick([this] { m_output->viewportDidPickCameraWay(!m_orbiting); });
     m_overlay->addSubview(m_cameraButton);
     showCameraWay();
@@ -333,8 +336,8 @@ void ViewportPanelView::setDropActive(bool active) {
 
 void ViewportPanelView::applyBorder() {
     // Accent border around the whole panel: drag-over of a compatible asset and the edit mode.
-    surface().setBorderColor(ThemeColor::accent);
-    surface().setBorderWidth(m_dropActive || m_editActive ? 2.f : 0.f);
+    layer().setBorderColor(ThemeColor::accent);
+    layer().setBorderWidth(m_dropActive || m_editActive ? 2.f : 0.f);
     setNeedsDisplay();
 }
 
@@ -348,14 +351,14 @@ void ViewportPanelView::setupStyle() {
     if (m_overlay) {
         // A floating layer: the popover elevation (a hairline shadow, like GPUI's elevated surfaces).
         m_overlay->setBackgroundColor(ThemeColor::surface);
-        m_overlay->surface().setBorderColor(ThemeColor::border);
-        m_overlay->surface().setShadow(Shadow::popover);
+        m_overlay->layer().setBorderColor(ThemeColor::border);
+        m_overlay->layer().setShadow(Shadow::popover);
     }
     if (m_editBanner) {
         // Same floating style; the accent border signals a special mode (paired with the panel border).
         m_editBanner->setBackgroundColor(ThemeColor::surface);
-        m_editBanner->surface().setBorderColor(ThemeColor::accent);
-        m_editBanner->surface().setShadow(Shadow::popover);
+        m_editBanner->layer().setBorderColor(ThemeColor::accent);
+        m_editBanner->layer().setShadow(Shadow::popover);
     }
 }
 

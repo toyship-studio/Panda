@@ -141,67 +141,60 @@ export(PACKAGE PandaSDK)
 panda_bundled_cmake_copy_commands(PANDA_SDK_BUNDLED_CMAKE_COPY_COMMANDS "${PANDA_SDK_PACKAGE_TOOLS_DIR}")
 panda_bundled_slang_copy_commands(PANDA_SDK_BUNDLED_SLANG_COPY_COMMANDS "${PANDA_SDK_PACKAGE_TOOLS_DIR}")
 
-# ---- Other languages (context/bindings.md) ----
-# A project is written in C++ or in another language. The functions a project in another language
-# is built with are files of cmake/languages, one per language: always in the package, and asking
-# for what they need only when a project calls them. What they need is what PandaUI built with
-# -DPANDAUI_BINDINGS=… (PandaUI/bindings): the C ABI of PandaUI — its header, its module map and
-# the description of the API both were made from — and, per language, what that language is
-# compiled from. A tree configured without the bindings packages none of it, and takes out what an
-# earlier package had: a header and a library of another build of PandaUI are not left to be
-# linked. The parts of the package the platforms share are the desktop tree's to take out — the
-# phone trees of the SDK scripts package after it, without the bindings, and leave them.
+# ---- Languages (context/bindings.md) ----
+# A project is written in one language. A language is a folder of languages/: what the editor
+# reads of it (language.json), the functions a project in it is built with (language.cmake) and
+# what a new project starts from (template/). C++ is always in the package and needs nothing
+# else. Another language is there when the tree was configured for it (PANDA_SDK_LANGUAGES), with
+# what it stands on: the C ABI of PandaUI and of the game API — the headers, the module maps and
+# the descriptions of the API they were made from (PandaUI/bindings, bindings/) — and what the
+# language itself is compiled from, which the folder of the language names (panda_sdk_package).
+# A tree configured without a language packages none of that and takes out what an earlier
+# package had: a header and a library of another build are not left to be linked. The parts of
+# the package the platforms share are the desktop tree's to take out: a phone tree of the SDK
+# scripts packages after it — with the languages it writes the same parts again and adds the C
+# libraries of its platform, without them it leaves what is there.
 set(PANDA_SDK_BINDINGS_DIR ${PANDA_SDK_PACKAGE_DIR}/bindings)
-set(PANDA_SDK_LANGUAGES_CMAKE_DIR ${PANDA_SDK_PACKAGE_CMAKE_DIR}/languages)
-set(PANDA_SDK_BINDINGS_COMMANDS "")
-set(PANDA_SDK_BINDINGS_DEPENDS "")
-if (DESKTOP OR TARGET CPandaUI)
-    list(APPEND PANDA_SDK_BINDINGS_COMMANDS
-            COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_BINDINGS_DIR}
-            COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/CPandaUI
-            COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_LANGUAGES_CMAKE_DIR}
-            COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SOURCE_DIR}/cmake/languages ${PANDA_SDK_LANGUAGES_CMAKE_DIR}
-    )
+set(PANDA_SDK_LANGUAGES_DIR ${PANDA_SDK_PACKAGE_DIR}/languages)
+set(PANDA_SDK_LANGUAGE_COMMANDS "")
+set(PANDA_SDK_LANGUAGE_DEPENDS "")
+if (PANDA_SDK_LANGUAGE_IDS)
+    add_subdirectory(bindings)
 endif ()
-if (TARGET CPandaUI)
-    get_target_property(_CPANDAUI_TYPE CPandaUI TYPE)
-    if (NOT _CPANDAUI_TYPE STREQUAL "STATIC_LIBRARY")
-        message(FATAL_ERROR "The SDK packages CPandaUI as a static library: configure without PANDAUI_BINDINGS_SHARED.")
-    endif ()
-    get_target_property(_CPANDAUI_DESCRIPTION CPandaUI PANDAUI_API_DESCRIPTION_FILE)
-    get_target_property(_CPANDAUI_HEADER CPandaUI CPANDAUI_HEADER)
-    get_target_property(_CPANDAUI_MODULEMAP CPandaUI CPANDAUI_MODULEMAP)
-    get_target_property(_CPANDAUI_HOST_HEADER CPandaUI CPANDAUI_HOST_HEADER)
-    list(APPEND PANDA_SDK_BINDINGS_COMMANDS
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${PANDA_SDK_BINDINGS_DIR} ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/CPandaUI
-            COMMAND ${CMAKE_COMMAND} -E copy ${_CPANDAUI_DESCRIPTION} ${PANDA_SDK_BINDINGS_DIR}/
-            COMMAND ${CMAKE_COMMAND} -E copy ${_CPANDAUI_HEADER} ${_CPANDAUI_MODULEMAP} ${_CPANDAUI_HOST_HEADER}
-                    ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/CPandaUI/
+if (DESKTOP OR PANDA_SDK_LANGUAGE_IDS)
+    list(APPEND PANDA_SDK_LANGUAGE_COMMANDS
+            COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_BINDINGS_DIR}
+            COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_LANGUAGES_DIR}
+            COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/CPandaUI
+            COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/CBamboo
     )
-    # The targets build the files; the files make the package anew when they change.
-    list(APPEND PANDA_SDK_BINDINGS_DEPENDS
-            PandaUIApiDescription CPandaUI
-            ${_CPANDAUI_DESCRIPTION} ${_CPANDAUI_HEADER} ${_CPANDAUI_MODULEMAP} ${_CPANDAUI_HOST_HEADER}
-    )
-    # Swift: the sources of the module PandaUI — a compiled Swift module is of one compiler
-    # version, so a project compiles them with its own — and the functions that do it.
-    if (TARGET PandaUISwiftSources)
-        get_target_property(_PANDAUI_SWIFT_SOURCES PandaUISwiftSources PANDAUI_SWIFT_SOURCES)
-        list(APPEND PANDA_SDK_BINDINGS_COMMANDS
-                COMMAND ${CMAKE_COMMAND} -E make_directory ${PANDA_SDK_BINDINGS_DIR}/swift/PandaUI
-                COMMAND ${CMAKE_COMMAND} -E copy ${_PANDAUI_SWIFT_SOURCES} ${PANDA_SDK_BINDINGS_DIR}/swift/PandaUI/
-                COMMAND ${CMAKE_COMMAND} -E copy ${PANDA_UI_DIRECTORY}/bindings/swift/PandaUISwift.cmake
-                        ${PANDA_SDK_LANGUAGES_CMAKE_DIR}/swift/
+    foreach (_LANGUAGE cpp ${PANDA_SDK_LANGUAGE_IDS})
+        list(APPEND PANDA_SDK_LANGUAGE_COMMANDS
+                COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SOURCE_DIR}/languages/${_LANGUAGE}
+                        ${PANDA_SDK_LANGUAGES_DIR}/${_LANGUAGE}
         )
-        list(APPEND PANDA_SDK_BINDINGS_DEPENDS
-                PandaUISwiftSources ${_PANDAUI_SWIFT_SOURCES} ${PANDA_UI_DIRECTORY}/bindings/swift/PandaUISwift.cmake
-        )
-        # Where the tree builds the module itself (swiftc is there), it is built before the
-        # sources are packaged: a package does not carry Swift sources that do not compile.
-        if (TARGET PandaUISwift_swiftmodule)
-            list(APPEND PANDA_SDK_BINDINGS_DEPENDS PandaUISwift_swiftmodule)
+    endforeach ()
+endif ()
+if (PANDA_SDK_LANGUAGE_IDS)
+    foreach (_C_LIBRARY CPandaUI CBamboo)
+        get_target_property(_C_LIBRARY_TYPE ${_C_LIBRARY} TYPE)
+        if (NOT _C_LIBRARY_TYPE STREQUAL "STATIC_LIBRARY")
+            message(FATAL_ERROR "The SDK packages ${_C_LIBRARY} as a static library: configure without PANDAUI_BINDINGS_SHARED.")
         endif ()
-    endif ()
+        get_target_property(_C_LIBRARY_DESCRIPTION ${_C_LIBRARY} BINDINGS_DESCRIPTION_FILE)
+        get_target_property(_C_LIBRARY_FILES ${_C_LIBRARY} BINDINGS_MODULE_FILES)
+        list(APPEND PANDA_SDK_LANGUAGE_COMMANDS
+                COMMAND ${CMAKE_COMMAND} -E make_directory ${PANDA_SDK_BINDINGS_DIR} ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/${_C_LIBRARY}
+                COMMAND ${CMAKE_COMMAND} -E copy ${_C_LIBRARY_DESCRIPTION} ${PANDA_SDK_BINDINGS_DIR}/
+                COMMAND ${CMAKE_COMMAND} -E copy ${_C_LIBRARY_FILES} ${PANDA_SDK_PACKAGE_INCLUDE_DIR}/${_C_LIBRARY}/
+        )
+        # The targets build the files; the files make the package anew when they change.
+        list(APPEND PANDA_SDK_LANGUAGE_DEPENDS ${_C_LIBRARY} ${_C_LIBRARY_DESCRIPTION} ${_C_LIBRARY_FILES})
+    endforeach ()
+    get_property(_LANGUAGE_PACKAGE_COMMANDS GLOBAL PROPERTY PANDA_SDK_LANGUAGE_PACKAGE_COMMANDS)
+    get_property(_LANGUAGE_PACKAGE_DEPENDS GLOBAL PROPERTY PANDA_SDK_LANGUAGE_PACKAGE_DEPENDS)
+    list(APPEND PANDA_SDK_LANGUAGE_COMMANDS ${_LANGUAGE_PACKAGE_COMMANDS})
+    list(APPEND PANDA_SDK_LANGUAGE_DEPENDS ${_LANGUAGE_PACKAGE_DEPENDS})
 endif ()
 
 # ---- Package everything into PandaSDK ----
@@ -220,7 +213,9 @@ set(PANDA_SDK_PACKAGED_FILE_GLOBS
         ${PANDA_ROOT_DIRECTORY}/LICENSE.txt
         ${PANDA_ROOT_DIRECTORY}/THIRD_PARTY_NOTICES.txt
         ${PROJECT_SOURCE_DIR}/cmake/PandaPackage.cmake
-        ${PROJECT_SOURCE_DIR}/cmake/languages/*
+        ${PROJECT_SOURCE_DIR}/cmake/PandaScripts.cmake
+        ${PROJECT_SOURCE_DIR}/cmake/PandaScripts.cpp
+        ${PROJECT_SOURCE_DIR}/languages/*
         ${PANDA_UI_DIRECTORY}/include/PandaUI/*
         ${PANDA_UI_DIRECTORY}/backends/fern-miren/include/PandaUIFernMiren/*
         ${PANDA_ASYNC_DIRECTORY}/include/PandaAsync/*
@@ -310,7 +305,10 @@ add_custom_command(OUTPUT ${PANDA_SDK_PACKAGE_DIR}/.package.stamp
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 ${PROJECT_SOURCE_DIR}/cmake/PandaPackage.cmake
                 ${PANDA_SDK_PACKAGE_CMAKE_DIR}/PandaPackage.cmake
-        ${PANDA_SDK_BINDINGS_COMMANDS}
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${PROJECT_SOURCE_DIR}/cmake/PandaScripts.cmake ${PROJECT_SOURCE_DIR}/cmake/PandaScripts.cpp
+                ${PANDA_SDK_PACKAGE_CMAKE_DIR}/
+        ${PANDA_SDK_LANGUAGE_COMMANDS}
         ${PANDA_SDK_BUNDLED_CMAKE_COPY_COMMANDS}
         ${PANDA_SDK_BUNDLED_SLANG_COPY_COMMANDS}
 
@@ -338,7 +336,7 @@ add_custom_command(OUTPUT ${PANDA_SDK_PACKAGE_DIR}/.package.stamp
                 ${PANDA_SDK_SHADER_RESOURCES_DIR}/panda-ui
         ${PANDA_SDK_MODULE_RESOURCE_COPY_COMMANDS}
         COMMAND ${CMAKE_COMMAND} -E touch ${PANDA_SDK_PACKAGE_DIR}/.package.stamp
-        DEPENDS PandaSDK ${PANDA_SHADER_BAKE_TARGET} ${PANDA_SDK_PACKAGED_FILES} ${PANDA_SDK_BINDINGS_DEPENDS}
+        DEPENDS PandaSDK ${PANDA_SHADER_BAKE_TARGET} ${PANDA_SDK_PACKAGED_FILES} ${PANDA_SDK_LANGUAGE_DEPENDS}
                 "${PANDA_ROOT_DIRECTORY}/cmake/copy_if_different_resolved.cmake"
         VERBATIM
 )

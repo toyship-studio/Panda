@@ -23,8 +23,7 @@ public:
     virtual void disposeWindow(Window *window) = 0;
     // Fern::setApplicationIconLabel. Nothing to do where the desktop has no icon per instance.
     virtual void setApplicationIconLabel(const char *label) {}
-    // Fern::showAlert. Nothing where the platform has no message of its own to show.
-    virtual void showAlert(const char *title, const char *message) {}
+    virtual void showAlert(const char *title, const char *message) = 0; // Fern::showAlert
     // Fern::playHaptic. Nothing where the device has no motor in the hand (the desktops).
     virtual void playHaptic(Haptic haptic) {}
     virtual Vec2 getCursorPosition() const = 0;

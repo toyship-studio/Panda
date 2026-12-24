@@ -350,6 +350,7 @@ LIB_EXPORT const Panda::ScriptPluginApi *pandaLoadScriptBundle(const Panda::Scri
     Bamboo::Internal::registerMainThread();
     bindHostApi(*hostApi);
     Bamboo::UIRuntime::initialize();
+    Bamboo::runScriptRegistration(); // the classes of a library written in another language than C++
     return &s_pluginApi;
 }
 }

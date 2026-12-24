@@ -485,6 +485,7 @@ void Application::onCursorPosition(GLFWwindow *native, double x, double y) {
     if (window == nullptr || window->closing) { return; }
     const Point position = application->toPoints(*window, x, y);
     PointerEvent event;
+    event.timestamp = glfwGetTime(); // GLFW does not hand over the moment of the system
     event.type = PointerType::Mouse;
     event.position = position;
     event.delta = window->hasPointer ? Point(position.x - window->pointer.x, position.y - window->pointer.y) : Point();
@@ -500,6 +501,7 @@ void Application::onMouseButton(GLFWwindow *native, int button, int action, int 
     WindowState *window = application != nullptr ? application->find(native) : nullptr;
     if (window == nullptr || window->closing) { return; }
     PointerEvent event;
+    event.timestamp = glfwGetTime(); // GLFW does not hand over the moment of the system
     event.type = PointerType::Mouse;
     event.button = toPointerButton(button);
     event.position = application->pointerOf(*window);
@@ -525,6 +527,7 @@ void Application::onScroll(GLFWwindow *native, double x, double y) {
     y *= 0.25;
 #endif
     ScrollEvent event;
+    event.timestamp = glfwGetTime();
     event.position = application->pointerOf(*window);
     event.delta = Point(static_cast<float>(x), static_cast<float>(y));
     window->context.handleScroll(event);

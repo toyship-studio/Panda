@@ -28,14 +28,14 @@ Tooltip::Tooltip(std::string text, Rect anchor)
 
     m_bubble->setUserInteractionEnabled(false);
     applyElevation(*m_bubble, Elevation::Popover);
-    a.bubble.applyTo(m_bubble->surface());
+    a.bubble.applyTo(m_bubble->layer());
     m_bubble->layout().setPositionType(PositionType::Absolute);
     m_bubble->layout().setMaxWidth(Length::points(a.maxWidth));
     m_bubble->layout().setPadding(Edge::Horizontal, a.paddingX);
     m_bubble->layout().setPadding(Edge::Vertical, a.paddingY);
 
     // The starting position at the anchor is set right in the constructor: without it the bubble is
-    // drawn at (0,0) — the top left corner — on the first frame, until viewDidCalculateLayout (which
+    // drawn at (0,0) — the top left corner — on the first frame, until layoutSubviews (which
     // needs an already computed size) refines the position on the next frame.
     m_bubble->layout().setPosition(Edge::Left, Length::points(m_anchor.origin.x));
     m_bubble->layout().setPosition(Edge::Top, Length::points(m_anchor.origin.y + m_anchor.size.height + m_anchorGap));
@@ -48,7 +48,7 @@ Tooltip::Tooltip(std::string text, Rect anchor)
     addSubview(m_bubble);
 }
 
-void Tooltip::viewDidCalculateLayout() {
+void Tooltip::layoutSubviews() {
     const Size windowSize = getFrame().size;
     const Size bubbleSize = m_bubble->getFrame().size;
     if (windowSize.width <= 0.f || bubbleSize.width <= 0.f) { return; }

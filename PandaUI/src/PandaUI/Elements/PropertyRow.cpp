@@ -2,7 +2,7 @@
 
 #include "PandaUI/Elements/Label.hpp"
 #include "PandaUI/Elements/NumberField.hpp"
-#include "PandaUI/Elements/Toggle.hpp"
+#include "PandaUI/Elements/Switch.hpp"
 
 #include <utility>
 
@@ -67,14 +67,17 @@ void PropertyRow::applyPlacement() {
         label.setFlexGrow(1.f);
         label.setFlexShrink(1.f);
     } else {
-        if (m_appearance.labelShare > 0.f) {
+        if (m_labelWidth <= 0.f && m_appearance.labelShare > 0.f) {
             label.setWidth(Length::percent(m_appearance.labelShare * 100.f));
-            label.setMinWidth(Length::points(m_appearance.labelMinWidth));
-            label.setMaxWidth(Length::points(m_appearance.labelMaxWidth));
+            label.setMinWidth(m_appearance.labelMinWidth);
+            label.setMaxWidth(m_appearance.labelMaxWidth);
         } else {
-            label.setWidth(Length::points(m_appearance.labelMinWidth));
+            label.setWidth(m_labelWidth > 0.f ? m_labelWidth : m_appearance.labelMinWidth);
+            // The limits are of a share: a column of its own width may be narrower than they are.
+            label.setMinWidth(Length::autoValue());
+            label.setMaxWidth(Length::autoValue());
         }
-        label.setFlexBasisAuto();
+        label.setFlexBasis(Length::autoValue());
         label.setFlexGrow(0.f);
         label.setFlexShrink(0.f); // the label keeps the column width
     }
@@ -88,11 +91,7 @@ void PropertyRow::applyPlacement() {
     m_editor->layout().setFlexShrink(fill ? 1.f : 0.f);
     // From nothing, so that only its minimum width decides whether the editor fits the line: it
     // takes what the label leaves either way.
-    if (fill) {
-        m_editor->layout().setFlexBasis(0.f);
-    } else {
-        m_editor->layout().setFlexBasisAuto();
-    }
+    m_editor->layout().setFlexBasis(fill ? Length::points(0.f) : Length::autoValue());
     setNeedsLayout();
 }
 
@@ -141,9 +140,13 @@ void PropertyRow::setLabelNumberOfLines(int numberOfLines) {
     m_label->setNumberOfLines(numberOfLines);
 }
 
+int PropertyRow::labelNumberOfLines() const {
+    return m_label->getNumberOfLines();
+}
+
 void PropertyRow::setLabelWidth(float width) {
-    m_appearance.labelShare = 0.f;
-    m_appearance.labelMinWidth = width;
+    if (m_labelWidth == width) { return; }
+    m_labelWidth = width;
     applyPlacement();
 }
 
@@ -166,12 +169,13 @@ void PropertyRow::setDescription(std::string description) {
     }
 }
 
-void PropertyRow::setHelp(std::string help) {
-    m_labelColumn->setTooltip(std::move(help));
+const std::string &PropertyRow::description() const {
+    static const std::string NONE;
+    return m_description ? m_description->getText() : NONE;
 }
 
-void PropertyRow::setVisible(bool visible) {
-    setCollapsed(!visible);
+void PropertyRow::setHelp(std::string help) {
+    m_labelColumn->setTooltip(std::move(help));
 }
 
 void PropertyRow::setIndent(float indent) {
@@ -189,7 +193,7 @@ void PropertyRow::setEditor(std::shared_ptr<View> editor, bool fill) {
 
     if (fill) {
         m_placement = PropertyRowPlacement::Fill;
-    } else if (m_appearance.trailingToggles && dynamic_cast<Toggle *>(m_editor.get()) != nullptr) {
+    } else if (m_appearance.trailingSwitches && dynamic_cast<Switch *>(m_editor.get()) != nullptr) {
         m_placement = PropertyRowPlacement::Trailing;
     } else {
         m_placement = PropertyRowPlacement::Leading;
@@ -204,19 +208,15 @@ void PropertyRow::setPlacement(PropertyRowPlacement placement) {
     applyPlacement();
 }
 
-bool PropertyRow::overLabel(Point position) const {
-    return m_labelColumn->pointInside(position);
-}
-
 bool PropertyRow::contextMenu(PointerEvent &event) {
     if (!m_onContextMenu) { return false; }
-    m_onContextMenu(*this, convertToWindow(event.position));
+    m_onContextMenu(*this, event.position);
     return true;
 }
 
 bool PropertyRow::pointerDown(PointerEvent &event) {
     if (m_scrubField == nullptr || event.button != PointerButton::Left || !m_scrubField->isEnabled() ||
-        !overLabel(event.position)) {
+        !m_labelColumn->pointInside(event.locationInView(m_labelColumn.get()))) {
         return false;
     }
     m_scrubbing = true;

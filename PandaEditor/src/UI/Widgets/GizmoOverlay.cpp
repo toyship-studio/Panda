@@ -32,12 +32,13 @@ void GizmoOverlayView::update(double) {
 }
 
 void GizmoOverlayView::draw(Rect) {
-    // Gizmo coordinates are those of the window already: the frame of the overlay is not needed.
     Context *context = getContext();
     if (!context) { return; }
     UIRenderer &renderer = context->getRenderer();
     const Panda::Gizmo::DrawData &data = Panda::Gizmo::getDrawData();
     if (!data.vertices || !data.indices || data.indicesCount < 3) { return; }
+    // The triangles of the gizmo are in the coordinates of the window.
+    renderer.pushTransform(AffineTransform::translation(convertPointFromView(Point(), nullptr)));
     for (uint32_t i = 0; i + 2 < data.indicesCount; i += 3) {
         const Panda::Gizmo::DrawVertex &v0 = data.vertices[data.indices[i]];
         const Panda::Gizmo::DrawVertex &v1 = data.vertices[data.indices[i + 1]];
@@ -49,6 +50,7 @@ void GizmoOverlayView::draw(Rect) {
             Color(v0.color.r, v0.color.g, v0.color.b, v0.color.a)
         );
     }
+    renderer.popTransform();
 }
 
 } // namespace Editor

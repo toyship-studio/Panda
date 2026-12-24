@@ -53,13 +53,13 @@ public:
 protected:
     bool pointerDown(PointerEvent &event) override {
         m_dragging = true;
-        m_owner->beginResize(m_index, m_owner->isHorizontal() ? event.position.x : event.position.y);
+        m_owner->beginResize(m_index, alongSplit(event));
         applyStyle();
         return true; // pointer capture for the duration of the drag
     }
     bool pointerMove(PointerEvent &event) override {
         if (!m_dragging) { return false; }
-        m_owner->updateResize(m_index, m_owner->isHorizontal() ? event.position.x : event.position.y);
+        m_owner->updateResize(m_index, alongSplit(event));
         return true;
     }
     bool pointerUp(PointerEvent &) override {
@@ -83,6 +83,11 @@ protected:
     }
 
 private:
+    // Where the pointer is along the row of the panes: the grab zone itself moves with the line.
+    float alongSplit(const PointerEvent &event) const {
+        const Point point = event.locationInView(m_owner);
+        return m_owner->isHorizontal() ? point.x : point.y;
+    }
     void applyStyle() {
         const Theme &t = Theme::current();
         m_line->setBackgroundColor(m_dragging ? t.accent : (m_hovered ? t.borderStrong : t.border));
@@ -199,17 +204,17 @@ void SplitView::restackGrabs() {
     }
 }
 
-void SplitView::viewDidCalculateLayout() {
+void SplitView::layoutSubviews() {
     for (const Divider &d : m_dividers) { d.grab->alignTo(d.line->getFrame()); }
 }
 
 void SplitView::beginResize(int index, float pointerMain) {
     if (index < 0 || index + 1 >= static_cast<int>(m_panes.size())) { return; }
-    const Rect a = m_panes[index].wrapper->getWorldFrame();
-    const Rect b = m_panes[index + 1].wrapper->getWorldFrame();
+    const Size a = m_panes[index].wrapper->getFrame().size;
+    const Size b = m_panes[index + 1].wrapper->getFrame().size;
     m_dragStartPointer = pointerMain;
-    m_dragStartSizeA = isHorizontal() ? a.size.width : a.size.height;
-    m_dragStartSizeB = isHorizontal() ? b.size.width : b.size.height;
+    m_dragStartSizeA = isHorizontal() ? a.width : a.height;
+    m_dragStartSizeB = isHorizontal() ? b.width : b.height;
     m_dragStartWeightA = m_panes[index].weight;
     m_dragStartWeightB = m_panes[index + 1].weight;
 }

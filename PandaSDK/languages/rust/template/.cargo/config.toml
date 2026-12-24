@@ -1,0 +1,5 @@
+# What cargo builds when it is run by hand or by an editor goes next to the scripts, into a
+# folder their .gitignore names. The editor builds the game in a folder of its own.
+
+[build]
+target-dir = "Scripts/___PROJECTNAME___/target"

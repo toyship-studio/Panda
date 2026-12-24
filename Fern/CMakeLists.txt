@@ -141,6 +141,9 @@ list(APPEND SOURCES ${GLOB_RESULT_SOURCES})
 # Fern target
 
 add_library(Fern STATIC "${SOURCES}" "${INCLUDE}")
+# The network layer of Fern is linked into the script library of a game (Bamboo::Net) — a shared
+# library — so the objects are position-independent.
+set_target_properties(Fern PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 target_compile_definitions(Fern PUBLIC GL_SILENCE_DEPRECATION)
 target_compile_definitions(Fern PUBLIC GLES_SILENCE_DEPRECATION)

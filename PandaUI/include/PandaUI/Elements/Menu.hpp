@@ -21,7 +21,7 @@ class Popup;
 // and closes the whole popup).
 // The look of a menu: the popover card, the rows and their highlight, the separators.
 struct MenuAppearance {
-    SurfaceStyle card{ThemeColor::surface, ThemeColor::border}; // the radius and the shadow are the popover elevation
+    LayerStyle card{ThemeColor::surface, ThemeColor::border}; // the radius and the shadow are the popover elevation
     float width = 200.f;
     float padding = Spacing::sm;
     float itemGap = 1.f;
@@ -32,7 +32,7 @@ struct MenuAppearance {
     ThemeColor itemText = ThemeColor::textPrimary;
     ThemeColor itemHighlight = ThemeColor::accent; // the row under the cursor or the keyboard
     ThemeColor itemHighlightedText = Color(0xFFFFFFFF);
-    SurfaceImage itemHighlightImage;
+    LayerImage itemHighlightImage;
     ThemeColor chevron = ThemeColor::textDim; // of a submenu row; the highlighted text color when highlighted
     ThemeColor separator = ThemeColor::borderMed;
     float chevronLong = 3.6f;
@@ -75,6 +75,11 @@ public:
         accessibility.role = "menu";
     }
 
+protected:
+    bool keyDown(KeyEvent &event) override;
+    void didMoveToWindow() override; // the menu of a popup takes the keyboard as it is shown
+    void themeChanged() override;
+
 private:
     class RowBase;
     class MenuItemRow;
@@ -85,9 +90,6 @@ private:
         std::shared_ptr<Menu> menu;
     };
 
-    bool keyDown(KeyEvent &event) override;
-    void contextAttached() override; // the menu of a popup takes the keyboard as it is shown
-    void themeChanged() override;
     void applyAppearance();
     void applyStyle();
     void applyHighlight();

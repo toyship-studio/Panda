@@ -68,6 +68,10 @@ namespace Internal {
     void update(uint32_t maxCompletions, double maxMilliseconds);
     void cancelAllJobs();
     void waitAllJobs();
+
+    // Whether `context` is the context of the work the calling thread is running. A context
+    // lives for that call; the bindings of other languages, which hold it by address, ask.
+    bool isCurrentContext(const Context *context);
 } // namespace Internal
 
 // A group of jobs for bulk cancellation. Cancels its jobs on destruction, so it is
@@ -142,6 +146,15 @@ template<typename TWork>
 JobHandle run(TWork work) {
     return run(JobDesc{}, std::move(work));
 }
+
+// The same as two plain functions: `work` on a worker, then — if given — `complete` on the main
+// thread, between two frames. `work` computes: of the engine it calls only what says it may be
+// called on any thread. A job that was taken back never runs `complete`, and work that runs
+// goes on until it asks its context (`isCanceled`) and returns. What the job computed travels
+// in what the two functions share, and `complete` is let go last: when the job is over — after
+// `work` returned and after `complete` itself ran, or without either — so what the two share is
+// released with it. This is the form the other languages of a project call.
+JobHandle run(JobDesc desc, std::function<void(Context &)> work, std::function<void()> complete = {});
 
 // Cancels all jobs of the module. A work that is already running will finish on its own, but
 // its complete will not be called.

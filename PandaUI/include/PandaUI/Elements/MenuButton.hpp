@@ -23,8 +23,9 @@ public:
 
     void addItem(std::string title, ItemAction action);
     void addSeparator();
-    void clearItems(); // reset the items (the menu is rebuilt on the next opening)
+    void removeAllItems(); // the menu is made anew on the next opening
 
+    void performPrimaryAction() override;
     bool keyDown(KeyEvent &event) override;
 
 private:
@@ -34,7 +35,6 @@ private:
         bool separator;
     };
 
-    void performPrimaryAction() override;
     void openMenu();
 
     std::vector<Entry> m_items;

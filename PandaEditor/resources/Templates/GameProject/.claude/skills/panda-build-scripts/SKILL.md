@@ -1,17 +1,18 @@
 ---
 name: panda-build-scripts
-description: Building and reloading the game's C++ scripts (Scripts/). Use after editing script code.
+description: Building and reloading the game's scripts (Scripts/). Use after editing script code.
 ---
 
 # Building scripts
 
-Scripts are C++ in `Scripts/___PROJECTNAME___/src/`; they are built into a dynamic library that
-the editor loads.
+Scripts are ___LANGUAGE_TITLE___ in `Scripts/___PROJECTNAME___/src/` — the one language of the project;
+they are built into a dynamic library that the editor loads.
 
 ## Workflow
 
-1. Edit the code (the script skeleton and fields — PandaSDK `docs/scripting.md`:
-   the `Script` class, `PANDA_FIELDS_*`, `REGISTER_SCRIPT`).
+1. Edit the code (the script skeleton and its fields in ___LANGUAGE_TITLE___:
+   `Scripts/___PROJECTNAME___/AGENTS.md`; what a script and a field are: PandaSDK
+   `docs/scripting.md`).
 2. Build. With the editor running, call its `build` tool (its MCP server): it builds the
    scripts the way the CMake panel does, answers with the output of cmake — the compiler errors
    are there — and the editor loads the library when the build succeeded. After a source file

@@ -35,11 +35,12 @@ public:
         return true;
     }
 
-private:
+protected:
     bool pointerDown(PointerEvent &event) override;
     bool keyDown(KeyEvent &event) override; // Escape (bubbles up from the focused content) — close
-    void viewDidCalculateLayout() override;
+    void layoutSubviews() override;
 
+private:
     struct SubmenuEntry {
         std::shared_ptr<View> view;
         Rect anchor;

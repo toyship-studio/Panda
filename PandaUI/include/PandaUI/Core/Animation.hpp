@@ -20,7 +20,7 @@ struct TransactionState;
 //
 // A change is made at once — the view is where it goes, takes input there and is laid out there
 // from that moment. Only what is drawn follows by the animation: the frames the layout gave, the
-// offset, the scale, the rotation and the opacity of a view, the colors of its surface, a value
+// offset, the scale, the rotation and the opacity of a view, the colors of its layer, a value
 // of its own (Animated), and the views that came or went (Transition).
 class Animation {
 public:
@@ -257,7 +257,7 @@ private:
 // The changes are made at once, as without it: the views are where they go, are laid out and
 // take input there. What is drawn follows them: a view the layout moved or resized goes from its
 // old frame to the new one; the offset, the scale, the rotation and the opacity of a view, the
-// colors of its surface and a value of its own (Animated) go from what they were; a view that
+// colors of its layer and a value of its own (Animated) go from what they were; a view that
 // was added, removed, shown, hidden or collapsed comes or goes by its transition. A change made
 // while another still moves starts from what is on the screen. The views of every window are
 // served alike, and an animate() inside another shows its changes by its own animation.
@@ -291,8 +291,12 @@ public:
     // Of the animate() or the withoutAnimation() being run; none outside one.
     static Transaction current();
 
-    explicit operator bool() const {
+    // There is one: taken inside an animate() or a withoutAnimation().
+    bool isValid() const {
         return m_state != nullptr;
+    }
+    explicit operator bool() const {
+        return isValid();
     }
     // The changes made in it are shown on their way: not in withoutAnimation(), with the
     // animations off, or by an animation that takes no time.

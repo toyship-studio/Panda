@@ -30,9 +30,9 @@ void ScrollViewSection::addSubviews() {
         scroll->setScrollDirection(ScrollDirection::Vertical);
         scroll->setBackgroundColor(Color(0x00000000));
         scroll->layout().setFlexGrow(1.f);
-        scroll->getContentView()->layout().setFlexDirection(FlexDirection::Column);
-        scroll->getContentView()->layout().setGap(6.f);
-        scroll->getContentView()->layout().setPadding(8.f);
+        scroll->layout().setFlexDirection(FlexDirection::Column);
+        scroll->layout().setGap(6.f);
+        scroll->layout().setPadding(8.f);
         for (int i = 1; i <= 18; ++i) {
             auto row = std::make_shared<ThemedSurface>(SurfaceRole::Control, 6.f);
             row->layout().setHeight(Length::points(30.f));
@@ -42,7 +42,7 @@ void ScrollViewSection::addSubviews() {
             auto label = std::make_shared<Label>("Row " + std::to_string(i));
             label->setFont(Font(Style::BodyFont));
             row->addSubview(label);
-            scroll->addContentSubview(row);
+            scroll->addSubview(row);
         }
         frame->addSubview(scroll);
         example->addContent(frame);
@@ -61,10 +61,10 @@ void ScrollViewSection::addSubviews() {
         auto scroll = std::make_shared<ScrollView>();
         scroll->setSizesToContent(true);
         scroll->setBackgroundColor(Color(0x00000000));
-        scroll->getContentView()->layout().setFlexDirection(FlexDirection::Column);
-        scroll->getContentView()->layout().setGap(6.f);
-        scroll->getContentView()->layout().setPadding(8.f);
-        View *rows = scroll->getContentView().get();
+        scroll->layout().setFlexDirection(FlexDirection::Column);
+        scroll->layout().setGap(6.f);
+        scroll->layout().setPadding(8.f);
+        ScrollView *rows = scroll.get();
         auto addRow = [rows] {
             auto row = std::make_shared<ThemedSurface>(SurfaceRole::Control, 6.f);
             row->layout().setHeight(Length::points(30.f));
@@ -110,15 +110,15 @@ void ScrollViewSection::addSubviews() {
         scroll->setScrollDirection(ScrollDirection::Horizontal);
         scroll->setBackgroundColor(Color(0x00000000));
         scroll->layout().setFlexGrow(1.f);
-        scroll->getContentView()->layout().setFlexDirection(FlexDirection::Row);
-        scroll->getContentView()->layout().setGap(8.f);
-        scroll->getContentView()->layout().setPadding(8.f);
+        scroll->layout().setFlexDirection(FlexDirection::Row);
+        scroll->layout().setGap(8.f);
+        scroll->layout().setPadding(8.f);
         for (int i = 0; i < 16; ++i) {
             auto block = std::make_shared<Panel>();
             block->layout().setSize({60.f, 60.f});
             block->setBackgroundColor(ThemeColor::accent);
-            block->surface().setCornerRadius(6.f);
-            scroll->addContentSubview(block);
+            block->layer().setCornerRadius(6.f);
+            scroll->addSubview(block);
         }
         frame->addSubview(scroll);
         example->addContent(frame);

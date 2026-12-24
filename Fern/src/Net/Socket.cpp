@@ -6,7 +6,9 @@
 
 #if defined(_WIN32)
 #    define WIN32_LEAN_AND_MEAN
-#    define NOMINMAX
+#    ifndef NOMINMAX
+#        define NOMINMAX // mingw's libstdc++ defines it already
+#    endif
 #    include <winsock2.h>
 #    include <ws2tcpip.h>
 #else
@@ -45,9 +47,12 @@ namespace {
     void closeSocket(SocketType socket) {
         closesocket(socket);
     }
-    bool setNonBlocking(SocketType socket) {
+    void setNonBlocking(SocketType socket) {
         u_long one = 1;
-        return ioctlsocket(socket, FIONBIO, &one) == 0;
+        ioctlsocket(socket, FIONBIO, &one);
+    }
+    void setNotInherited(SocketType socket) {
+        SetHandleInformation(reinterpret_cast<HANDLE>(socket), HANDLE_FLAG_INHERIT, 0);
     }
 #else
     using SocketType = int;
@@ -73,11 +78,21 @@ namespace {
     void closeSocket(SocketType socket) {
         ::close(socket);
     }
-    bool setNonBlocking(SocketType socket) {
+    void setNonBlocking(SocketType socket) {
         const int flags = fcntl(socket, F_GETFL, 0);
-        return flags >= 0 && fcntl(socket, F_SETFL, flags | O_NONBLOCK) == 0;
+        if (flags >= 0) { fcntl(socket, F_SETFL, flags | O_NONBLOCK); }
+    }
+    void setNotInherited(SocketType socket) {
+        fcntl(socket, F_SETFD, FD_CLOEXEC);
     }
 #endif
+
+    // Every socket of the module: it never blocks, and it is this process's alone — a program the
+    // process starts (a build, a game) would hold the port or the connection after it is closed here.
+    void prepare(SocketType socket) {
+        setNonBlocking(socket);
+        setNotInherited(socket);
+    }
 
     SocketType toSocket(intptr_t handle) {
         return static_cast<SocketType>(handle);
@@ -493,7 +508,7 @@ UdpSocket UdpSocket::bind(const Address &local, bool broadcast, Error *error) {
         if (error) { *error = mapError(lastError()); }
         return result;
     }
-    setNonBlocking(socket);
+    prepare(socket);
     if (local.family == Address::Family::IPv6) { setOption(socket, IPPROTO_IPV6, IPV6_V6ONLY, 0); }
     if (broadcast) { setOption(socket, SOL_SOCKET, SO_BROADCAST, 1); }
     sockaddr_storage storage{};
@@ -607,7 +622,7 @@ TcpStream TcpStream::connect(const Address &remote, Error *error) {
         if (error) { *error = stream.m_error; }
         return stream;
     }
-    setNonBlocking(socket);
+    prepare(socket);
     setStreamOptions(socket);
     sockaddr_storage storage{};
     const SockLen length = toSockaddr(remote, storage);
@@ -673,7 +688,11 @@ std::vector<uint8_t> TcpStream::receive(size_t maxBytes) {
             result.insert(result.end(), buffer.begin(), buffer.begin() + received);
             continue;
         }
-        if (received == 0) { // the peer ended the stream: what arrived before is returned, the state is Closed
+        if (received == 0) {
+            // The peer ended its half of the stream, and may still wait for an answer. The end is
+            // taken once there is nothing left to say: the owner has what arrived before it (it
+            // asks again), and what is queued has left.
+            if (!result.empty() || pendingSendBytes() > 0) { break; }
             closeSocket(toSocket(m_socket));
             m_socket = -1;
             m_state = State::Closed;
@@ -795,7 +814,7 @@ TcpListener TcpListener::bind(const Address &local, Error *error, int backlog) {
         if (error) { *error = mapError(lastError()); }
         return listener;
     }
-    setNonBlocking(socket);
+    prepare(socket);
 #if !defined(_WIN32)
     setOption(socket, SOL_SOCKET, SO_REUSEADDR, 1); // a server restarts on its port while old connections linger in TIME_WAIT
 #endif
@@ -823,7 +842,7 @@ std::optional<TcpStream> TcpListener::accept() {
     SockLen length = sizeof(storage);
     const SocketType socket = ::accept(toSocket(m_socket), reinterpret_cast<sockaddr *>(&storage), &length);
     if (socket == kInvalidSocket) { return std::nullopt; } // nothing waits, or the peer left before accept
-    setNonBlocking(socket);
+    prepare(socket);
     setStreamOptions(socket);
     TcpStream stream;
     stream.m_socket = fromSocket(socket);

@@ -5,31 +5,30 @@
 
 namespace PandaUI {
 
+// How a picture is placed in the view (the content modes of a UIImageView): stretched to its
+// size, scaled to fit inside it or to cover it with its proportions kept, or as it is at the center.
 enum class ImageContentMode {
-    Stretch,
-    Fit,
-    Fill,
+    ScaleToFill,
+    ScaleAspectFit,
+    ScaleAspectFill,
     Center,
 };
 
 class ImageView : public View {
 public:
     ImageView();
-    explicit ImageView(TextureHandle texture);
+    explicit ImageView(TextureHandle image);
 
-    // measure-leaf (intrinsic size → Yoga measure function): children are not allowed — forbidden
-    // at compile time (otherwise Yoga crashes at runtime). Accessories/icons go into a wrapper
-    // container.
-    void addSubview(std::shared_ptr<View>) = delete;
-    void insertSubview(std::shared_ptr<View>, size_t) = delete;
-
-    void setTexture(TextureHandle texture);
-    TextureHandle getTexture() const {
-        return m_texture;
+    // The picture: a texture of the renderer (the image of a UIImageView).
+    void setImage(TextureHandle image);
+    TextureHandle getImage() const {
+        return m_image;
     }
-    void setTintColor(ThemeColor color); // a token follows the theme (icons are white masks tinted here)
-    Color getTintColor() const {
-        return m_tintColor.resolve();
+    // What the picture is multiplied by (the tintColor of UIKit): white leaves it as it is, a
+    // token follows the theme — icons are white masks tinted here.
+    void setTintColor(ThemeColor color);
+    const ThemeColor &getTintColor() const {
+        return m_tintColor;
     }
     void setContentMode(ImageContentMode contentMode);
     ImageContentMode getContentMode() const {
@@ -37,17 +36,19 @@ public:
     }
     // Vertical UV flip: render-to-texture (FBO) usually arrives flipped in Y — the scene viewport
     // sets true so that the frame is "right side up".
-    void setFlipVertical(bool flip);
+    void setFlippedVertical(bool flip);
     bool isFlippedVertical() const {
         return m_flipVertical;
     }
 
+    // The size of the picture, in points.
+    Size intrinsicContentSize() const override;
+
 protected:
-    Size intrinsicContentSize(Size availableSize) const override;
-    void draw(Rect frame) override;
+    void draw(Rect bounds) override;
 
 private:
-    TextureHandle m_texture;
+    TextureHandle m_image;
     ThemeColor m_tintColor;
     ImageContentMode m_contentMode;
     bool m_flipVertical = false;

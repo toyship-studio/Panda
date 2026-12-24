@@ -26,7 +26,7 @@ namespace {
             setCursor(Cursor::PointingHand);
             layout().setPadding(Edge::Horizontal, 12.f);
             layout().setPadding(Edge::Vertical, 7.f);
-            surface().setCornerRadius(6.f);
+            layer().setCornerRadius(6.f);
             setBackgroundColor(ThemeColor::control);
 
             auto labelView = std::make_shared<Label>(m_label);
@@ -57,8 +57,8 @@ namespace {
             layout().setFlexGrow(1.f);
             layout().setFlexShrink(1.f);
             layout().setMinHeight(Length::points(200.f));
-            surface().setCornerRadius(8.f);
-            surface().setBorderWidth(1.f);
+            layer().setCornerRadius(8.f);
+            layer().setBorderWidth(1.f);
 
             auto titleLabel = std::make_shared<Label>(std::move(title));
             titleLabel->setFont(Font(17.f));
@@ -115,7 +115,7 @@ namespace {
         void applyStyle() {
             const Theme &t = Theme::current();
             setBackgroundColor(m_dropHovered ? t.controlHover : t.surfaceVariant);
-            surface().setBorderColor(m_dropHovered ? t.accent : t.border);
+            layer().setBorderColor(m_dropHovered ? t.accent : t.border);
         }
         void rebuild() {
             m_list->removeAllSubviews();

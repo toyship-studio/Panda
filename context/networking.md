@@ -119,14 +119,18 @@ handle on a thread of the client). Foundation has `Hash/Sha256.hpp`, PandaAsync 
 - The resume validator (the ETag, or Last-Modified) is kept in `<path>.part.validator`; a server
   that answers 200 to a Range request restarts the file from the first byte. A broken transfer
   keeps the `.part` for a resume; an integrity or size failure deletes it.
+- The total timeout is kept in one place for every platform: the launch thread of the client
+  (`Client::Impl::runLauncher`) sleeps until the nearest deadline of a running transfer, records
+  `Timeout` on a transfer whose time is over and tells the backend to end it — whether the server
+  sends bytes or nothing at all. The stacks of the systems keep only the connect and the idle time.
 - Platform notes: on Apple platforms the idle timeout covers connecting too (NSURLSession has one
-  request timeout); the total timeout is enforced by the transfer as bytes arrive, so a silent
-  connection ends by the idle timeout. The default User-Agent of Fern is `Fern (<os>; <arch>)`;
-  the editor passes `PandaEngine/<version> (<os>; <arch>)` in `ClientDesc`.
+  request timeout). The default User-Agent of Fern is `Fern (<os>; <arch>)`; the editor passes
+  `PandaEngine/<version> (<os>; <arch>)` in `ClientDesc`.
 - `FernNetSmoke` (`Fern/Smoke/NetSmoke.cpp`, `scripts/fern_net_run_smoke.*`): SHA-256 known
   answers, a request into memory, a 404, a POST, a download broken after 300000 bytes and its resume
   with the Range and If-Range headers and the hash check, an integrity failure, cancellation, the
-  refused `http://` address, the destructor with a request in flight. CI builds it on every
+  total timeout against a server that trickles bytes and one that sends none, the refused `http://`
+  address, the destructor with a request in flight. CI builds it on every
   platform and runs it in the macOS job. Linux builds need `libcurl4-openssl-dev`; the editor and
   the games on Linux need `libcurl4` at run time (the SDK config links `curl`, and `winhttp` on
   Windows).
@@ -178,15 +182,21 @@ Winsock 2 (the differences are a few lines, unlike the HTTP stacks).
   `receive` (the next datagram, or nothing), `localAddress` (the port after bind(0)).
   `TcpStream::connect(remote, &error)` starts a non-blocking connect; `state()` polls it (`poll` on
   POSIX, `select` with the exception set on Windows, then `SO_ERROR`), `send` queues and flushes
-  what the system takes, `receive` returns what has arrived (the peer's end of the stream makes it
-  `Closed` with `Error::None`), `update` flushes for an owner that only sends; `close` ends it.
+  what the system takes, `receive` returns what has arrived, `update` flushes for an owner that
+  only sends; `close` ends it. The peer's end of the stream makes it `Closed` with `Error::None`,
+  and the end is taken last: by a `receive` that has nothing else to give and nothing queued to
+  send. So a peer that ends its half right after a request gets the answer — of an owner that
+  answers before it reads again (the MCP server reads the next request once the answer to the
+  last one has left).
   `TcpListener::bind(local, &error, backlog)`, `accept` (a `Connected` stream, or nothing).
 - Rules: a stream's send queue over 4 MB closes it with `TooLarge` (a peer that does not read is
   gone). `TCP_NODELAY` is on by default (small game messages leave at once; `setNoDelay(false)`
   for bulk). An IPv6 socket is dual stack (`IPV6_V6ONLY` off); an IPv4 peer of it is reported as
   IPv4 (the mapped address is unmapped), an IPv4 destination through it goes mapped, an IPv6
   destination through an IPv4 socket is refused. `SO_NOSIGPIPE` / `MSG_NOSIGNAL`: a send to a
-  closed peer is an error, never a signal. `SO_REUSEADDR` on POSIX listeners (a server restarts
+  closed peer is an error, never a signal. No socket is inherited by a program the process starts
+  (`FD_CLOEXEC`, `HANDLE_FLAG_INHERIT` off): a game the editor started does not hold the port of
+  an editor that is gone. `SO_REUSEADDR` on POSIX listeners (a server restarts
   on its port during TIME_WAIT; on Windows the flag means something else and is not set).
   Winsock is started lazily, once per process, by the first socket call.
 - Errors map from the system's: `AddressInUse`, `ConnectionRefused`, `Timeout`, `InvalidAddress`

@@ -97,19 +97,19 @@ void EntityEditorView::addSubviews() {
     m_body = std::make_shared<ScrollView>();
     m_body->setScrollDirection(ScrollDirection::Vertical);
     m_body->layout().setFlexGrow(1.f);
-    m_body->getContentView()->layout().setFlexDirection(FlexDirection::Column);
-    m_body->getContentView()->layout().setPadding(Edge::Horizontal, 4.f);
-    m_body->getContentView()->layout().setPadding(Edge::Vertical, 0.f);
-    m_body->getContentView()->layout().setGap(0.f);
+    m_body->layout().setFlexDirection(FlexDirection::Column);
+    m_body->layout().setPadding(Edge::Horizontal, 4.f);
+    m_body->layout().setPadding(Edge::Vertical, 0.f);
+    m_body->layout().setGap(0.f);
     addSubview(m_body);
 
     m_name = std::make_shared<TextField>();
-    m_name->setAccessibilityId("name"); // what a UI test finds the parts of the form by
+    m_name->setAccessibilityIdentifier("name"); // what a UI test finds the parts of the form by
     m_name->layout().setFlexGrow(1.f);
     // Static is a tag on the entity (not a component section): a flag next to the name, as in Unity.
     m_staticLabel = std::make_shared<Label>("Static");
-    m_static = std::make_shared<Toggle>();
-    m_static->setAccessibilityId("static");
+    m_static = std::make_shared<Switch>();
+    m_static->setAccessibilityIdentifier("static");
     auto nameRow = std::make_shared<Panel>();
     nameRow->setBackgroundColor(Color(0x00000000));
     nameRow->layout().setFlexDirection(FlexDirection::Row);
@@ -120,12 +120,12 @@ void EntityEditorView::addSubviews() {
     nameRow->addSubview(m_name);
     nameRow->addSubview(m_staticLabel);
     nameRow->addSubview(m_static);
-    m_body->addContentSubview(nameRow);
+    m_body->addSubview(nameRow);
     // A part of an instance of a world says so here (rebuildInstanceStrip).
     m_instanceStrip = std::make_shared<Panel>();
-    m_instanceStrip->setAccessibilityId("instance");
+    m_instanceStrip->setAccessibilityIdentifier("instance");
     m_instanceStrip->setBackgroundColor(ThemeColor::accentSoft);
-    m_instanceStrip->surface().setCornerRadius(Radius::sm);
+    m_instanceStrip->layer().setCornerRadius(Radius::sm);
     m_instanceStrip->layout().setFlexDirection(FlexDirection::Column);
     m_instanceStrip->layout().setGap(4.f);
     m_instanceStrip->layout().setPadding(Edge::Horizontal, 8.f);
@@ -133,11 +133,11 @@ void EntityEditorView::addSubviews() {
     m_instanceStrip->layout().setMargin(Edge::Horizontal, 4.f);
     m_instanceStrip->layout().setMargin(Edge::Bottom, 6.f);
     m_instanceStrip->setCollapsed(true);
-    m_body->addContentSubview(m_instanceStrip);
-    m_body->addContentSubview(makeThinDivider());
+    m_body->addSubview(m_instanceStrip);
+    m_body->addSubview(makeThinDivider());
 
     auto transform = std::make_shared<CollapsibleSection>("TRANSFORM");
-    transform->setAccessibilityId("Transform"); // a section goes by the name of its component, not by its caps
+    transform->setAccessibilityIdentifier("Transform"); // a section goes by the name of its component, not by its caps
     styleComponentSection(*transform);
     m_position = std::make_shared<Vector3Field>();
     m_positionRow = std::make_shared<PropertyRow>("Position", m_position);
@@ -149,20 +149,20 @@ void EntityEditorView::addSubviews() {
     m_scale->setResetValue(1.f);
     m_scaleRow = std::make_shared<PropertyRow>("Scale", m_scale);
     transform->addContent(m_scaleRow);
-    m_body->addContentSubview(transform);
+    m_body->addSubview(transform);
 
     m_componentsContainer = std::make_shared<Panel>();
     m_componentsContainer->setBackgroundColor(Color(0x00000000));
     m_componentsContainer->layout().setFlexDirection(FlexDirection::Column);
     m_componentsContainer->layout().setGap(0.f);
-    m_body->addContentSubview(m_componentsContainer);
+    m_body->addSubview(m_componentsContainer);
 
     m_addComponent = std::make_shared<Button>("Add Component");
     m_addComponent->setStyle(ButtonStyle::AccentOutline);
     m_addComponent->setOnClick([this](Button &) { openAddComponent(); });
     m_addComponent->layout().setAlignSelf(Align::Center);
     m_addComponent->layout().setMargin(Edge::Top, 8.f);
-    m_body->addContentSubview(m_addComponent);
+    m_body->addSubview(m_addComponent);
 
     /* --- Empty state --- */
     m_placeholder = std::make_shared<Panel>();
@@ -184,7 +184,7 @@ void EntityEditorView::wireEditing() {
     m_name->setOnSubmit([this](TextField &f) {
         if (!m_binding) { m_output->entityDidEditName(f.getText()); }
     });
-    m_static->setOnValueChanged([this](Toggle &t) {
+    m_static->setOnValueChanged([this](Switch &t) {
         if (!m_binding) { m_output->entityDidSetStatic(t.isOn()); }
     });
     m_position->setOnValueChanged([this](Vector3Field &f) {
@@ -310,8 +310,8 @@ namespace {
     // The sign at the start of a line of the strip: what the line is about.
     std::shared_ptr<ImageView> makeStripSign(const char *icon) {
         auto sign = std::make_shared<ImageView>();
-        sign->setContentMode(ImageContentMode::Fit);
-        sign->setTexture(icons().get(icon));
+        sign->setContentMode(ImageContentMode::ScaleAspectFit);
+        sign->setImage(icons().get(icon));
         sign->setTintColor(ThemeColor::accentText);
         sign->layout().setSize({Ic::RowSize, Ic::RowSize});
         sign->layout().setFlexShrink(0.f);
@@ -324,7 +324,7 @@ namespace {
     ) {
         auto button = makeFormButton(title, style, std::move(onClick));
         button->setTooltip(tooltip);
-        button->setAccessibilityId(id);
+        button->setAccessibilityIdentifier(id);
         button->layout().setFlexShrink(0.f);
         return button;
     }
@@ -492,7 +492,7 @@ void EntityEditorView::rebuildInstanceStrip() {
         Panda::Entity instance = primary.getWorld()->getById(m_addedTo);
         const std::string into = handler != nullptr ? handler->getAssetName(Panda::Instances::worldOf(instance)) : "its world";
         auto line = makeStripRow();
-        line->setAccessibilityId("addition");
+        line->setAccessibilityIdentifier("addition");
         line->addSubview(makeStripSign(Ic::Plus));
         line->addSubview(makeStripText("Added to"));
         const Panda::UUID instanceId = m_addedTo;
@@ -521,7 +521,7 @@ void EntityEditorView::rebuildInstanceStrip() {
     title->addSubview(makeStripSign(Ic::Instance));
     auto open = makeStripLink(placed, [this] { later([this] { m_output->entityDidOpenWorld(); }); });
     open->setTooltip("Open the world");
-    open->setAccessibilityId("open");
+    open->setAccessibilityIdentifier("open");
     title->addSubview(open);
     if (!isRoot) {
         title->addSubview(makeStripText("in"));
@@ -541,7 +541,7 @@ void EntityEditorView::rebuildInstanceStrip() {
             : count == 1 ? "1 entity differs from its world"
                          : std::to_string(count) + " entities differ from its world"
         );
-        text->setAccessibilityId("differs");
+        text->setAccessibilityIdentifier("differs");
         text->layout().setFlexGrow(1.f);
         state->addSubview(text);
         const char *revertTip = isRoot ? "The instance as its world has it" : "The entity as its world has it";
@@ -658,7 +658,7 @@ EntityEditorView::buildComponentSection(const ComponentInspector &inspector, Pan
     std::string title = inspector.displayName;
     for (char &c : title) { c = static_cast<char>(std::toupper(static_cast<unsigned char>(c))); }
     auto section = std::make_shared<CollapsibleSection>(title);
-    section->setAccessibilityId(inspector.displayName);
+    section->setAccessibilityIdentifier(inspector.displayName);
     styleComponentSection(*section);
     const std::string component = inspector.component;
     addComponentHeaderMenu(
@@ -757,8 +757,13 @@ std::shared_ptr<CollapsibleSection> EntityEditorView::buildScriptSection(Panda::
     } else if (script.getFields().empty()) {
         section->addContent(makeFormHint("No published fields. PANDA_FIELD(member) in the class shows a member here."));
     }
+    std::string waiting; // values of fields the next build of the scripts is to have
     for (Panda::ScriptField &field : script.getFields()) {
         const std::string name = field.name;
+        if (!field.inBuild) {
+            waiting += (waiting.empty() ? "" : ", ") + name;
+            continue;
+        }
         if (field.isList()) {
             // The rows of a list reach the value through the world: they outlive an edit of
             // another row, and an edit of the list itself is applied after the click is over.
@@ -786,10 +791,11 @@ std::shared_ptr<CollapsibleSection> EntityEditorView::buildScriptSection(Panda::
         // The label is the name of the C++ field made readable; the name itself is the tooltip.
         auto row = std::make_shared<PropertyRow>(humanizeIdentifier(name), editor);
         row->setHelp(name);
-        row->setAccessibilityId(name); // a UI test finds the row by the name of the field in the class
+        row->setAccessibilityIdentifier(name); // a UI test finds the row by the name of the field in the class
         row->setField(name);           // under scripts/<Class>/scriptFields of the component
         section->addContent(row);
     }
+    if (!waiting.empty()) { section->addContent(makeFormHint("Kept until the scripts are built: " + waiting + ".")); }
     // What the instance differs in from its world here: the fields of this script.
     m_markedSections.push_back({"scriptListComponent", "scripts/" + script.getName() + "/scriptFields", section.get(), nullptr});
     // Where the class is written: the file that registers it, opened in the external editor.

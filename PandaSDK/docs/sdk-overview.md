@@ -49,13 +49,36 @@ Scripts talk to the engine through a stable ABI — the editor and SDK versions 
 - `Math.hpp`, `Logger.hpp` (`LOG_INFO/...`), `Allocator.hpp`, `Base.hpp`.
 - `ApplicationAPI.hpp` — the application (time, quit, etc.).
 
+## The other languages
+
+A project is written in C++ unless its `"language"` says otherwise (`docs/scripting.md`, "The
+language of a project"). What a package holds for the other languages is there only in an SDK
+that was packaged with them:
+
+- `languages/<id>/` — a folder a language: `language.json` (what the editor shows of it and
+  looks for), `language.cmake` (how its scripts are built) and `template/` (what a new project
+  in the language is given besides the files of every project). The editor offers the
+  languages it finds here.
+- `include/CBamboo/`, `include/CPandaUI/` and the libraries of these names — the game API and
+  the interface in the form of C: every language but C++ calls the engine through them. A
+  project in C includes `<PandaScript.h>` (`languages/c/include/`), which brings both.
+- `bindings/swift/` — the modules `Bamboo` and `PandaUI` of Swift; `bindings/rust/` — the
+  crates `bamboo` and `pandaui` of Rust. Both come as sources, compiled by the build of a
+  project. A language that reads the headers of C itself has nothing here: the module `panda`
+  of Zig is a file of `languages/zig/`.
+- `bindings/Bamboo.api.json`, `bindings/PandaUI.api.json` — the description of the API all of
+  them are written from: what another language starts from.
+
 ## Related documentation
 
 - `docs/world-format.md` — the `.world` format (edited as text).
 - `docs/assets.md` — the asset registry, `.mat`, import.
-- `docs/scripting.md` — scripts, fields, the manifest, building.
+- `docs/scripting.md` — scripts, fields, the manifest, building; `docs/scripting-c.md`,
+  `docs/scripting-swift.md`, `docs/scripting-rust.md`, `docs/scripting-zig.md` — the same in the
+  other languages of a project.
 - `docs/net.md` — networking from scripts: HTTP, TCP, UDP.
-- `docs/ui.md` — the UI of a game: fonts, appearances, images and the surface of a view.
+- `docs/ui.md` — the UI of a game: a screen, a view of one's own, and the look — fonts,
+  appearances, images and the layer of a view.
 - `docs/modules/` — writing an engine module: the layout and the build, the registries page by
   page, the editor and SDK parts, data compatibility, the tests, a checklist, the samples.
 

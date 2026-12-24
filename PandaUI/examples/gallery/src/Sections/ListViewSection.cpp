@@ -17,8 +17,8 @@ namespace {
     void configureBox(View &view) {
         view.layout().setWidth(Length::points(360.f));
         view.layout().setHeight(Length::points(200.f));
-        view.surface().setCornerRadius(Radius::md);
-        view.surface().setBorderWidth(1.f);
+        view.layer().setCornerRadius(Radius::md);
+        view.layer().setBorderWidth(1.f);
     }
 }
 
@@ -99,7 +99,7 @@ void ListViewSection::setupStyle() {
     for (ListView *list : {m_single.get(), m_multi.get()}) {
         if (!list) { continue; }
         list->setBackgroundColor(t.surfaceVariant);
-        list->surface().setBorderColor(t.border);
+        list->layer().setBorderColor(t.border);
     }
 }
 

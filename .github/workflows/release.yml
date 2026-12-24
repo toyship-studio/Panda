@@ -13,6 +13,10 @@ on:
         description: "Release notes (Markdown) for the manifest and the panda-builds release"
         required: false
         default: ""
+      languages:
+        description: "Languages of a project besides C++ in the SDK: all, or a list as c;swift. Empty: C++ alone"
+        required: false
+        default: ""
 
 # A release in progress is never cancelled by the next one: its files may already be uploading.
 concurrency:
@@ -25,6 +29,9 @@ permissions:
 env:
   PANDA_CHANNEL: preview
   PANDA_BUILD_PARALLEL: 4
+  # Read by scripts/build_panda_sdk_release (context/bindings.md): the editor offers a new project
+  # the languages its SDK was packaged with.
+  PANDA_SDK_LANGUAGES: ${{ inputs.languages }}
 
 jobs:
   macos:
@@ -151,6 +158,10 @@ jobs:
           mkdir -p /opt/cmake
           tar -xzf cmake.tar.gz -C /opt/cmake --strip-components=1
           echo "/opt/cmake/bin" >> "$GITHUB_PATH"
+      - name: Install Clang for the languages
+        # It reads the headers for the description of the API; the engine is built by GCC as before.
+        if: env.PANDA_SDK_LANGUAGES != ''
+        run: apt-get install -y --no-install-recommends clang-15
       - uses: actions/checkout@v4
       - name: Cache the shader tools
         uses: actions/cache@v4

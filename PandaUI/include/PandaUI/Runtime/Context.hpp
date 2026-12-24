@@ -40,7 +40,8 @@ public:
     void setSafeAreaInsets(EdgeInsets insets);
     // Makes the frames the views have asked for, now and not at the next update. Inside
     // animate() the views go to them by its animation; inside withoutAnimation() they are there
-    // at once (Core/Animation.hpp).
+    // at once (Core/Animation.hpp). A view that places something by hand when it is laid out
+    // (View::layoutSubviews) asks for one more pass, which is made here as well.
     void layoutIfNeeded();
     // Something is still on its way, or an animate() waits to be told it is over: a host that
     // updates its window only when something happens goes on updating it.
@@ -57,8 +58,9 @@ public:
     bool needsRedraw() const {
         return m_needsRedraw;
     }
-    // The pointer and the scroll as the host has them: positions in the points of the window. A
-    // view is handed each in the coordinates it works in (View::convertFromWindow).
+    // The pointer and the scroll as the host has them: positions in the points of the window. The
+    // views get them as they are; each asks for the place in its own coordinates
+    // (PointerEvent::locationInView).
     bool handlePointerDown(PointerEvent event);
     bool handlePointerUp(PointerEvent event);
     bool handlePointerMove(PointerEvent event);
@@ -125,7 +127,7 @@ public:
     Size getDpiScale() const {
         return m_dpiScale;
     }
-    Size getViewportSize() {
+    Size getViewportSize() const {
         return m_viewportSize;
     }
     EdgeInsets getSafeAreaInsets() const {
@@ -137,21 +139,21 @@ public:
         return std::make_shared<T>(std::forward<Args>(args)...);
     }
 
-    std::shared_ptr<View> getRootView() {
+    std::shared_ptr<View> getRootView() const {
         return m_rootView;
     }
 
-    // Overlay layer: drawn on top of root and hit-tested first (popup / menu / tooltip).
+    // An overlay: drawn on top of root and hit-tested first (popup / menu / tooltip).
     // Removal is deferred — it is safe to call from an event handler of the overlay itself.
     void addOverlay(std::shared_ptr<View> overlay);
     void requestRemoveOverlay(View *overlay);
     // Overlays lying above the given one (bottom to top): a modal removes its popups when it closes.
     std::vector<View *> overlaysAbove(View *overlay) const;
-    // Everything the window shows, the lowest first: the root view, the overlays (popups, menus,
-    // modals), the passive layers (the tooltip, the caption of a drag). What lies higher takes the
-    // pointer first; a passive layer takes none.
-    std::vector<View *> layers() const;
-    // The view a press at the point reaches: the innermost one of the topmost layer there.
+    // Everything the window shows, the lowest first (the subviews of a UIWindow): the root view,
+    // the overlays (popups, menus, modals), the passive overlays (the tooltip, the caption of a
+    // drag). What lies higher takes the pointer first; a passive overlay takes none.
+    std::vector<View *> subviews() const;
+    // The view a press at the point reaches: the innermost one of the topmost of them there.
     View *viewAt(Point position) {
         return hitTest(position);
     }
@@ -172,6 +174,8 @@ public:
 
     void setRootView(std::shared_ptr<View> view);
 
+    // What a view draws with, inside its draw. Asked for at each draw and not kept: it is the
+    // renderer of the window, and the list a view on its way out is drawn into while that is taken.
     UIRenderer &getRenderer();
     const DrawList &getDrawList() const;
     // Single point for working with fonts: family × weight. Sans Regular is the base and the last
@@ -200,6 +204,9 @@ public:
     static bool hasCurrent() {
         return s_current != nullptr;
     }
+    // Whether a context is at the address: what holds one it does not own — a window may be
+    // closed under it — asks before it calls (the bindings of other languages do).
+    static bool isAlive(const Context *context);
     static void forgetViewInAllContexts(View *view);
 
 private:
@@ -211,7 +218,8 @@ private:
         // (View::takesTouch) — once it moved past the slop, or at the down when one took it.
         View *hit = nullptr;
         Point downPosition;
-        bool pressed = false; // the context saw it come down
+        double downTime = 0.0; // PointerEvent::timestamp of the down
+        bool pressed = false;  // the context saw it come down
         bool offered = false;
         bool taken = false;    // a view took the finger (a scroll, a long press, a menu): no press of what is under it
         bool consumed = false; // it asked for a menu: its moves and its release go nowhere
@@ -249,10 +257,10 @@ private:
     void updateTooltip(double deltaTime);
     void hideTooltip();
     View *resolveTooltipTarget(View *view) const;
-    // A passive layer: a view of the size of the window drawn above the overlays, which takes no
+    // A passive overlay: a view of the size of the window drawn above the overlays, which takes no
     // pointer — the tooltip, the caption of a drag. The latest lies on top.
-    void addPassiveLayer(std::shared_ptr<View> layer);
-    void removePassiveLayer(View *layer);
+    void addPassiveOverlay(std::shared_ptr<View> overlay);
+    void removePassiveOverlay(View *overlay);
     View *hitTest(Point position);
     View *focusTargetFor(View *target) const;
     // The caret of the focused text is not cut by a view above it that clips.
@@ -267,6 +275,10 @@ private:
     // (View::longPress), and asks for a menu when no view takes it (View::contextMenu).
     void updateHeldTouches(double deltaTime);
     void holdTouch(int pointerId);
+    // The moment of an event whose host does not know it: the clock of the context.
+    void stamp(double &timestamp) const {
+        if (timestamp <= 0.0) { timestamp = m_clock; }
+    }
     // Which press of a chain this one is: counts it and returns the count.
     int countClick(const PointerEvent &event);
     bool dispatchContextMenu(View *target, PointerEvent &event); // true — a view answered
@@ -305,7 +317,11 @@ private:
     std::unordered_map<int, PointerState> m_touchPointers;
     bool m_needsRedraw = true;
     bool m_revealsCaret = false;
+    // The passes of one layout, while views ask for another: ones that never agree go on in the
+    // next update.
+    static constexpr int LAYOUT_PASSES = 16;
     bool m_isLayingOut = false;
+    uint32_t m_layoutNumber = 0; // of the layout being made: a view knows the one it came in (View::enteredNow)
     bool m_isRendering = false;
     bool m_hoverIsStale = false; // a layout was made since the hover was last looked for
     uint64_t m_layoutPassCount = 0;
@@ -315,9 +331,9 @@ private:
     std::vector<std::function<void()>> m_deferredTasks; // one-shot tick-start tasks (postDeferred)
     std::vector<FocusScope> m_focusScopes;                          // focus scopes of the open popups
     std::function<bool(const KeyEvent &)> m_unhandledKeyDownHandler; // accelerators / hotkeys
-    std::vector<std::shared_ptr<View>> m_passiveLayers;              // addPassiveLayer
+    std::vector<std::shared_ptr<View>> m_passiveOverlays;            // addPassiveOverlay
     // Tooltip: the hover target (with a non-empty tooltip), the accumulated hover time and
-    // the shown bubble (a passive layer).
+    // the shown bubble (a passive overlay).
     View *m_tooltipTargetView = nullptr;
     double m_tooltipElapsed = 0.0;
     std::shared_ptr<View> m_tooltipView;
@@ -337,6 +353,7 @@ private:
     int m_clickCount = 0;
 
     friend class View;
+    friend struct ViewInternal;
     friend class DragSession;
     friend class Animator;
 };

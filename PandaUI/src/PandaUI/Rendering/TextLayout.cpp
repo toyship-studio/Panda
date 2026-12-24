@@ -258,7 +258,7 @@ TextLayoutResult TextLayout::layout(const FontAtlas &font, std::string_view text
 
     for (size_t index = 0; index < visibleLineCount; ++index) {
         const bool shouldEllipsize = result.didTruncate && index == visibleLineCount - 1 &&
-                                     options.overflowMode == TextOverflowMode::TailEllipsis;
+                                     options.lineBreakMode == LineBreakMode::ByTruncatingTail;
         addLine(
             result,
             shouldEllipsize ? makeEllipsizedLine(font, text, runs, slices[index], maxWidth, lineHeight, fontSize, options.letterSpacing)

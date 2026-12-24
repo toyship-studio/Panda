@@ -1,0 +1,104 @@
+name: Languages
+
+# The languages a project may be written in besides C++ (context/bindings.md): a rule for every
+# signature of PandaUI and Bamboo, generated layers that compile and work, an SDK packaged with
+# every language. It runs when something it is made of changed; the ordinary build is ci.yml.
+
+on:
+  pull_request:
+    paths:
+      - "PandaUI/**"
+      - "PandaSDK/**"
+      - "Modules/**"
+      - "PandaRuntime/**"
+      - "CMakeLists.txt"
+      - "cmake/**"
+      - "scripts/build_panda_sdk*"
+      - ".github/workflows/languages.yml"
+      - "!**/*.md"
+  push:
+    branches: [main]
+    paths:
+      - "PandaUI/**"
+      - "PandaSDK/**"
+      - "Modules/**"
+      - "PandaRuntime/**"
+      - "CMakeLists.txt"
+      - "cmake/**"
+      - "scripts/build_panda_sdk*"
+      - ".github/workflows/languages.yml"
+      - "!**/*.md"
+  workflow_dispatch:
+
+concurrency:
+  group: languages-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS (the bindings, the SDK with every language)
+    # Swift 6.2, which the module of PandaUI is written for, comes with Xcode 26.
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the bindings of PandaUI
+        # The rules, the generators, the C ABI, Swift and Rust; the last check opens a window.
+        run: python3 PandaUI/bindings/check.py --work "$RUNNER_TEMP/bindings"
+      - name: Cache the shader tools
+        uses: actions/cache@v4
+        with:
+          path: Vendor/tools
+          key: shader-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/fetch_shader_tools.sh') }}
+      - name: Fetch the shader tools
+        run: sh scripts/fetch_shader_tools.sh
+      - name: Package the SDK with every language
+        run: bash scripts/build_panda_sdk_release.sh
+        env:
+          PANDA_SDK_LANGUAGES: all
+          PANDA_SDK_IOS: 0
+          PANDA_BUILD_PARALLEL: 4
+
+  windows:
+    name: Windows (the SDK with every language)
+    # By the button alone until it has passed once: nothing of the languages was ever built by MSVC,
+    # and a change is not to be judged by that.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-2022
+    timeout-minutes: 120
+    env:
+      MSBUILDDISABLENODEREUSE: 1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the shader tools
+        uses: actions/cache@v4
+        with:
+          path: Vendor/tools
+          key: shader-tools-${{ runner.os }}-${{ hashFiles('scripts/fetch_shader_tools.ps1') }}
+      - name: Fetch the shader tools
+        shell: pwsh
+        run: scripts/fetch_shader_tools.ps1
+      - name: Package the SDK with every language
+        # The runner has no Swift: its modules are packaged as they are written, and not compiled.
+        shell: pwsh
+        run: scripts/build_panda_sdk_release.ps1 -Generator VisualStudio
+        env:
+          PANDA_SDK_LANGUAGES: all
+          PANDA_BUILD_PARALLEL: 4
+
+  linux:
+    name: Linux (the bindings)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential clang cmake ninja-build
+      - name: Check the bindings of PandaUI
+        # Without `screen`, which opens a window, and `property`, which compiles Swift.
+        run: python3 PandaUI/bindings/check.py --work "$RUNNER_TEMP/bindings" --only modes header client generator rust diagnostic

@@ -92,5 +92,8 @@ Scheduler &defaultScheduler();
 // Execution-context helpers for the calling thread.
 bool isWorkerThread();
 const char *currentJobName();
+// The context of the work the calling thread is running; null outside of work. A context is
+// valid only there: code that was handed one by address checks the address against this.
+const Context *currentContext();
 
 } // namespace PandaAsync

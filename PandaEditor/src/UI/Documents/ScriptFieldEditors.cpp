@@ -88,7 +88,7 @@ std::shared_ptr<View> makeScriptValueEditor(
             // A field of a script has no range of its own.
             auto field = std::make_shared<NumberField>();
             field->setFont(Typo::Value);
-            field->setStep(1.f);
+            field->setStepValue(1.f);
             field->setValue(static_cast<float>(itemAs<int32_t>(value)));
             field->setOnValueChanged([set](NumberField &f) {
                 set(ScriptItem(static_cast<int32_t>(std::lround(f.getValue()))));
@@ -243,7 +243,7 @@ namespace {
             : PropertyRow(std::move(title), std::move(controls), false)
             , m_model(std::move(model)) {
             setPlacement(PropertyRowPlacement::Trailing);
-            surface().setCornerRadius(Radius::sm);
+            layer().setCornerRadius(Radius::sm);
         }
 
         bool canAcceptDrop(const DragInfo &drag) override {
@@ -281,17 +281,17 @@ namespace {
             setHelp("Drag onto another item to move this one there");
             setCursor(Cursor::ResizeNS); // over the index; the value and the buttons have their own
             m_cell->setCursor(Cursor::Arrow);
-            surface().setCornerRadius(Radius::sm);
+            layer().setCornerRadius(Radius::sm);
         }
 
         // A press on the index is kept by the row, so that a drag can start from it.
         bool pointerDown(PointerEvent &event) override {
-            return event.button == PointerButton::Left && overIndex(event.position.x - getWorldFrame().origin.x);
+            return event.button == PointerButton::Left && overIndex(event.locationInView(this));
         }
         // Only the index is the handle: a drag that starts in the value — a selection in a
         // number field, a press on a well — is not a drag of the item.
-        bool prepareDrag(DragPayload &payload, Point localPosition) override {
-            if (!overIndex(localPosition.x)) { return false; }
+        bool prepareDrag(DragPayload &payload, Point location) override {
+            if (!overIndex(location)) { return false; }
             payload.type = ITEM_PAYLOAD;
             payload.items = {m_index};
             payload.source = m_model.get();
@@ -315,8 +315,8 @@ namespace {
         }
 
     private:
-        bool overIndex(float localX) const {
-            return localX < m_cell->getWorldFrame().origin.x - getWorldFrame().origin.x;
+        bool overIndex(Point location) const {
+            return location.x < m_cell->convertRectToView(m_cell->getBounds(), this).minX();
         }
 
         std::shared_ptr<ListModel> m_model;
@@ -372,9 +372,9 @@ void addScriptListRows(CollapsibleSection &section, ScriptListField field) {
     // What a UI test finds the rows by (PandaUI/Core/Accessibility.hpp): the header by the name
     // of the field in the class, the row of an item by the name and the index — "levels.1". The
     // rows of all the lists of a script lie side by side in its section.
-    header->setAccessibilityId(name);
+    header->setAccessibilityIdentifier(name);
     header->setField(name); // the list as a whole, under scripts/<Class>/scriptFields of the component
-    summary->setAccessibilityId("summary");
+    summary->setAccessibilityIdentifier("summary");
     section.addContent(header);
 
     for (size_t index = 0; index < count; ++index) {
@@ -402,7 +402,7 @@ void addScriptListRows(CollapsibleSection &section, ScriptListField field) {
         cell->addSubview(up);
         cell->addSubview(remove);
         auto row = std::make_shared<ListItemRow>(model, index, cell);
-        row->setAccessibilityId(name + "." + std::to_string(index));
+        row->setAccessibilityIdentifier(name + "." + std::to_string(index));
         section.addContent(row);
     }
 }

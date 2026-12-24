@@ -28,9 +28,9 @@ TexturePixelsRGBA8 readPixelsRGBA8(TextureHandle handle) {
 }
 
 
-void updateRGBA8(TextureHandle handle, const void *pixels, uint32_t sizeBytes) {
+void updateRGBA8(TextureHandle handle, std::span<const uint8_t> pixels) {
     if (!Internal::requireMainThreadApi("TextureAPI::updateRGBA8")) { return; }
-    Panda::ExternalCalls::texture_UpdateRGBA8(handle.id(), pixels, sizeBytes);
+    Panda::ExternalCalls::texture_UpdateRGBA8(handle.id(), pixels.data(), static_cast<uint32_t>(pixels.size()));
 }
 
 } // namespace Bamboo::TextureAPI

@@ -14,29 +14,32 @@ public func makeHelloScreen() -> View {
     let state = HelloState()
 
     let label = Label(text: "Привет из Swift")
-    label.font = Font(size: 28, weight: .bold)
-    label.accessibilityId = "hello.label"
+    label.font = .boldSystemFont(ofSize: 28)
+    label.accessibilityIdentifier = "hello.label"
 
-    let button = Button(text: "Повернуть") { _ in
+    let button = Button(title: "Повернуть")
+    button.style = .accent
+    button.accessibilityIdentifier = "hello.button"
+    button.addAction(for: .primaryActionTriggered) { _ in
         state.turns += 1
         let turns = state.turns
         // The change is made at once: the label is turned from this line on. What is drawn gets
         // there by the animation, and the completion is called when it has.
         label.text = "Поворот \(turns)…"
-        animate(.easeInOut(duration: 0.6)) {
-            label.rotation = Float(turns) * 90
-        } completion: {
+        View.animate(withDuration: 0.6) {
+            label.transform = AffineTransform(rotationAngle: Float(turns) * .pi / 2)
+        } completion: { _ in
             label.text = "Поворотов: \(turns)"
             print("HelloScreen: turn \(turns) finished")
         }
     }
-    button.style = .accent
-    button.accessibilityId = "hello.button"
 
-    let screen = StackView(axis: .vertical, spacing: 120, subviews: [label, button])
-    screen.setAlignment(.center)
-    screen.setDistribution(.center)
-    screen.setBackgroundColor(ThemeColor.windowBackground)
+    let screen = StackView(arrangedSubviews: [label, button])
+    screen.axis = .vertical
+    screen.spacing = 120
+    screen.alignment = .center
+    screen.distribution = .center
+    screen.backgroundColor = .windowBackground
     return screen
 }
 

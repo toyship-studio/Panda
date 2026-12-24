@@ -56,7 +56,7 @@ namespace {
             m_time->setTextRole(TextRole::Dim);
             m_time->layout().setFlexShrink(0.f);
 
-            m_icon->setContentMode(ImageContentMode::Fit);
+            m_icon->setContentMode(ImageContentMode::ScaleAspectFit);
             m_icon->setUserInteractionEnabled(false);
             m_icon->layout().setSize({14.f, 14.f});
             m_icon->layout().setFlexShrink(0.f);
@@ -73,7 +73,7 @@ namespace {
         }
         void bind(const std::string &time, const std::string &icon, ThemeColor color, const std::string &message) {
             m_time->setText(time);
-            m_icon->setTexture(icons().get(icon));
+            m_icon->setImage(icons().get(icon));
             m_icon->setTintColor(color);
             m_message->setText(message);
         }
@@ -98,7 +98,7 @@ public:
         layout().setAlignItems(Align::Center);
         layout().setPadding(Edge::Horizontal, 9.f);
         layout().setPadding(Edge::Vertical, 3.f);
-        surface().setCornerRadius(Radius::sm);
+        layer().setCornerRadius(Radius::sm);
         m_label->setFont(Typo::Caption);
         addSubview(m_label);
         applyStyle();
@@ -334,7 +334,7 @@ float OutputPanelView::measureRowHeight(int index, float width) {
     options.fontSize = Typo::Value.size * context->textScale();
     options.maxWidth = textWidth;
     options.numberOfLines = 0;
-    options.overflowMode = TextOverflowMode::Clip;
+    options.lineBreakMode = LineBreakMode::ByClipping;
     const Size size = TextLayout::measure(*atlas, entry.text, options);
     return std::max(ROW_HEIGHT, size.height + 8.f);
 }

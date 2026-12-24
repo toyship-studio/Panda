@@ -177,10 +177,11 @@ private:
     bool fillDragPayload(PandaUI::DragPayload &payload, const std::vector<Entry *> &entries) const;
     std::string folderOf(const Entry &entry) const; // "Assets/Textures": where a found entry is
     Folder *selectedFolder() const; // the one folder selected (not Assets itself); null — none, or more
-    Folder *folderAt(PandaUI::Point at) const; // the folder a drop at the point goes into; null — none
+    Folder *folderAt(const PandaUI::DragInfo &drag) const; // the folder a drop goes into; null — none
     bool isOwnDrag(const PandaUI::DragInfo &drag) const; // dragged from a view of this browser
     bool canMoveInto(const PandaUI::DragInfo &drag, const Folder *folder) const;
-    void highlightDropFolder(const Folder *folder, PandaUI::Point at);
+    void highlightDropFolder(const PandaUI::DragInfo &drag, const Folder *folder); // null — none of them
+    void clearDropHighlight();
     void showRenameDialog(const Entry &entry, PandaUI::Point at); // an asset (with its pair) or a folder
     TreeState releaseTree(PandaUI::TreeView &tree);
     void restoreTree(PandaUI::TreeView &tree, const TreeState &state);

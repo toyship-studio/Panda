@@ -1,10 +1,12 @@
 #pragma once
 
 #include "PandaUI/Core/Base.hpp"
+#include "PandaUI/Core/Style.hpp"
+#include "PandaUI/Core/TextureHandle.hpp"
 #include "PandaUI/Rendering/DrawList.hpp"
 #include "PandaUI/Rendering/Font.hpp"
+#include "PandaUI/Rendering/Layer.hpp"
 #include "PandaUI/Rendering/PrimBuffer.hpp"
-#include "PandaUI/Core/TextureHandle.hpp"
 
 #include <cstdint>
 #include <string_view>
@@ -12,94 +14,82 @@
 
 namespace PandaUI {
 
-/// UIRenderer is responsible for drawing primitive two-dimensional shapes.
-/// In the PandaUI core it only assembles the draw list; the actual rendering is done by the backend.
+/// What a view draws itself with (View::draw): rectangles, images, lines and text, each over what
+/// was drawn before it, in the view's own coordinates. In the PandaUI core it only assembles the
+/// draw list; the actual rendering is done by the backend.
 class UIRenderer final {
 public:
+    // A rectangle with all that can be done to one: turned, put through a transform, filled with
+    // a part of a texture. A plain one is a Rect and a Color (drawRect). Everything here is
+    // written with the types of the library: a view draws the same way in every language it is
+    // written in.
     struct RectData {
-        RectData()
-            : center()
-            , textureCoords(0, 0, 1, 1)
-            , size()
-            , color()
-            , rotation(0)
-            , transform(1.f)
-            , texture() {}
-
-        glm::vec3 center;
-        Rect textureCoords;
+        // The middle of the rectangle, in the coordinates of the view that draws it.
+        Point center;
+        // The part of the texture the rectangle shows; all of it when nothing is said.
+        Rect textureCoords = Rect(0.f, 0.f, 1.f, 1.f);
         Size size;
         Color color;
-        float rotation;
-        // A transform of the rectangle as a whole, in the points of the window, over its center
-        // and rotation: what a view draws turned around a point of its own (the digits of a dial
+        // Turned about its middle, in degrees.
+        float rotation = 0.f;
+        // A transform of the rectangle as a whole, in the same coordinates, over its center and
+        // rotation: what a view draws turned around a point of its own (the digits of a dial
         // that turns) gives its shapes one. For more than a rectangle — text, a clip, a picture
         // of several shapes — there is UIRenderer::pushTransform.
-        glm::mat4 transform;
+        AffineTransform transform;
         TextureHandle texture;
+
+        RectData() = default;
+        RectData(Rect rect, Color color)
+            : center(rect.midX(), rect.midY())
+            , size(rect.size)
+            , color(color) {}
     };
 
-    struct ShadowData {
-        Color color = Color(0.f, 0.f, 0.f, 0.f);
-        Point offset;
-        float radius = 0.f;
-        float spread = 0.f;
-    };
-
-    // The colors of the four corners of a shape: a linear gradient is two of them repeated.
-    struct CornerColors {
-        Color topLeft, topRight, bottomRight, bottomLeft;
-
-        static CornerColors uniform(Color color) {
-            return {color, color, color, color};
-        }
-    };
-
+    // What the frame being drawn has come to so far: asked before and after a view draws, the
+    // difference is what that view cost.
     struct Statistics {
+        // The commands that are closed; the one still being filled is not among them.
         uint32_t drawCalls = 0;
+        // The pieces the shapes came to: one for a rectangle or an image in nine slices, three
+        // for a line with its round caps, one for a glyph of a text.
         uint32_t primitiveCount = 0;
         uint32_t vertexCount = 0;
         uint32_t indexCount = 0;
-
-        uint32_t getTotalVertexCount() const {
-            return vertexCount;
-        }
-        uint32_t getTotalIndexCount() const {
-            return indexCount;
-        }
     };
 
     UIRenderer();
     UIRenderer(UIRenderer &other) = delete;
     ~UIRenderer();
     void begin();
-    void drawRect(const RectData &rect);
-    // Rectangle with bilinear color interpolation across its 4 corners (for palettes/gradients).
-    void drawGradientRect(Rect rect, Color topLeft, Color topRight, Color bottomRight, Color bottomLeft);
-    // Filled triangle through three points (for disclosure arrows, indicators).
+    void drawRect(Rect rect, Color color);
+    // Every corner has a radius of its own; a single number is that of all four. One that has no
+    // room in the rectangle is made smaller, the others with it.
+    void drawRoundedRect(Rect rect, CornerRadii radii, Color color);
+    // The line lies inside the rectangle, along its edge.
+    void drawRoundedRectBorder(Rect rect, CornerRadii radii, float borderWidth, Color color);
+    // What a layer is filled with and casts, for a view that draws the same by itself. The shadow
+    // is that of a shape of the rectangle, for the shape to be drawn over it.
+    void drawGradient(const LayerGradient &gradient, Rect rect, CornerRadii radii = {});
+    void drawShadow(const ShadowStyle &shadow, Rect rect, CornerRadii radii = {});
+    // An image stretched over the rectangle (the draw(in:) of a UIImage), its colors multiplied
+    // by the tint. The image of a layer is a part of a texture, with caps that keep their size:
+    // the resizable image of UIKit.
+    void drawImage(TextureHandle image, Rect rect, Color tint = Color::white());
+    void drawImage(const LayerImage &resizable, Rect rect);
+    // The ends are round: lines that meet in a point — an arrow, a check mark — join smoothly.
+    void drawLine(Point from, Point to, float width, Color color);
     void drawTriangle(Point a, Point b, Point c, Color color);
-    // Line with round caps (thickness in pixels). Round caps give smooth joints at the
-    // corners of a polyline — "chevrons"/arrows and other line icons are assembled from it.
-    void drawLine(Point a, Point b, float thickness, Color color);
-    void drawRoundedRect(const RectData &rect, float cornerRadius);
-    void drawRoundedRectBorder(const RectData &rect, float cornerRadius, float borderWidth);
-    void drawShadow(const RectData &rect, float cornerRadius, ShadowData shadow);
-    // Per-corner radii: a uniform value takes the analytic SDF path, differing ones are tessellated.
-    // The gradient variant interpolates the corner colors across the shape (exact for vertical and
-    // horizontal gradients, bilinear in between); rect.color is ignored then.
-    void drawRoundedRect(const RectData &rect, CornerRadii radii);
-    void drawRoundedRect(const RectData &rect, CornerRadii radii, const CornerColors &colors);
-    void drawRoundedRectBorder(const RectData &rect, CornerRadii radii, float borderWidth);
-    void drawShadow(const RectData &rect, CornerRadii radii, ShadowData shadow);
-    // An image in nine slices: the corners keep their size (capInsets, in texture pixels of the
-    // image rect.textureCoords selects), the edges stretch along one axis, the center along both.
-    // capScale is texture pixels per point (2 for a @2x image). Zero insets — one stretched quad.
-    // rect.texture is the image, rect.color its tint.
-    void drawNineSlice(const RectData &rect, EdgeInsets capInsets, float capScale = 1.f);
-    void drawText(
-        const FontAtlas &font, std::string_view text, Point position, Color color, float fontSize = 0.f,
-        float letterSpacing = 0.f, bool italic = false
-    );
+    // A text as a label writes it: in the face of the font, at its size by the text scale of the
+    // window (Context::textScale). The position is the top left corner of the first line, '\n'
+    // begins the next one; what the text takes is measureText (the draw(at:) and the size of a
+    // string in UIKit). A text that wraps, is cut or is aligned is a Label.
+    void drawText(std::string_view text, Point position, const Font &font, Color color, float letterSpacing = 0.f);
+    Size measureText(std::string_view text, const Font &font, float letterSpacing = 0.f) const;
+    // The same shapes of a rectangle that is turned, transformed or filled with a texture.
+    void drawRect(const RectData &data);
+    void drawRoundedRect(const RectData &data, CornerRadii radii);
+    void drawRoundedRectBorder(const RectData &data, CornerRadii radii, float borderWidth);
     // Draws a list that was made before, moved by `offset` — the picture of views that are no
     // longer there (a view on its way out is drawn from what it looked like). It is cut by the
     // clips in force, made see-through by the opacity in force and put through the transform in
@@ -113,18 +103,16 @@ public:
     // (DrawCommand::mask). The radii may differ per corner. A command carries one mask — of the
     // innermost clip that needs one, a rounded clip or any clip under a rotation; the clips above
     // it cut by their bounds along the axes.
-    void pushClipRoundedRect(Rect rect, float cornerRadius);
     void pushClipRoundedRect(Rect rect, CornerRadii radii);
     void popClipRect();
     // What is drawn until the matching pop — shapes, text, pictures, and the clips pushed inside
-    // — is put through the transform: scaled, turned, moved, in the points of the window. A view
-    // that is scaled or turned is drawn inside one (View::setScale, View::setRotation), and a
-    // view that draws by itself may put a part of its picture into one. Transforms nest: the one
-    // pushed last is applied first.
+    // — is put through the transform: scaled, turned, moved. A view is drawn inside one that
+    // takes its own coordinates to where it is seen (View::draw), and may put a part of its
+    // picture into one more. Transforms nest: the one pushed last is applied first.
     void pushTransform(const AffineTransform &transform);
     void popTransform();
     // What is drawn until the matching pop is this much more see-through: the opacity of a view
-    // covers its surface, what it draws and its subviews (View::render). Nested opacities
+    // covers its layer, what it draws and its subviews (View::render). Nested opacities
     // multiply. The alpha of every primitive is scaled — shapes that overlap inside the view show
     // through each other, the view is not composited as one picture.
     void pushOpacity(float opacity);
@@ -138,6 +126,16 @@ public:
     UIRenderer &operator=(UIRenderer &other) = delete;
 
 private:
+    friend class Label;
+    friend class TextField;
+
+    // The colors of the four corners of a shape: one color, or a gradient along a side or along
+    // a diagonal. A rectangle is two triangles: four colors that are no gradient would meet in a
+    // crease.
+    struct CornerColors {
+        Color topLeft, topRight, bottomRight, bottomLeft;
+    };
+
     glm::mat4 m_viewProj;
     DrawList m_drawList;
     Statistics m_stats;
@@ -161,10 +159,16 @@ private:
     std::vector<ClipState> m_clipStack;
     std::vector<float> m_opacityStack; // the opacity before each push
     float m_currentOpacity;
-    std::vector<AffineTransform> m_transformStack; // the transform before each push
-    AffineTransform m_transform;                   // the one in force: every push composed
-    bool m_hasTransform;
-    float m_transformScale; // the smaller scale of the transform in force
+    // The transform in force — every push composed — with what each shape asks of it. Every view
+    // that is drawn pushes one, the place of its own coordinates (View::renderBody): a push and a
+    // pop cost no more than a copy.
+    struct TransformState {
+        AffineTransform transform;
+        bool isIdentity = true;
+        float scale = 1.f; // the smaller of the two scales
+    };
+    std::vector<TransformState> m_transformStack; // the one before each push
+    TransformState m_transform;
     ClipState m_currentClip;
     bool m_hasCurrentClip;
     bool m_currentClipIsEmpty;
@@ -190,12 +194,30 @@ private:
     void resolveSolidTexture(RectData &rect) const;
     // Filled circle as a fan (segments<=0 — pick by the radius). For round line caps.
     void fillCircle(Point center, float radius, Color color, int segments);
+    // The glyphs of an atlas at a size as it is: what lays its text out by the atlas (a label, a
+    // text field) draws every line by the one it measured with. A size of zero is that of the atlas.
+    void drawGlyphs(
+        const FontAtlas &atlas,
+        std::string_view text,
+        Point position,
+        Color color,
+        float fontSize,
+        float letterSpacing = 0.f,
+        bool italic = false
+    );
+    // An image in nine slices: the corners keep their size (capInsets, in texture pixels of the
+    // image data.textureCoords selects), the edges stretch along one axis, the center along both.
+    // capScale is texture pixels per point (2 for an image of double density). Zero insets — one
+    // stretched quad. data.texture is the image, data.color its tint.
+    void drawNineSlice(const RectData &data, EdgeInsets capInsets, float capScale);
 
     // A clip of `rect` with these corners, as given: put through the transform in force.
     void pushClip(Rect rect, CornerRadii radii);
     void applyClipState();
     static void writeMask(DrawCommand::Mask &mask, Rect rect, CornerRadii radii, const AffineTransform &toLocal);
-    void drawRect(const glm::mat4 &transform, RectData rect);
+    // With `colors` the shape is a gradient, its own color not used. One radius for every corner
+    // takes the analytic path, differing ones are tessellated.
+    void drawRect(const glm::mat4 &transform, RectData rect, const CornerColors *colors);
     void drawRoundedRect(const glm::mat4 &transform, RectData rect, CornerRadii radii, const CornerColors *colors);
     void drawRoundedRectBorder(const glm::mat4 &transform, RectData rect, CornerRadii radii, float borderWidth);
     // A single quad with SDF parameters (RoundedSDF): an analytic rounded rectangle.

@@ -1,8 +1,9 @@
 # Exporting a game
 
-A game is two things: the **Export project** of your project (`Export/`, an Xcode or Visual
-Studio project made by cmake) and the **cooked data** it is built with
-(`.Panda/Cooked/Runtime/`). The editor makes both; you build and ship the result.
+A game is two things: the **Export project** of your project (`Export/`, made by cmake into an
+Xcode project on a Mac, a Visual Studio one on Windows, makefiles on Linux) and the **cooked
+data** it is built with (`.Panda/Cooked/Runtime/`). The editor makes both; you build and ship
+the result.
 
 ## The steps
 
@@ -19,19 +20,21 @@ Studio project made by cmake) and the **cooked data** it is built with
    game. The window shows the three steps and what cmake says.
 5. When it is done, the window shows the game: **Show in Folder** opens the folder it is in,
    **Run** starts it. The build folder is `Export/build/<platform>-<debug|release>`
-   (`macos-release`, `ios-device-debug`, `windows-debug`).
+   (`macos-release`, `ios-device-debug`, `windows-debug`, `linux-release`).
 
 To sign and ship the game — or to build it for a device — press **Open in Xcode** (Visual Studio
-on Windows): the editor cooks the data, configures the project and opens it in the IDE. **Cook
-Only** makes the data alone, to see what the game would carry without building it.
+on Windows): the editor cooks the data, configures the project and opens it in the IDE. On Linux
+the project is makefiles, which no IDE opens, and the button is not there. **Cook Only** makes
+the data alone, to see what the game would carry without building it.
 
 The name of the game, its icon, its bundle identifier and its signing are files of the Export
 project (`Export/CMakeLists.txt`, `Export/native/`): the Export Project row of the window shows
 the folder. A build for an iPhone or an iPad is signed by the team named at the top of
 `Export/CMakeLists.txt` — `GAME_DEVELOPMENT_TEAM`, the Team ID of your Apple account (Xcode →
-Settings → Accounts) — under `GAME_BUNDLE_IDENTIFIER`, which must be yours; then **Build** makes
-the signed game and Xcode installs it on the device. Release means the code of your game — the scripts and the modules — is built optimized;
-the engine libraries are the ones the SDK ships.
+Settings → Accounts) — under `GAME_BUNDLE_IDENTIFIER`, which must be yours (`Info.plist` takes it
+from there: `$(PRODUCT_BUNDLE_IDENTIFIER)`); then **Build** makes the signed game and Xcode
+installs it on the device. Release means the code of your game — the scripts and the modules — is
+built optimized; the engine libraries are the ones the SDK ships.
 
 The same files say what the game is on an iPhone and an iPad. `XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY`
 in `Export/CMakeLists.txt` names the devices the game is made for: `"1,2"` is the iPhone and
@@ -55,9 +58,23 @@ changed in Xcode follows `Export/CMakeLists.txt`, and choosing the identifier of
 Xcode again hands it back to the file. Anything else changed in the Xcode project is gone with
 the next export: what is to last belongs in the files of `Export/`.
 
+A game for macOS or iOS runs on the oldest system the libraries of its SDK are built for and on
+every newer one: macOS 14 and iOS 15 with an SDK built by the scripts of the engine. The build
+takes the number from the SDK. A game that needs a newer system asks for it before the SDK is
+looked for in `Export/CMakeLists.txt` — `set(CMAKE_OSX_DEPLOYMENT_TARGET 17.0)`, inside
+`if(IOS)` when it is meant for the phones alone; an older one than the libraries have cannot be
+asked for.
+
 From a terminal the same build is `Scripts/<Project>/scripts/configure_export.sh <target>` and
 `build_export.sh <target>` with `PANDA_SDK_DIR` set; they build with the data the editor cooked
 last.
+
+A project in another language than C++ is exported the same way: `Export/CMakeLists.txt` reads
+the `"language"` of `.Panda/project.json` and builds the sources of `Scripts/<Project>` into the
+game as that language builds them, for the platform of the export — a desktop or iOS. The tool
+of the language has to build for that platform: Xcode for a project in Swift, a target of
+rustup for one in Rust (`aarch64-apple-ios`, `aarch64-apple-ios-sim`); zig builds for all of
+them ([Scripting](scripting.md#the-language-of-a-project)).
 
 ## What the game carries
 

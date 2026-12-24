@@ -62,17 +62,14 @@ public:
     // The look of the labels created from now on (Appearance.hpp).
     static LabelAppearance &defaultAppearance();
 
-    // measure-leaf (intrinsic size → Yoga measure function): children are not allowed — forbidden
-    // at compile time (otherwise Yoga crashes at runtime). Accessories/icons go into a wrapper
-    // container.
-    void addSubview(std::shared_ptr<View>) = delete;
-    void insertSubview(std::shared_ptr<View>, size_t) = delete;
-
     void setText(std::string text);
     const std::string &getText() const {
         return m_text;
     }
     void setTextColor(ThemeColor color); // a token follows the theme; a role is a token too
+    const ThemeColor &getTextColor() const {
+        return m_textColor;
+    }
     void setTextRole(TextRole role);
     TextRole getTextRole() const {
         return m_textRole;
@@ -101,9 +98,9 @@ public:
     float getLetterSpacing() const {
         return m_letterSpacing;
     }
-    void setTextOverflowMode(TextOverflowMode overflowMode);
-    TextOverflowMode getTextOverflowMode() const {
-        return m_textOverflowMode;
+    void setLineBreakMode(LineBreakMode lineBreakMode);
+    LineBreakMode getLineBreakMode() const {
+        return m_lineBreakMode;
     }
     // Decorations of the glyphs for game text over a scene: a drop shadow, an outline. Neither
     // changes the layout.
@@ -115,21 +112,21 @@ public:
     const TextOutline &getTextOutline() const {
         return m_textOutline;
     }
-    Size measureText() const;
+    // What the text takes, on one line unless the room sizeThatFits() asks about is narrower.
+    Size intrinsicContentSize() const override;
     void describeAccessibility(Accessibility &accessibility) const override {
         accessibility.role = "label";
         accessibility.label = m_text;
     }
 
 protected:
-    Size intrinsicContentSize(Size availableSize) const override;
-    void draw(Rect frame) override;
+    void draw(Rect bounds) override;
+    void themeChanged() override;
 
 private:
     TextLayoutOptions makeLayoutOptions(float maxWidth) const;
     const TextLayoutResult &getLayout(const FontAtlas &font, const TextLayoutOptions &options) const;
     void invalidateLayoutCache();
-    void themeChanged() override;
     float effectiveFontSize() const; // the point size times the text scale of the context
     static ThemeColor roleColor(TextRole role);
 
@@ -142,7 +139,7 @@ private:
     float m_letterSpacing = 0.f;
     TextAlignment m_textAlignment;
     TextVerticalAlignment m_verticalTextAlignment;
-    TextOverflowMode m_textOverflowMode;
+    LineBreakMode m_lineBreakMode;
     TextShadow m_textShadow;
     TextOutline m_textOutline;
     mutable const FontAtlas *m_cachedFont;

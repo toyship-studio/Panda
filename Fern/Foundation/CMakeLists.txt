@@ -13,6 +13,10 @@ file(GLOB_RECURSE INCLUDE CONFIGURE_DEPENDS src/*.hpp include/Foundation/*.hpp)
 # Foundation target
 
 add_library(Foundation STATIC "${SOURCES}" "${INCLUDE}")
+# Foundation is packaged into the PandaSDK and linked into the script library of a game — a
+# shared library — so its objects are position-independent, like those of the other libraries
+# that go there (PandaSDK, PandaAsync, PandaUI).
+set_target_properties(Foundation PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 target_include_directories(Foundation PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_include_directories(Foundation PUBLIC ${PROJECT_SOURCE_DIR}/include)

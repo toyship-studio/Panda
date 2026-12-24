@@ -42,10 +42,11 @@ struct AnimatedState {
 // at all.
 struct Presentation {
     // What the running animations still owe, summed: added to what the view has when it is drawn
-    // — its frame, its offset, its opacity, its scale, its rotation, the colors of its surface
-    // (alpha multiplied in) — and to its clip.
+    // — its frame, its offset, the point its bounds start at, its opacity, its scale, its
+    // rotation, the colors of its layer (alpha multiplied in) — and to its clip.
     Rect frame;
     Point offset;
+    Point bounds;
     float opacity = 0.f;
     Rect clip;
     Size scale;
@@ -123,6 +124,7 @@ public:
     enum class Channel : uint8_t {
         Frame,
         Offset,
+        Bounds, // where the content of a scroll view is
         Opacity,
         Clip,
         Scale,

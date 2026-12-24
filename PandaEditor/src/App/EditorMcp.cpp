@@ -5,6 +5,8 @@
 #include "Project/Export/GameExporter.hpp"
 #include <Panda/Runtime/CheckRun.hpp>
 #include "Project/Loader/AssetHandlerEditor.hpp"
+#include "Project/System/ProjectCreator.hpp"
+#include "Project/System/ProjectLanguages.hpp"
 #include "Project/System/SystemTools.hpp"
 #include "UI/EditorController.hpp"
 
@@ -44,8 +46,8 @@ namespace {
 
     const char *INSTRUCTIONS =
         "The Panda editor with a game project open in it. The files of the project are the contract: edit worlds "
-        "(.world), materials (.mat), shaders (.hlsl), .Panda/project.json and the C++ scripts as text with your own "
-        "tools, then call `reload` so that the editor takes them, `screenshot` to look at the result and `logs` to "
+        "(.world), materials (.mat), shaders (.hlsl), .Panda/project.json and the scripts (Scripts/<name>/src, in the "
+        "language of the project: `status` names it) as text with your own tools, then call `reload` so that the editor takes them, `screenshot` to look at the result and `logs` to "
         "read what the editor said (shader and import errors are there). `play` runs the game inside the editor, "
         "`stop` returns to editing. `status` says what is open. The editor keeps running between the calls; "
         "`restart` starts it again with the same project when the editor itself was rebuilt or the module set of "
@@ -253,7 +255,7 @@ void EditorMcp::performExit() {
     } else if (kind == Exit::OpenProject) {
         m_editor.openProject(m_projectToOpen);
     } else {
-        m_editor.closeAppRequest();
+        m_editor.closeAppRequest("the tool `quit` of the MCP server");
     }
 }
 
@@ -400,6 +402,21 @@ void EditorMcp::registerTools() {
         [this](const Rain::Value &arguments) { return openProject(arguments); },
     });
     m_server.addTool({
+        "create_project",
+        "Makes a new project and opens it in this editor window, as New Project of the start screen does: the "
+        "template of the editor, with a script library and its first script in the language of the project — one "
+        "for the whole project, chosen here. The languages are those the SDK of this editor is packaged for "
+        "(`languages` of `status`). The answer comes first, then the editor switches (poll `status`). Fails when "
+        "documents are unsaved.",
+        R"({"type":"object","properties":{)"
+        R"("path":{"type":"string","description":"The folder of the project, absolute: it is made, and must not be there yet."},)"
+        R"("name":{"type":"string","description":"The name of the project. Default: the name of the folder."},)"
+        R"("language":{"type":"string","description":"An id of `languages` of `status` (cpp, swift, ...). Default: cpp."},)"
+        R"("discard":{"type":"boolean","description":"Switch although documents are unsaved: their changes are lost. Default false."}},)"
+        R"("required":["path"]})",
+        [this](const Rain::Value &arguments) { return createProject(arguments); },
+    });
+    m_server.addTool({
         "show",
         "Brings a part of the editor in front, as a click of the user would, so that a `screenshot` of the "
         "`window` shows it. One of: `panel` — a panel by its id (hierarchy and inspector are the columns of the "
@@ -531,8 +548,8 @@ void EditorMcp::registerTools() {
     });
     m_server.addTool({
         "build",
-        "Builds the C++ of the project the way the editor does and answers when the build has ended: how it "
-        "ended and what cmake said (the compiler errors are there). `target`: `scripts` (the default) — the C++ "
+        "Builds the code of the project the way the editor does and answers when the build has ended: how it "
+        "ended and what cmake said (the compiler errors are there). `target`: `scripts` (the default) — the "
         "scripts of the project, in the configuration the CMake panel shows; `export` — the game as an Xcode or "
         "Visual Studio project, from the data cooked first, for the target and the configuration the Export "
         "window shows. `action`: `build` (the default; configures a build folder that is "
@@ -591,6 +608,12 @@ Mcp::PendingResult EditorMcp::status() {
     editor.add("version", ENGINE_VERSION);
     if (ENGINE_BUILD_COMMIT[0] != '\0') { editor.add("commit", ENGINE_BUILD_COMMIT); }
     editor.add("pid", SystemTools::currentProcessId());
+    // The languages a project may be written in here: those the SDK of the editor is packaged for.
+    Rain::Value languages = Rain::Value::array();
+    for (const ProjectLanguage &language : ProjectLanguages::all()) {
+        languages.push(language.id);
+    }
+    editor.add("languages", std::move(languages));
     Rain::Value answer = Rain::Value::object();
     answer.add("editor", std::move(editor));
     if (!hasProject()) {
@@ -601,6 +624,7 @@ Mcp::PendingResult EditorMcp::status() {
     Rain::Value project = Rain::Value::object();
     project.add("name", m_editor.project().projectName());
     project.add("path", projectPath.string());
+    project.add("language", m_editor.documents().projectSettings().language);
     answer.add("project", std::move(project));
     answer.add("state", m_editor.isPlaying() ? "play" : "edit");
     // The world the game is in: not always the active one (Play from the start world, a world
@@ -1101,7 +1125,7 @@ namespace {
         for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
             PandaUI::Accessibility described;
             (*it)->describeAccessibility(described);
-            const std::string &id = (*it)->getAccessibilityId();
+            const std::string &id = (*it)->getAccessibilityIdentifier();
             if (described.role == nullptr && id.empty()) { continue; }
             names.push_back(describeElement(described.role != nullptr ? described.role : "view", id, described.label));
             if (described.atomic) { break; }
@@ -1304,12 +1328,13 @@ Rain::Value EditorMcp::pointerValue() const {
 Mcp::PendingResult EditorMcp::playInput(std::vector<InputStep> steps) {
     auto queue = std::make_shared<std::vector<InputStep>>(std::move(steps));
     auto next = std::make_shared<size_t>(0);
+    auto started = std::make_shared<double>(0.0);
     // The real mouse steps aside for the gesture and comes back when the call is over — however
     // it ends: a client that went away mid-gesture drops the pending answer, and the guard with it.
     m_editor.ui().setPointerOverridden(true);
     EditorUI *ui = &m_editor.ui();
     std::shared_ptr<void> release(nullptr, [ui](void *) { ui->setPointerOverridden(false); });
-    return [this, queue, next, release]() -> std::optional<Mcp::ToolResult> {
+    return [this, queue, next, started, release]() -> std::optional<Mcp::ToolResult> {
         PandaUI::Context &context = inputContext();
         if (*next >= queue->size()) {
             m_editor.ui().setPointerOverridden(false);
@@ -1317,12 +1342,17 @@ Mcp::PendingResult EditorMcp::playInput(std::vector<InputStep> steps) {
             result.text = Rain::writeJson(pointerValue());
             return result;
         }
+        // A step is a frame, and the moments of the steps are those of a hand — a sixtieth of a
+        // second apart — however long the frames take: a double click is one under any load.
+        if (*next == 0) { *started = nowSeconds(); }
+        const double timestamp = *started + static_cast<double>(*next) / 60.0;
         const InputStep &step = (*queue)[(*next)++];
         // Nobody is at the screen: what the input sets off asks no native dialog.
         SystemTools::Unattended unattended;
-        auto pointerEvent = [&step] {
+        auto pointerEvent = [&step, timestamp] {
             PandaUI::PointerEvent event;
             event.type = PandaUI::PointerType::Mouse;
+            event.timestamp = timestamp;
             event.position = step.position;
             event.isShiftDown = step.shift;
             event.isControlDown = step.control;
@@ -1356,6 +1386,7 @@ Mcp::PendingResult EditorMcp::playInput(std::vector<InputStep> steps) {
                 break;
             case InputStep::Kind::Scroll: {
                 PandaUI::ScrollEvent event;
+                event.timestamp = timestamp;
                 event.position = step.position;
                 event.delta = step.delta;
                 event.isTrackpad = step.trackpad;
@@ -1406,7 +1437,7 @@ bool EditorMcp::resolveTarget(PandaUI::Context &context, Target &target, std::st
         // there after the next update.
         const std::string &name = match.segments[match.resolved];
         if (match.resolved == 0) {
-            for (PandaUI::View *layer : context.layers()) { revealIn(*layer, name); }
+            for (PandaUI::View *shown : context.subviews()) { revealIn(*shown, name); }
         } else {
             for (const AccessibilityElement *element : match.scope) { revealIn(*element->view, name); }
         }
@@ -1431,7 +1462,10 @@ bool EditorMcp::resolveTarget(PandaUI::Context &context, Target &target, std::st
         bool scrolled = false;
         for (PandaUI::View *view = element.view->getSuperview(); view != nullptr; view = view->getSuperview()) {
             auto *scroll = dynamic_cast<PandaUI::ScrollView *>(view);
-            if (scroll != nullptr && scroll->scrollToVisible(element.view->getWorldFrame())) { scrolled = true; }
+            if (scroll == nullptr) { continue; }
+            if (scroll->scrollRectToVisible(element.view->convertRectToView(element.view->getBounds(), scroll))) {
+                scrolled = true;
+            }
         }
         if (scrolled) {
             target.wasSeen = false;
@@ -1807,7 +1841,7 @@ Mcp::PendingResult EditorMcp::ui(const Rain::Value &arguments) {
                 // A row a tree or a collection has not made: asked for, it is there after the next update.
                 const std::string &name = match.segments[match.resolved];
                 if (match.resolved == 0) {
-                    for (PandaUI::View *layer : context->layers()) { revealIn(*layer, name); }
+                    for (PandaUI::View *shown : context->subviews()) { revealIn(*shown, name); }
                 } else {
                     for (const AccessibilityElement *element : match.scope) { revealIn(*element->view, name); }
                 }
@@ -2213,7 +2247,13 @@ Mcp::PendingResult EditorMcp::gameInput(const Rain::Value &arguments) {
         }
         if (g->frame == 0) {
             for (Fern::Key key : g->keys) { post(Fern::KeyPressedEvent(key, window)); }
-            if (g->scroll != 0.0) { post(Fern::MouseScrolledEvent(0.0, g->scroll, false, false, true, window)); }
+            if (g->scroll != 0.0) {
+                Fern::MouseScrolledEvent wheel(0.0, g->scroll, false, false, true, window);
+                wheel.hasPosition = g->hasMouse;
+                wheel.x = origin.x + g->last.x;
+                wheel.y = origin.y + g->last.y;
+                post(std::move(wheel));
+            }
             if (g->hasButton) {
                 Fern::MouseKeyEvent press(g->button, true, window);
                 press.hasPosition = g->hasMouse;
@@ -2338,6 +2378,39 @@ Mcp::PendingResult EditorMcp::openProject(const Rain::Value &arguments) {
     m_exit = Exit::OpenProject;
     m_exitFrames = 0;
     return Mcp::ready(textResult("The editor opens " + name + ": poll `status`."));
+}
+
+Mcp::PendingResult EditorMcp::createProject(const Rain::Value &arguments) {
+    const path_t folder = path_t(Mcp::stringArgument(arguments, "path")).lexically_normal();
+    std::error_code error;
+    if (folder.empty() || !folder.is_absolute() || std::filesystem::exists(folder, error)) {
+        return Mcp::ready(Mcp::ToolResult::error("path is the folder the project is made in, absolute and not there yet: " + folder.string()));
+    }
+    const std::string name = Mcp::stringArgument(arguments, "name", folder.filename().string());
+    const std::string languageId = Mcp::stringArgument(arguments, "language", ProjectLanguages::DEFAULT);
+    const ProjectLanguage *language = ProjectLanguages::find(languageId);
+    if (!language) {
+        std::string text = "The SDK of this editor is not packaged for the language \"" + languageId + "\". It has: ";
+        const std::vector<ProjectLanguage> &languages = ProjectLanguages::all();
+        for (size_t i = 0; i < languages.size(); ++i) { text += (i > 0 ? ", " : "") + languages[i].id; }
+        return Mcp::ready(Mcp::ToolResult::error(text + (languages.empty() ? "no SDK at all." : ".")));
+    }
+    const std::vector<std::string> dirty = dirtyDocuments();
+    if (!dirty.empty() && !Mcp::boolArgument(arguments, "discard", false)) {
+        std::string text = "Unsaved documents: ";
+        for (size_t i = 0; i < dirty.size(); ++i) { text += (i > 0 ? ", " : "") + dirty[i]; }
+        text += ". Call `save` first, or pass discard=true to lose their changes.";
+        return Mcp::ready(Mcp::ToolResult::error(std::move(text)));
+    }
+    std::string problem;
+    if (!ProjectCreator().createProject(name, folder, languageId, &problem)) { return Mcp::ready(Mcp::ToolResult::error(problem)); }
+    std::string text = "The project " + name + " is made, in " + language->title + ". The editor opens it: poll `status`.";
+    if (!language->tool.empty() && !SystemTools::findExecutable(language->tool)) { text += "\n" + language->toolHint; }
+    // After the answer has left (performExit): the server may move to the port of the new project.
+    m_projectToOpen = folder;
+    m_exit = Exit::OpenProject;
+    m_exitFrames = 0;
+    return Mcp::ready(textResult(std::move(text)));
 }
 
 Mcp::PendingResult EditorMcp::exit(Exit kind, const Rain::Value &arguments) {

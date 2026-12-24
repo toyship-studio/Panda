@@ -59,9 +59,21 @@ namespace {
 
     glm::mat4 transformForRect(const UIRenderer::RectData &rect) {
         const glm::mat4 identity(1.f);
-        return glm::translate(identity, glm::vec3(rect.center.x, rect.center.y, rect.center.z)) *
+        return glm::translate(identity, glm::vec3(rect.center.x, rect.center.y, 0.f)) *
                glm::rotate(identity, glm::radians(rect.rotation), glm::vec3(0.f, 0.f, 1.f)) *
                glm::scale(identity, glm::vec3(rect.size.width, rect.size.height, 1.f));
+    }
+
+    // A transform of the plane as the matrix the vertices are put through.
+    glm::mat4 matrixOf(const AffineTransform &transform) {
+        glm::mat4 matrix(1.f);
+        matrix[0][0] = transform.a;
+        matrix[0][1] = transform.b;
+        matrix[1][0] = transform.c;
+        matrix[1][1] = transform.d;
+        matrix[3][0] = transform.tx;
+        matrix[3][1] = transform.ty;
+        return matrix;
     }
 
     // Radii that fit the sides: adjacent corners may not overlap (the CSS rule — every radius scales
@@ -154,13 +166,8 @@ namespace {
         return toLocal;
     }
 
-    // The color of a point of the shape: the four corner colors, bilinearly.
-    glm::vec4 colorAtLocalPoint(const UIRenderer::CornerColors &colors, glm::vec2 point) {
-        const float u = std::clamp(point.x + 0.5f, 0.f, 1.f);
-        const float v = std::clamp(point.y + 0.5f, 0.f, 1.f);
-        const glm::vec4 top = glm::mix(glm::vec4(colors.topLeft), glm::vec4(colors.topRight), u);
-        const glm::vec4 bottom = glm::mix(glm::vec4(colors.bottomLeft), glm::vec4(colors.bottomRight), u);
-        return glm::mix(top, bottom, v);
+    Color halfway(Color a, Color b) {
+        return Color((a.r + b.r) * 0.5f, (a.g + b.g) * 0.5f, (a.b + b.b) * 0.5f, (a.a + b.a) * 0.5f);
     }
 
 } // namespace
@@ -182,8 +189,6 @@ UIRenderer::UIRenderer()
     , m_currentOpacity(1.f)
     , m_transformStack()
     , m_transform()
-    , m_hasTransform(false)
-    , m_transformScale(1.f)
     , m_currentClip()
     , m_hasCurrentClip(false)
     , m_currentClipIsEmpty(false)
@@ -206,44 +211,68 @@ void UIRenderer::begin() {
     m_opacityStack.clear();
     m_currentOpacity = 1.f;
     m_transformStack.clear();
-    m_transform = AffineTransform();
-    m_hasTransform = false;
-    m_transformScale = 1.f;
+    m_transform = TransformState();
     applyClipState();
     reset();
     updateSolidTexture();
 }
 
-void UIRenderer::drawRect(const RectData &rect) {
+void UIRenderer::drawRect(Rect rect, Color color) {
+    drawRect(RectData(rect, color));
+}
+
+void UIRenderer::drawRoundedRect(Rect rect, CornerRadii radii, Color color) {
+    drawRoundedRect(RectData(rect, color), radii);
+}
+
+void UIRenderer::drawRoundedRectBorder(Rect rect, CornerRadii radii, float borderWidth, Color color) {
+    drawRoundedRectBorder(RectData(rect, color), radii, borderWidth);
+}
+
+void UIRenderer::drawGradient(const LayerGradient &gradient, Rect rect, CornerRadii radii) {
     if (m_currentClipIsEmpty) { return; }
-    drawRect(transformForRect(rect), rect);
+    const Color start = gradient.start.resolve();
+    const Color end = gradient.end.resolve();
+    if (start.a <= 0.f && end.a <= 0.f) { return; }
+    const Color middle = halfway(start, end);
+    CornerColors colors;
+    switch (gradient.direction) {
+        case GradientDirection::TopToBottom: colors = {start, start, end, end}; break;
+        case GradientDirection::LeftToRight: colors = {start, end, end, start}; break;
+        case GradientDirection::TopLeftToBottomRight: colors = {start, middle, end, middle}; break;
+        case GradientDirection::TopRightToBottomLeft: colors = {middle, start, middle, end}; break;
+    }
+    const RectData data(rect, start);
+    drawRoundedRect(transformForRect(data), data, radii, &colors);
 }
 
-void UIRenderer::drawRoundedRect(const RectData &rect, float cornerRadius) {
-    drawRoundedRect(rect, CornerRadii(cornerRadius));
+void UIRenderer::drawImage(TextureHandle image, Rect rect, Color tint) {
+    if (!image) { return; }
+    RectData data(rect, tint);
+    data.texture = image;
+    drawRect(data);
 }
 
-void UIRenderer::drawRoundedRect(const RectData &rect, CornerRadii radii) {
+void UIRenderer::drawImage(const LayerImage &resizable, Rect rect) {
+    RectData data(rect, resizable.tint.resolve());
+    data.texture = resizable.texture;
+    data.textureCoords = resizable.textureCoords;
+    drawNineSlice(data, resizable.capInsets, resizable.scale);
+}
+
+void UIRenderer::drawRect(const RectData &data) {
     if (m_currentClipIsEmpty) { return; }
-    drawRoundedRect(transformForRect(rect), rect, radii, nullptr);
+    drawRect(transformForRect(data), data, nullptr);
 }
 
-void UIRenderer::drawRoundedRect(const RectData &rect, CornerRadii radii, const CornerColors &colors) {
+void UIRenderer::drawRoundedRect(const RectData &data, CornerRadii radii) {
     if (m_currentClipIsEmpty) { return; }
-    drawRoundedRect(transformForRect(rect), rect, radii, &colors);
+    drawRoundedRect(transformForRect(data), data, radii, nullptr);
 }
 
-void UIRenderer::drawRoundedRectBorder(const RectData &rect, float cornerRadius, float borderWidth) {
-    drawRoundedRectBorder(rect, CornerRadii(cornerRadius), borderWidth);
-}
-
-void UIRenderer::drawRoundedRectBorder(const RectData &rect, CornerRadii radii, float borderWidth) {
+void UIRenderer::drawRoundedRectBorder(const RectData &data, CornerRadii radii, float borderWidth) {
     if (m_currentClipIsEmpty) { return; }
-    drawRoundedRectBorder(transformForRect(rect), rect, radii, borderWidth);
-}
-
-void UIRenderer::drawShadow(const RectData &rect, float cornerRadius, ShadowData shadow) {
-    drawShadow(rect, CornerRadii(cornerRadius), shadow);
+    drawRoundedRectBorder(transformForRect(data), data, radii, borderWidth);
 }
 
 void UIRenderer::drawNineSlice(const RectData &rect, EdgeInsets capInsets, float capScale) {
@@ -288,7 +317,7 @@ void UIRenderer::drawNineSlice(const RectData &rect, EdgeInsets capInsets, float
     PrimBuffer buffer = beginPrimitive(rect.texture);
     if (!buffer) { return; }
     const glm::vec4 color = rect.color;
-    const glm::mat4 model = rect.transform;
+    const glm::mat4 model = matrixOf(rect.transform);
     // Image pixels → texture coordinates, in the convention of drawRect (v grows upwards).
     const auto texU = [&](float px) { return uv.origin.x + uv.size.width * (px / imageWidth); };
     const auto texV = [&](float py) { return uv.origin.y + uv.size.height * (1.f - py / imageHeight); };
@@ -314,19 +343,18 @@ void UIRenderer::drawNineSlice(const RectData &rect, EdgeInsets capInsets, float
     }
 }
 
-void UIRenderer::drawShadow(const RectData &rect, CornerRadii radii, ShadowData shadow) {
+void UIRenderer::drawShadow(const ShadowStyle &shadow, Rect rect, CornerRadii radii) {
     if (m_currentClipIsEmpty || shadow.color.a <= 0.f) { return; }
 
     const int layerCount = std::max(1, std::min(10, static_cast<int>(std::ceil(std::max(1.f, shadow.radius) / 3.f))));
     for (int layer = layerCount; layer >= 1; --layer) {
         const float t = static_cast<float>(layer) / static_cast<float>(layerCount);
         const float spread = shadow.spread + shadow.radius * t;
-        RectData shadowRect = rect;
+        RectData shadowRect(rect, shadow.color);
         shadowRect.center.x += shadow.offset.x;
         shadowRect.center.y += shadow.offset.y;
         shadowRect.size.width += spread * 2.f;
         shadowRect.size.height += spread * 2.f;
-        shadowRect.color = shadow.color;
         shadowRect.color.a *= (1.f - t * 0.65f) / static_cast<float>(layerCount);
         drawRoundedRect(
             shadowRect, CornerRadii(
@@ -337,13 +365,14 @@ void UIRenderer::drawShadow(const RectData &rect, CornerRadii radii, ShadowData 
     }
 }
 
-void UIRenderer::drawRect(const glm::mat4 &transform, RectData rect) {
+void UIRenderer::drawRect(const glm::mat4 &transform, RectData rect, const CornerColors *colors) {
+    if (rect.size.width <= 0.f || rect.size.height <= 0.f) { return; }
     resolveSolidTexture(rect);
     PrimBuffer buffer = beginPrimitive(rect.texture);
     if (!buffer) { return; }
 
-    const glm::vec4 color = rect.color;
-    const glm::mat4 model = rect.transform * transform;
+    const CornerColors corners = colors ? *colors : CornerColors{rect.color, rect.color, rect.color, rect.color};
+    const glm::mat4 model = matrixOf(rect.transform) * transform;
     const Rect &uv = rect.textureCoords;
     const float uvL = uv.origin.x;
     const float uvR = uv.origin.x + uv.size.width;
@@ -351,10 +380,10 @@ void UIRenderer::drawRect(const glm::mat4 &transform, RectData rect) {
     const float uvB = uv.origin.y + uv.size.height;
 
     // Vertices clockwise: TL, TR, BR, BL.
-    buffer.vertex(glm::vec3(model * glm::vec4(-0.5f, -0.5f, 0.f, 1.f)), {uvL, uvB}, color);
-    buffer.vertex(glm::vec3(model * glm::vec4(0.5f, -0.5f, 0.f, 1.f)), {uvR, uvB}, color);
-    buffer.vertex(glm::vec3(model * glm::vec4(0.5f, 0.5f, 0.f, 1.f)), {uvR, uvT}, color);
-    buffer.vertex(glm::vec3(model * glm::vec4(-0.5f, 0.5f, 0.f, 1.f)), {uvL, uvT}, color);
+    buffer.vertex(glm::vec3(model * glm::vec4(-0.5f, -0.5f, 0.f, 1.f)), {uvL, uvB}, corners.topLeft);
+    buffer.vertex(glm::vec3(model * glm::vec4(0.5f, -0.5f, 0.f, 1.f)), {uvR, uvB}, corners.topRight);
+    buffer.vertex(glm::vec3(model * glm::vec4(0.5f, 0.5f, 0.f, 1.f)), {uvR, uvT}, corners.bottomRight);
+    buffer.vertex(glm::vec3(model * glm::vec4(-0.5f, 0.5f, 0.f, 1.f)), {uvL, uvT}, corners.bottomLeft);
     buffer.quad(0, 1, 2, 3);
 }
 
@@ -370,14 +399,14 @@ void UIRenderer::emitRoundedSDF(
     // cut off by the quad boundary. Outside the shape the SDF yields alpha = 0, so the margin is invisible.
     // Pixels of the screen: a transform that makes the shape smaller makes the margin larger.
     constexpr float AA_PAD = 2.f;
-    const float pad = m_hasTransform ? AA_PAD / std::max(m_transformScale, 0.05f) : AA_PAD;
+    const float pad = AA_PAD / std::max(m_transform.scale, 0.05f);
     const float nx = 0.5f + pad / rect.size.width;
     const float ny = 0.5f + pad / rect.size.height;
     const float halfW = rect.size.width * 0.5f;
     const float halfH = rect.size.height * 0.5f;
 
     const glm::vec4 color = rect.color;
-    const glm::mat4 model = rect.transform * transform;
+    const glm::mat4 model = matrixOf(rect.transform) * transform;
     // xy — half-size of the shape in pixels, z — radius, w — stroke width (0 = fill).
     const glm::vec4 params(halfW, halfH, cornerRadius, borderWidth);
 
@@ -400,8 +429,8 @@ void UIRenderer::emitRoundedSDF(
 void UIRenderer::drawRoundedRect(const glm::mat4 &transform, RectData rect, CornerRadii radii, const CornerColors *colors) {
     if (rect.size.width <= 0.f || rect.size.height <= 0.f) { return; }
     radii = fitCornerRadii(rect.size, radii);
-    if (radii.isZero() && !colors) {
-        drawRect(transform, rect);
+    if (radii.isZero()) {
+        drawRect(transform, rect, colors);
         return;
     }
 
@@ -421,8 +450,16 @@ void UIRenderer::drawRoundedRect(const glm::mat4 &transform, RectData rect, Corn
     if (!buffer) { return; }
 
     const glm::vec4 color = rect.color;
-    const glm::mat4 model = rect.transform * transform;
-    const auto colorAt = [&](glm::vec2 point) { return colors ? colorAtLocalPoint(*colors, point) : color; };
+    const glm::mat4 model = matrixOf(rect.transform) * transform;
+    // The color of a point of the shape: the four corner colors, bilinearly.
+    const auto colorAt = [&](glm::vec2 point) {
+        if (!colors) { return color; }
+        const float u = std::clamp(point.x + 0.5f, 0.f, 1.f);
+        const float v = std::clamp(point.y + 0.5f, 0.f, 1.f);
+        const glm::vec4 top = glm::mix(glm::vec4(colors->topLeft), glm::vec4(colors->topRight), u);
+        const glm::vec4 bottom = glm::mix(glm::vec4(colors->bottomLeft), glm::vec4(colors->bottomRight), u);
+        return glm::mix(top, bottom, v);
+    };
 
     const uint32_t center = buffer.vertex(
         glm::vec3(model * glm::vec4(0.f, 0.f, 0.f, 1.f)), textureCoordsForLocalPoint(rect.textureCoords, {0.f, 0.f}),
@@ -462,7 +499,7 @@ void UIRenderer::drawRoundedRectBorder(const glm::mat4 &transform, RectData rect
     if (!buffer) { return; }
 
     const glm::vec4 color = rect.color;
-    const glm::mat4 model = rect.transform * transform;
+    const glm::mat4 model = matrixOf(rect.transform) * transform;
     const glm::vec2 uv = textureCoordsForLocalPoint(rect.textureCoords, {0.f, 0.f});
     for (uint32_t i = 0; i < outer.count; ++i) {
         const glm::vec2 point = outer.points[i];
@@ -475,22 +512,42 @@ void UIRenderer::drawRoundedRectBorder(const glm::mat4 &transform, RectData rect
     buffer.ring(0, outer.count, outer.count);
 }
 
-void UIRenderer::drawText(
-    const FontAtlas &font, std::string_view text, Point position, Color color, float fontSize,
-    float letterSpacing, bool italic
+void UIRenderer::drawText(std::string_view text, Point position, const Font &font, Color color, float letterSpacing) {
+    if (m_currentClipIsEmpty || text.empty() || !Context::hasCurrent()) { return; }
+    Context &context = Context::current();
+    const std::shared_ptr<FontAtlas> atlas = context.getFontAtlas(font.weight, font.family);
+    if (!atlas) { return; }
+    drawGlyphs(*atlas, text, position, color, font.size * context.textScale(), letterSpacing, font.italic);
+}
+
+Size UIRenderer::measureText(std::string_view text, const Font &font, float letterSpacing) const {
+    if (!Context::hasCurrent()) { return {}; }
+    Context &context = Context::current();
+    const std::shared_ptr<FontAtlas> atlas = context.getFontAtlas(font.weight, font.family);
+    return atlas ? atlas->measureText(text, font.size * context.textScale(), letterSpacing) : Size();
+}
+
+void UIRenderer::drawGlyphs(
+    const FontAtlas &atlas,
+    std::string_view text,
+    Point position,
+    Color color,
+    float fontSize,
+    float letterSpacing,
+    bool italic
 ) {
     if (m_currentClipIsEmpty) { return; }
-    const TextureHandle texture = font.getTexture();
+    const TextureHandle texture = atlas.getTexture();
     if (!texture) { return; }
-    if (fontSize <= 0.f) { fontSize = font.getPixelSize(); }
+    if (fontSize <= 0.f) { fontSize = atlas.getPixelSize(); }
 
-    const float scale = fontSize / font.getPixelSize();
+    const float scale = fontSize / atlas.getPixelSize();
     const float startX = position.x;
     float penX = startX;
-    float baselineY = position.y + font.getAscent() * scale;
+    float baselineY = position.y + atlas.getAscent() * scale;
 
     // Glyphs are axis-aligned in screen coordinates: the corners are computed directly, without matrices.
-    // The clip does not change within a single drawText; the texture is the face's, and only a glyph
+    // The clip does not change within a single text; the texture is the face's, and only a glyph
     // taken from the fallback chain (a character the face lacks) switches to that atlas and back.
     syncCurrentBatchState(texture, DrawPrimitive::Textured);
     TextureHandle boundTexture = texture;
@@ -500,11 +557,11 @@ void UIRenderer::drawText(
         const uint32_t codepoint = Utf8::decode(text, i);
         if (codepoint == '\n') {
             penX = startX;
-            baselineY += font.getLineHeight() * scale;
+            baselineY += atlas.getLineHeight() * scale;
             continue;
         }
 
-        const FontAtlas::GlyphRef ref = font.resolveGlyph(codepoint);
+        const FontAtlas::GlyphRef ref = atlas.resolveGlyph(codepoint);
         if (!ref.glyph || !ref.atlas || ref.atlas->getPixelSize() <= 0.f) { continue; }
         const FontAtlas::Glyph *glyph = ref.glyph;
         const float glyphScale = fontSize / ref.atlas->getPixelSize();
@@ -535,26 +592,6 @@ void UIRenderer::drawText(
         prim.vertex(glm::vec2(x0 + skew1, y1), glm::vec2(glyph->u0, glyph->v1), vertexColor);
         prim.quad(0, 1, 2, 3);
     }
-}
-
-void UIRenderer::drawGradientRect(Rect rect, Color topLeft, Color topRight, Color bottomRight, Color bottomLeft) {
-    if (!m_solidTexture) { return; }
-    if (rect.size.width <= 0.f || rect.size.height <= 0.f) { return; }
-
-    PrimBuffer buffer = beginPrimitive(m_solidTexture);
-    if (!buffer) { return; }
-
-    const glm::vec2 uv(m_solidTextureCoords.origin.x, m_solidTextureCoords.origin.y);
-    const float x0 = rect.origin.x;
-    const float y0 = rect.origin.y;
-    const float x1 = x0 + rect.size.width;
-    const float y1 = y0 + rect.size.height;
-
-    buffer.vertex(glm::vec2(x0, y0), uv, glm::vec4(topLeft));
-    buffer.vertex(glm::vec2(x1, y0), uv, glm::vec4(topRight));
-    buffer.vertex(glm::vec2(x1, y1), uv, glm::vec4(bottomRight));
-    buffer.vertex(glm::vec2(x0, y1), uv, glm::vec4(bottomLeft));
-    buffer.quad(0, 1, 2, 3);
 }
 
 void UIRenderer::drawTriangle(Point a, Point b, Point c, Color color) {
@@ -591,18 +628,18 @@ void UIRenderer::fillCircle(Point center, float radius, Color color, int segment
     buffer.fan(centerIndex, centerIndex + 1, static_cast<uint32_t>(segments));
 }
 
-void UIRenderer::drawLine(Point a, Point b, float thickness, Color color) {
-    if (!m_solidTexture || thickness <= 0.f) { return; }
+void UIRenderer::drawLine(Point from, Point to, float width, Color color) {
+    if (!m_solidTexture || width <= 0.f) { return; }
 
-    const glm::vec2 pa(a.x, a.y);
-    const glm::vec2 pb(b.x, b.y);
+    const glm::vec2 pa(from.x, from.y);
+    const glm::vec2 pb(to.x, to.y);
     const glm::vec2 delta = pb - pa;
     const float length = std::sqrt(delta.x * delta.x + delta.y * delta.y);
-    const float radius = thickness * 0.5f;
+    const float radius = width * 0.5f;
 
     if (length > 1e-4f) {
         const glm::vec2 dir = delta / length;
-        const glm::vec2 offset(-dir.y * radius, dir.x * radius); // normal * half-thickness
+        const glm::vec2 offset(-dir.y * radius, dir.x * radius); // normal * half-width
         if (PrimBuffer buffer = beginPrimitive(m_solidTexture)) {
             const glm::vec2 uv(m_solidTextureCoords.origin.x, m_solidTextureCoords.origin.y);
             const glm::vec4 rgba(color);
@@ -615,13 +652,13 @@ void UIRenderer::drawLine(Point a, Point b, float thickness, Color color) {
     }
 
     // Round caps (they also smooth the joint between segments at the corners of a polyline).
-    fillCircle(a, radius, color, 0);
-    fillCircle(b, radius, color, 0);
+    fillCircle(from, radius, color, 0);
+    fillCircle(to, radius, color, 0);
 }
 
 void UIRenderer::drawList(const DrawList &list, Point offset) {
     if (m_currentClipIsEmpty || list.commands.empty() || list.vertices.empty()) { return; }
-    if (m_hasTransform && !m_transform.isInvertible()) { return; } // flattened to nothing
+    if (!m_transform.transform.isInvertible()) { return; } // flattened to nothing
     if (m_drawList.vertices.size() + list.vertices.size() > MAX_VERTICES_COUNT ||
         m_drawList.indices.size() + list.indices.size() > MAX_INDICES_COUNT) {
         return; // the frame has no room left for it
@@ -629,9 +666,9 @@ void UIRenderer::drawList(const DrawList &list, Point offset) {
     flush(); // what was being drawn is a command of its own: the list brings its commands
 
     // Where a point of the list lands in the window, and the way back.
-    const AffineTransform place = m_transform * AffineTransform::translation(offset);
+    const AffineTransform place = m_transform.transform * AffineTransform::translation(offset);
     const AffineTransform back = place.inverted();
-    const bool turned = m_hasTransform && !m_transform.keepsAxes();
+    const bool turned = !m_transform.transform.keepsAxes();
 
     const uint32_t base = static_cast<uint32_t>(m_drawList.vertices.size());
     for (DrawVertex vertex : list.vertices) {
@@ -692,10 +729,6 @@ void UIRenderer::pushClipRect(Rect rect) {
     pushClip(rect, CornerRadii());
 }
 
-void UIRenderer::pushClipRoundedRect(Rect rect, float cornerRadius) {
-    pushClipRoundedRect(rect, CornerRadii(cornerRadius));
-}
-
 void UIRenderer::pushClipRoundedRect(Rect rect, CornerRadii radii) {
     pushClip(rect, fitCornerRadii(rect.size, radii));
 }
@@ -707,16 +740,16 @@ void UIRenderer::pushClip(Rect rect, CornerRadii radii) {
     // The scissor cuts along the axes of the window: a clip that is rounded, or that the
     // transform in force turns, is cut exactly by a mask.
     bool masked = !radii.isZero();
-    if (m_hasTransform) {
+    if (!m_transform.isIdentity) {
         // What is flattened to nothing shows nothing.
-        next.rect = m_transform.isInvertible() ? m_transform.boundsOf(rect) : Rect::zero();
-        masked = masked || !m_transform.keepsAxes();
+        next.rect = m_transform.transform.isInvertible() ? m_transform.transform.boundsOf(rect) : Rect::zero();
+        masked = masked || !m_transform.transform.keepsAxes();
     }
     if (masked) {
         next.hasMask = true;
         next.maskRect = rect;
         next.maskRadii = radii;
-        if (m_hasTransform) { next.maskToLocal = m_transform.inverted(); }
+        if (!m_transform.isIdentity) { next.maskToLocal = m_transform.transform.inverted(); }
     }
     if (m_hasCurrentClip) {
         next.rect = intersectRects(m_currentClip.rect, next.rect);
@@ -752,17 +785,17 @@ void UIRenderer::popOpacity() {
 
 void UIRenderer::pushTransform(const AffineTransform &transform) {
     m_transformStack.push_back(m_transform);
-    m_transform = m_transform * transform; // the one pushed last is applied first
-    m_hasTransform = !m_transform.isIdentity();
-    m_transformScale = m_transform.minScale();
+    // What only moves scales nothing: the usual push, of every view.
+    const bool scales = transform.a != 1.f || transform.b != 0.f || transform.c != 0.f || transform.d != 1.f;
+    m_transform.transform = m_transform.transform * transform; // the one pushed last is applied first
+    m_transform.isIdentity = m_transform.transform.isIdentity();
+    if (scales) { m_transform.scale = m_transform.transform.minScale(); }
 }
 
 void UIRenderer::popTransform() {
     if (m_transformStack.empty()) { return; }
     m_transform = m_transformStack.back();
     m_transformStack.pop_back();
-    m_hasTransform = !m_transform.isIdentity();
-    m_transformScale = m_transform.minScale();
 }
 
 void UIRenderer::applyClipState() {
@@ -854,7 +887,7 @@ PrimBuffer UIRenderer::continuePrimitive() {
         m_currentCommandIndexCount,
         static_cast<uint32_t>(m_drawList.vertices.size()),
         m_currentOpacity,
-        m_hasTransform ? &m_transform : nullptr
+        m_transform.isIdentity ? nullptr : &m_transform.transform
     );
 }
 

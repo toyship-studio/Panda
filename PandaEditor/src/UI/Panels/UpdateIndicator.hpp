@@ -63,7 +63,7 @@ private:
     UpdateIndicatorOutput *m_output;
     UpdateIndicatorModel m_model;
     std::shared_ptr<PandaUI::Button> m_text;
-    std::shared_ptr<PandaUI::ProgressBar> m_progress;
+    std::shared_ptr<PandaUI::ProgressView> m_progress;
     std::shared_ptr<PandaUI::Button> m_dismiss;
 };
 

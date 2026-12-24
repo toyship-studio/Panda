@@ -234,7 +234,7 @@ float FontAtlas::advance(uint32_t codepoint, float fontSize) const {
     return ref.glyph->advanceX * (fontSize / ref.atlas->m_pixelSize);
 }
 
-Size FontAtlas::measureText(std::string_view text, float fontSize) const {
+Size FontAtlas::measureText(std::string_view text, float fontSize, float letterSpacing) const {
     if (fontSize <= 0.f) { fontSize = m_pixelSize; }
     const float scale = fontSize / m_pixelSize;
     float lineWidth = 0.f;
@@ -249,7 +249,7 @@ Size FontAtlas::measureText(std::string_view text, float fontSize) const {
             ++lines;
             continue;
         }
-        lineWidth += advance(codepoint, fontSize);
+        lineWidth += advance(codepoint, fontSize) + letterSpacing;
     }
 
     maxWidth = std::max(maxWidth, lineWidth);

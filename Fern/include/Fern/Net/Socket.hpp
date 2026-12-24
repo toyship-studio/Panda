@@ -123,7 +123,8 @@ public:
     // not read is gone).
     bool send(std::span<const uint8_t> bytes);
     // What has arrived, up to maxBytes, in order; empty when nothing waits or the stream is Closed.
-    // Never blocks.
+    // Never blocks. The end of the peer's half is taken by the call that has nothing else to give
+    // and nothing queued to send: a request that came together with the end can be answered.
     std::vector<uint8_t> receive(size_t maxBytes = 1u << 20);
     // Flushes the send queue and polls the connect, for an owner that only sends; receive() and
     // state() do the same.

@@ -101,9 +101,14 @@ void Win32_System::disposeWindow(Window *window) {
 void Win32_System::pollEvents() {
     MSG message;
     while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+        // What the message posts happened when the system noted it, not now. Both times are
+        // milliseconds that wrap around together: the difference is right across the wrap.
+        const LONG age = static_cast<LONG>(GetTickCount() - message.time);
+        getEventQueue()->setEventAge(static_cast<double>(age) / 1000.0);
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
+    getEventQueue()->setEventAge(0.0);
     // DirectManipulation runs in manual-update mode: pump gesture callbacks once per frame.
     for (Win32_Window *window : m_windows) {
         window->updateDirectManipulation();

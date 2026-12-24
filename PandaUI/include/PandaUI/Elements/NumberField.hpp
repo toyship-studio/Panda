@@ -32,10 +32,19 @@ public:
     float getValue() const {
         return m_value;
     }
-    void setRange(float minimum, float maximum);
+    // The limits of the value, none unless set. A minimum over the maximum raises it, a maximum
+    // under the minimum lowers it — as those of a Slider and of a Stepper.
+    void setMinimumValue(float minimum);
+    float getMinimumValue() const {
+        return m_minimum;
+    }
+    void setMaximumValue(float maximum);
+    float getMaximumValue() const {
+        return m_maximum;
+    }
     // The value is a multiple of the step: 1 — whole numbers. 0 (default) — any number.
-    void setStep(float step);
-    float getStep() const {
+    void setStepValue(float step);
+    float getStepValue() const {
         return m_step;
     }
     void setOnValueChanged(ValueChangedCallback callback);
@@ -63,10 +72,19 @@ public:
         return m_field->getFont();
     }
     void setContentInsets(EdgeInsets insets);
+    EdgeInsets getContentInsets() const {
+        return m_field->getContentInsets();
+    }
     void setTextAlignment(TextAlignment alignment); // horizontal alignment of the number
+    TextAlignment getTextAlignment() const {
+        return m_field->getTextAlignment();
+    }
     // Number of digits after the decimal point in the DISPLAY. -1 (default) — compact %g. ≥0 — fixed,
     // e.g. 2 → "1.50" (the value keeps full precision; a tiny float drift is shown as "0.00").
     void setDecimals(int decimals);
+    int getDecimals() const {
+        return m_decimals;
+    }
     // The value as the field shows it ("0.50"); "mixed" while the selected objects differ.
     void describeAccessibility(Accessibility &accessibility) const override;
 

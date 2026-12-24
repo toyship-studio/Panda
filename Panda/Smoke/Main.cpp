@@ -740,7 +740,8 @@ int main(int argc, const char **argv) {
     // on a button scrolls the list and the button lets go without its action; a tap is the button's;
     // an up-and-down drag on a row that goes sideways moves the list around it, a sideways one the
     // row; a slider keeps its finger; a finger coming down on a list still moving stops it and
-    // presses nothing.
+    // presses nothing; a list let go goes on at the speed of the finger, however often its events
+    // come, and one let go by a finger that stood still stays.
     std::printf("a finger in a scroll view\n");
     {
         using namespace PandaUI;
@@ -753,7 +754,7 @@ int main(int argc, const char **argv) {
         auto column = std::make_shared<View>();
         column->layout().setFlexDirection(FlexDirection::Column);
         column->layout().setWidth(Length::points(300.f));
-        list->addContentSubview(column);
+        list->addSubview(column);
         // The content, 460 high in a list 200 high: a row of five buttons that goes sideways
         // (y 0..60), a slider (60..100), six buttons (100..460).
         int rowPressed = -1, pressed = -1;
@@ -763,7 +764,7 @@ int main(int argc, const char **argv) {
         row->setAutomaticallyAdjustsContentSize(true);
         auto strip = std::make_shared<View>();
         strip->layout().setFlexDirection(FlexDirection::Row);
-        row->addContentSubview(strip);
+        row->addSubview(strip);
         for (int i = 0; i < 5; i++) {
             auto button = std::make_shared<Control>();
             button->layout().setSize(Size(120.f, 60.f));
@@ -786,17 +787,21 @@ int main(int argc, const char **argv) {
         context.layoutIfNeeded();
 
         int finger = 0;
-        const auto drag = [&](Point from, Point to, int steps) {
+        double now = 0.0; // the moments of the events, as the host of a window gives them
+        const auto drag = [&](Point from, Point to, int steps, double seconds = 0.1, double rest = 0.0) {
             PointerEvent event;
             event.type = PointerType::Touch;
             event.pointerId = ++finger;
             event.position = from;
+            event.timestamp = now += 1.0;
             context.handlePointerDown(event);
             for (int step = 1; step <= steps; step++) {
                 const float t = static_cast<float>(step) / static_cast<float>(steps);
                 event.position = Point(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+                event.timestamp = now += seconds / steps;
                 context.handlePointerMove(event);
             }
+            event.timestamp = now += rest;
             context.handlePointerUp(event);
         };
         // Back to the top, standing still: what a drag left of its fling is spent.
@@ -840,6 +845,36 @@ int main(int argc, const char **argv) {
         for (int frame = 0; frame < 30; frame++) { list->update(1.0 / 60.0); }
         report("a finger on a moving list stops it and presses nothing",
                flung > 0.f && pressed == -1 && list->getContentOffset().y == caught);
+
+        // How far the list goes by itself after 60 points in a fifth of a second.
+        const auto thrown = [&](int steps, double rest) {
+            settle();
+            drag(Point(150.f, 190.f), Point(150.f, 130.f), steps, 0.2, rest);
+            const float letGo = list->getContentOffset().y;
+            for (int frame = 0; frame < 240; frame++) { list->update(1.0 / 60.0); }
+            return list->getContentOffset().y - letGo;
+        };
+        // How far past its end a list thrown against it goes, drawn so many times a second.
+        const auto bounced = [&](int frames) {
+            settle();
+            drag(Point(150.f, 190.f), Point(150.f, 70.f), 6);
+            float past = 0.f;
+            for (int frame = 0; frame < 2 * frames; frame++) {
+                list->update(1.0 / frames);
+                past = std::max(past, list->getBounds().origin.y - 260.f);
+            }
+            return past;
+        };
+        const float past60 = bounced(60), past120 = bounced(120);
+        report(
+            "a list thrown against its end bounces alike at any frame rate",
+            past60 > 10.f && std::abs(past60 - past120) < past60 * 0.2f
+        );
+        const float at60 = thrown(12, 0.0), at120 = thrown(24, 0.0), rested = thrown(12, 0.3);
+        report(
+            "a list let go goes on at the speed of the finger, not of its events",
+            at60 > 100.f && at60 < 200.f && std::abs(at60 - at120) < 3.f && rested == 0.f
+        );
     }
 
     // A finger on text in a scroll view (PandaUI::TextField, Context::revealCaret). The finger says
@@ -874,10 +909,10 @@ int main(int argc, const char **argv) {
         field->setNumberOfLines(0);
         field->setFont(Font(16.f));
         field->setLineSpacing(3.f);
-        field->setContentInsets(EdgeInsets(4.f, 8.f, 8.f, 4.f));
+        field->setContentInsets(EdgeInsets(4.f, 8.f, 4.f, 8.f));
         field->layout().setWidth(Length::points(300.f));
         field->layout().setFlexShrink(0.f);
-        list->addContentSubview(field);
+        list->addSubview(field);
         root->addSubview(list);
         context.setRootView(root);
         context.updateViewportSize(Size(300.f, 200.f));
@@ -890,10 +925,9 @@ int main(int argc, const char **argv) {
         };
         const auto index = [&](int line, int column) { return static_cast<size_t>(line) * lineLength + static_cast<size_t>(column); };
         const auto caretInSight = [&] {
-            const Rect caret = field->caretRect();
-            const Rect frame = list->getWorldFrame();
-            return caret.origin.y >= frame.origin.y - 0.5f &&
-                   caret.origin.y + caret.size.height <= frame.origin.y + frame.size.height + 0.5f;
+            const Rect caret = field->convertRectToView(field->caretRect(), list.get());
+            const Rect shown = list->getBounds();
+            return caret.minY() >= shown.minY() - 0.5f && caret.maxY() <= shown.maxY() + 0.5f;
         };
         const auto frames = [&](int count) {
             for (int frame = 0; frame < count; frame++) { context.update(1.0 / 60.0); }
@@ -1126,8 +1160,8 @@ int main(int argc, const char **argv) {
             // Seven glyphs, none for the space, and the M as far from the 1 as the label measured.
             const auto drawnAsMeasured = [&](const Label &view, const FontAtlas &font, const Color &color) {
                 const std::vector<float> lefts = glyphsIn(color);
-                const float measured =
-                    view.measureText().width - font.advance('M', size) + bearing(font, 'M') - bearing(font, '1');
+                const float measured = view.intrinsicContentSize().width - font.advance('M', size) +
+                                       bearing(font, 'M') - bearing(font, '1');
                 const bool ok = lefts.size() == 7 && same(lefts[6] - lefts[0], measured);
                 if (!ok) {
                     std::printf(
@@ -1152,13 +1186,15 @@ int main(int argc, const char **argv) {
                 context.handleKeyDown(event);
                 context.update(0.0);
             };
+            // The glyphs are where they are drawn in the window; the caret is there too.
+            const auto caretDrawn = [&] { return field->convertRectToView(field->caretRect(), nullptr); };
             step();
             step();
             const std::vector<float> lefts = glyphsIn(blue);
-            const float beforeA = field->caretRect().origin.x;
+            const float beforeA = caretDrawn().origin.x;
             const size_t indexBeforeA = field->getSelectionEnd();
             step();
-            const float beforeSpace = field->caretRect().origin.x;
+            const float beforeSpace = caretDrawn().origin.x;
             const bool caret = lefts.size() == 7 && indexBeforeA == 8 &&
                                same(beforeA, lefts[5] - bearing(*sans, 'A')) && field->getSelectionEnd() == 5 &&
                                same(beforeA - beforeSpace, sansNarrow);
@@ -1179,7 +1215,7 @@ int main(int argc, const char **argv) {
             mouse.type = PointerType::Mouse;
             mouse.button = PointerButton::Left;
             // On the M.
-            mouse.position = Point(lefts.size() == 7 ? lefts[6] + 2.f : 0.f, field->caretRect().origin.y + 4.f);
+            mouse.position = Point(lefts.size() == 7 ? lefts[6] + 2.f : 0.f, caretDrawn().origin.y + 4.f);
             for (int click = 0; click < 2; click++) {
                 context.handlePointerDown(mouse);
                 context.handlePointerUp(mouse);
@@ -1196,6 +1232,45 @@ int main(int argc, const char **argv) {
                 field->getSelectionStart() == 8 && field->getSelectionEnd() == 10
             );
         }
+    }
+
+    // Which press in a row it is (PointerEvent::clickCount) is told by the moments of the presses,
+    // not by the frames they came in: a frame that took long breaks no double click, and two slow
+    // clicks that waited for its end are not one.
+    std::printf("clicks in a row\n");
+    {
+        using namespace PandaUI;
+        struct Probe final : View {
+            int clickCount = 0;
+            bool pointerDown(PointerEvent &event) override {
+                clickCount = event.clickCount;
+                return true;
+            }
+        };
+        Context context;
+        auto root = std::make_shared<Probe>();
+        context.setRootView(root);
+        context.updateViewportSize(Size(100.f, 100.f));
+        context.update(0.0);
+        const auto clickAt = [&](double timestamp) {
+            PointerEvent mouse;
+            mouse.type = PointerType::Mouse;
+            mouse.button = PointerButton::Left;
+            mouse.position = Point(50.f, 50.f);
+            mouse.timestamp = timestamp;
+            context.handlePointerDown(mouse);
+            context.handlePointerUp(mouse);
+            return root->clickCount;
+        };
+        clickAt(10.0);
+        context.update(0.5);
+        const int soon = clickAt(10.2);
+        clickAt(20.0);
+        const int late = clickAt(21.0);
+        if (soon != 2 || late != 1) {
+            std::printf("    0.2 s apart over a frame of 0.5 s: %d (2); 1 s apart in one frame: %d (1)\n", soon, late);
+        }
+        report("the clicks of a chain are counted by the moments of the presses", soon == 2 && late == 1);
     }
 
     // What a press reaches (PandaUI::Context, View::setEnabled, View::contextMenu). A disabled view
@@ -1277,7 +1352,7 @@ int main(int argc, const char **argv) {
         context.handlePointerMove(mouse);
         const bool over = context.getHoveredView() == front.get() && context.viewAt(mouse.position) == front.get();
         frames(40); // two thirds of a second over it
-        const bool tooltip = context.layers().size() == 2;
+        const bool tooltip = context.subviews().size() == 2;
         click(Point(50.f, 50.f));
         report("a disabled view is what the pointer is over: its tooltip shows, a click on it is nobody's",
                over && tooltip && frontPressed == 0 && behindPressed == 0);
@@ -1322,7 +1397,7 @@ int main(int argc, const char **argv) {
         context.updateViewportSize(Size(300.f, 200.f));
         context.update(0.0);
         const bool whole = content->getWorldFrame().origin.y == 0.f && content->getWorldFrame().size.height == 200.f;
-        context.setSafeAreaInsets(EdgeInsets(40.f, 0.f, 0.f, 20.f)); // the top and the bottom
+        context.setSafeAreaInsets(EdgeInsets(40.f, 0.f, 20.f, 0.f)); // the top and the bottom
         context.update(0.0);
         const bool follows = content->getWorldFrame().origin.y == 40.f && content->getWorldFrame().size.height == 140.f;
         auto sheet = std::make_shared<SafeAreaView>();
@@ -1504,6 +1579,41 @@ int main(int argc, const char **argv) {
         }
         report("a removed view is drawn until its transition ends, and nothing of it is kept", gone);
 
+        // The content of a scroll view goes to its new offset the same way: a mark at 100 of a
+        // content of 220, in a view 60 high at 80 of the window.
+        const Color yellow(1.f, 1.f, 0.f, 1.f);
+        auto list = std::make_shared<ScrollView>();
+        list->layout().setSize(Size(100.f, 60.f));
+        for (const float height : {100.f, 20.f, 100.f}) {
+            auto part = std::make_shared<View>();
+            part->layout().setHeight(height);
+            if (height == 20.f) { part->setBackgroundColor(yellow); }
+            list->addSubview(part);
+        }
+        root->addSubview(list);
+        context.update(0.0);
+        list->setContentOffset(Point(0.f, 80.f));
+        animate(second, [&] { list->setContentOffset(Point(0.f, 100.f)); });
+        const bool scrolledAtOnce = list->getBounds().origin.y == 100.f;
+        context.update(0.0);
+        const Drawn before = drawnIn(context, yellow);
+        context.update(0.5);
+        const Drawn along = drawnIn(context, yellow);
+        context.update(1.0);
+        const Drawn after = drawnIn(context, yellow);
+        const bool scrolls = scrolledAtOnce && near(before.top, 100.f) && near(along.top, 90.f) &&
+                             near(after.top, 80.f) && !context.isAnimating();
+        if (!scrolls) {
+            std::printf(
+                "    a mark of the content drawn at %.1f, then at %.1f, at the end at %.1f\n",
+                before.top,
+                along.top,
+                after.top
+            );
+        }
+        report("the content of a scroll view is drawn on its way to an offset", scrolls);
+        root->removeSubview(list);
+
         // With the animations off the same code shows its result at once.
         setAnimationsEnabled(false);
         animate(second, [&] { first->setCollapsed(true); });
@@ -1640,10 +1750,11 @@ int main(int argc, const char **argv) {
         report("what waited for a window that is destroyed is not called", onItsWayThere == 0 && keptThere == 0);
     }
 
-    // A view with a scale and a rotation (View::setScale, View::setRotation) is pressed where it is
-    // drawn, and what it is handed is in its own coordinates: the place of a press and the way of
-    // a drag are what they would be with no transform.
-    std::printf("a press on a view with a transform\n");
+    // The coordinates of a view (View::getBounds) are its own: what is asked in them — the place of
+    // a press, the way of a drag, a rectangle — is what it would be with no transform, with no
+    // scroll and at any place in the window. A view with a scale and a rotation is pressed where it
+    // is drawn; the coordinates of a scroll view are those of its content.
+    std::printf("the coordinates of a view\n");
     {
         using namespace PandaUI;
         struct Probe final : View {
@@ -1651,16 +1762,23 @@ int main(int argc, const char **argv) {
             Point pressedAt, dragged;
             bool pointerDown(PointerEvent &event) override {
                 presses++;
-                pressedAt = event.position;
+                pressedAt = event.locationInView(this);
                 return true;
             }
             bool pointerMove(PointerEvent &event) override {
-                dragged = event.delta;
+                const Point from = event.previousLocationInView(this);
+                const Point to = event.locationInView(this);
+                dragged = Point(to.x - from.x, to.y - from.y);
                 return true;
             }
         };
         const auto near = [](Point value, float x, float y) {
             return std::abs(value.x - x) < 0.01f && std::abs(value.y - y) < 0.01f;
+        };
+        const auto nearRect = [&](Rect value, Rect expected) {
+            return near(value.origin, expected.origin.x, expected.origin.y) &&
+                   std::abs(value.size.width - expected.size.width) < 0.01f &&
+                   std::abs(value.size.height - expected.size.height) < 0.01f;
         };
         Context context;
         auto root = std::make_shared<View>();
@@ -1678,7 +1796,7 @@ int main(int argc, const char **argv) {
         mouse.button = PointerButton::Left;
 
         // Twice as large and turned a quarter clockwise about its center (150, 100): it covers
-        // 50..250 by 0..200. A press at (230, 40) is outside its frame and on its point (120, 60).
+        // 50..250 by 0..200. A press at (230, 40) is outside its frame and on its point (20, 10).
         probe->setScale(2.f);
         probe->setRotation(90.f);
         mouse.position = Point(230.f, 40.f);
@@ -1688,7 +1806,7 @@ int main(int argc, const char **argv) {
         context.handlePointerMove(mouse);
         context.handlePointerUp(mouse);
         const bool large =
-            probe->presses == 1 && near(probe->pressedAt, 120.f, 60.f) && near(probe->dragged, 0.f, -10.f);
+            probe->presses == 1 && near(probe->pressedAt, 20.f, 10.f) && near(probe->dragged, 0.f, -10.f);
         if (!large) {
             std::printf(
                 "    %d press(es) at (%.1f, %.1f), dragged by (%.1f, %.1f)\n",
@@ -1710,8 +1828,222 @@ int main(int argc, const char **argv) {
         mouse.position = Point(130.f, 80.f);
         context.handlePointerDown(mouse);
         context.handlePointerUp(mouse);
-        const bool small = missed && probe->presses == 2 && near(probe->pressedAt, 110.f, 60.f);
+        const bool small = missed && probe->presses == 2 && near(probe->pressedAt, 10.f, 10.f);
         report("a view with a transform is pressed where it is drawn, in its own coordinates", large && small);
+
+        // The same turned view: a point and a rectangle of it to the window and back, and to the
+        // view it is in, which is the whole window here.
+        probe->setScale(2.f);
+        probe->setRotation(90.f);
+        const bool turned =
+            near(probe->convertPointToView(Point(20.f, 10.f), nullptr), 230.f, 40.f) &&
+            near(probe->convertPointFromView(Point(230.f, 40.f), nullptr), 20.f, 10.f) &&
+            near(root->convertPointToView(Point(230.f, 40.f), probe.get()), 20.f, 10.f) &&
+            nearRect(probe->convertRectToView(Rect(0.f, 0.f, 50.f, 25.f), root.get()), Rect(200.f, 0.f, 50.f, 100.f)) &&
+            nearRect(probe->getWorldFrame(), Rect(50.f, 0.f, 200.f, 200.f));
+        report("points and rectangles of a turned view convert there and back", turned);
+
+        // A list 100 high at (0, 20) of the window, scrolled by 300, with a row at 340 of its
+        // content and a probe in the row.
+        auto list = std::make_shared<ScrollView>();
+        list->layout().setPositionType(PositionType::Absolute);
+        list->layout().setPosition(Edge::Left, Length::points(0.f));
+        list->layout().setPosition(Edge::Top, Length::points(20.f));
+        list->layout().setSize(Size(60.f, 100.f));
+        for (int i = 0; i < 20; i++) {
+            auto row = std::make_shared<View>();
+            row->layout().setHeight(Length::points(40.f));
+            row->layout().setFlexShrink(0.f);
+            list->addSubview(row);
+        }
+        root->addSubview(list);
+        context.update(0.0);
+        list->setContentOffset(Point(0.f, 300.f));
+        auto inRow = std::make_shared<Probe>();
+        inRow->layout().setMargin(Edge::Left, 10.f);
+        inRow->layout().setMargin(Edge::Top, 5.f);
+        inRow->layout().setSize(Size(20.f, 20.f));
+        list->getSubviews()[8]->addSubview(inRow);
+        context.update(0.0);
+        const Rect own = inRow->getBounds();
+        mouse.position = Point(12.f, 50.f);
+        context.handlePointerDown(mouse);
+        context.handlePointerUp(mouse);
+        const bool scrolled = nearRect(list->getBounds(), Rect(0.f, 300.f, 60.f, 100.f)) &&
+                              nearRect(inRow->convertRectToView(own, list.get()), Rect(10.f, 325.f, 20.f, 20.f)) &&
+                              nearRect(inRow->getWorldFrame(), Rect(10.f, 45.f, 20.f, 20.f)) &&
+                              near(list->convertPointFromView(Point(12.f, 50.f), nullptr), 12.f, 330.f) &&
+                              inRow->presses == 1 && near(inRow->pressedAt, 2.f, 5.f);
+        if (!scrolled) {
+            const Rect content = inRow->convertRectToView(own, list.get());
+            const Rect window = inRow->getWorldFrame();
+            std::printf(
+                "    in the content at (%.1f, %.1f), in the window at (%.1f, %.1f); %d press(es) at (%.1f, %.1f)\n",
+                content.origin.x,
+                content.origin.y,
+                window.origin.x,
+                window.origin.y,
+                inRow->presses,
+                inRow->pressedAt.x,
+                inRow->pressedAt.y
+            );
+        }
+        report("the coordinates of a scroll view are those of its content", scrolled);
+    }
+
+    // What the layout of a view is given, it gives back — no scene reads a layout, the code of a
+    // game does (`view.layout.width` of a script) —, the edge set last is the one in force, and a
+    // value that is there already costs no pass.
+    std::printf("the layout of a view\n");
+    {
+        using namespace PandaUI;
+        auto view = std::make_shared<View>();
+        Layout &layout = view->layout();
+        bool same = true;
+        const auto holds = [&](const char *what, auto set, auto get, auto... values) {
+            const auto one = [&](auto value) {
+                (layout.*set)(value);
+                if ((layout.*get)() == value) { return; }
+                std::printf("    %s gives back another value\n", what);
+                same = false;
+            };
+            (one(values), ...);
+        };
+        const auto holdsLength = [&](const char *what, auto set, auto get) {
+            holds(what, set, get, Length::points(12.f), Length::percent(50.f), Length::autoValue(), Length(7.f));
+        };
+        using A = Align;
+        using D = FlexDirection;
+        using J = Justify;
+        using P = PositionType;
+        holds("display", &Layout::setDisplay, &Layout::getDisplay, Display::None, Display::Flex);
+        holds("positionType", &Layout::setPositionType, &Layout::getPositionType, P::Absolute, P::Relative);
+        holds("alignSelf", &Layout::setAlignSelf, &Layout::getAlignSelf, A::Start, A::Center, A::End, A::Stretch);
+        holds("alignSelf", &Layout::setAlignSelf, &Layout::getAlignSelf, A::Auto);
+        holds("alignItems", &Layout::setAlignItems, &Layout::getAlignItems, A::Start, A::Center, A::End, A::Stretch);
+        holds("alignContent", &Layout::setAlignContent, &Layout::getAlignContent, A::Center, A::End, A::Stretch);
+        holds("alignContent", &Layout::setAlignContent, &Layout::getAlignContent, A::Start);
+        holds("justifyContent", &Layout::setJustifyContent, &Layout::getJustifyContent, J::Center, J::End, J::Start);
+        holds("justifyContent", &Layout::setJustifyContent, &Layout::getJustifyContent, J::SpaceBetween);
+        holds("justifyContent", &Layout::setJustifyContent, &Layout::getJustifyContent, J::SpaceAround);
+        holds("justifyContent", &Layout::setJustifyContent, &Layout::getJustifyContent, J::SpaceEvenly);
+        holds("flexDirection", &Layout::setFlexDirection, &Layout::getFlexDirection, D::Row, D::Column);
+        holds("flexWrap", &Layout::setFlexWrap, &Layout::getFlexWrap, Wrap::Wrap, Wrap::WrapReverse, Wrap::NoWrap);
+        holds("flexGrow", &Layout::setFlexGrow, &Layout::getFlexGrow, 1.f, 0.f);
+        holds("flexShrink", &Layout::setFlexShrink, &Layout::getFlexShrink, 1.f, 0.f);
+        holds("gap", &Layout::setGap, &Layout::getGap, 6.f, 0.f);
+        holds("rowGap", &Layout::setRowGap, &Layout::getRowGap, 3.f, 0.f);
+        holdsLength("flexBasis", &Layout::setFlexBasis, &Layout::getFlexBasis);
+        holdsLength("width", &Layout::setWidth, &Layout::getWidth);
+        holdsLength("height", &Layout::setHeight, &Layout::getHeight);
+        holdsLength("minWidth", &Layout::setMinWidth, &Layout::getMinWidth);
+        holdsLength("minHeight", &Layout::setMinHeight, &Layout::getMinHeight);
+        holdsLength("maxWidth", &Layout::setMaxWidth, &Layout::getMaxWidth);
+        holdsLength("maxHeight", &Layout::setMaxHeight, &Layout::getMaxHeight);
+        report("a layout gives back what it was given", same);
+
+        layout.setPadding(4.f);
+        layout.setPadding(Edge::Left, 1.f);
+        const bool one = layout.getPadding() == EdgeInsets(4.f, 1.f, 4.f, 4.f);
+        layout.setPadding(Edge::Horizontal, 2.f);
+        const bool two = layout.getPadding() == EdgeInsets(4.f, 2.f, 4.f, 2.f);
+        layout.setMargin(EdgeInsets(1.f, 2.f, 3.f, 4.f));
+        const bool four = layout.getMargin() == EdgeInsets(1.f, 2.f, 3.f, 4.f);
+        layout.setPosition(Edge::All, Length::percent(5.f));
+        layout.setPosition(Edge::Top, 8.f);
+        const bool placed = layout.getPosition(Edge::Top) == Length::points(8.f) &&
+                            layout.getPosition(Edge::Bottom) == Length::percent(5.f);
+        report("the edge set last is the one in force", one && two && four && placed);
+
+        Context context;
+        auto root = std::make_shared<View>();
+        root->addSubview(view);
+        context.setRootView(root);
+        context.updateViewportSize(Size(100.f, 100.f));
+        context.update(0.0);
+        const uint64_t before = context.layoutPassCount();
+        layout.setPadding(layout.getPadding());
+        layout.setMargin(layout.getMargin());
+        layout.setWidth(layout.getWidth());
+        layout.setMaxHeight(layout.getMaxHeight());
+        layout.setAlignItems(layout.getAlignItems());
+        layout.setGap(layout.getGap());
+        context.update(0.0);
+        const bool free = context.layoutPassCount() == before;
+        layout.setWidth(layout.getWidth().value + 1.f);
+        context.update(0.0);
+        report("a value the layout has already costs no pass", free && context.layoutPassCount() == before + 1);
+    }
+
+    // The size a view says by itself (PandaUI::View::intrinsicContentSize) and the frames it gives
+    // its subviews by hand (View::layoutSubviews): a control of a project does both, and what is
+    // in it is laid out in what they come to — in the same update, or it is a frame behind.
+    std::printf("the size a view says and the frames it gives\n");
+    {
+        using namespace PandaUI;
+        // Larger than what is in it by 20 and 10, as a button with room around its title.
+        struct Roomy : View {
+            Size intrinsicContentSize() const override {
+                const Size needed = View::intrinsicContentSize();
+                return Size(needed.width + 20.f, needed.height + 10.f);
+            }
+        };
+        // Gives what is in it the left half of its own width.
+        struct Halves : View {
+            void layoutSubviews() override {
+                if (half) { half->setFrame(Rect(0.f, 0.f, getBounds().size.width * 0.5f, 20.f)); }
+            }
+            std::shared_ptr<View> half;
+        };
+        const auto is = [](const View &view, float x, float y, float width, float height) {
+            const Rect frame = view.getFrame();
+            return frame.origin.x == x && frame.origin.y == y && frame.size.width == width &&
+                   frame.size.height == height;
+        };
+        auto root = std::make_shared<View>();
+        root->layout().setAlignItems(Align::Start);
+        auto roomy = std::make_shared<Roomy>();
+        roomy->layout().setAlignItems(Align::Center);
+        roomy->layout().setJustifyContent(Justify::Center);
+        auto title = std::make_shared<View>();
+        title->layout().setSize(Size(40.f, 30.f));
+        roomy->addSubview(title);
+        root->addSubview(roomy);
+        const Size asked = roomy->sizeThatFits(Size()); // in no window and before any layout
+        Context context;
+        context.setRootView(root);
+        context.updateViewportSize(Size(200.f, 100.f));
+        context.update(0.0);
+        const bool first = is(*roomy, 0.f, 0.f, 60.f, 40.f) && is(*title, 10.f, 5.f, 40.f, 30.f);
+        title->layout().setWidth(50.f);
+        context.update(0.0);
+        const bool follows = is(*roomy, 0.f, 0.f, 70.f, 40.f) && is(*title, 10.f, 5.f, 50.f, 30.f);
+        roomy->layout().setWidth(100.f); // said by someone else
+        context.update(0.0);
+        const bool gives = is(*roomy, 0.f, 0.f, 100.f, 40.f) && is(*title, 25.f, 5.f, 50.f, 30.f);
+        report(
+            "a view with subviews says its own size, and they are laid out in it",
+            asked.width == 60.f && asked.height == 40.f && first && follows && gives
+        );
+
+        auto outer = std::make_shared<Halves>(), inner = std::make_shared<Halves>();
+        outer->layout().setAlignSelf(Align::Stretch);
+        outer->half = inner;
+        outer->addSubview(inner);
+        inner->half = std::make_shared<View>();
+        inner->addSubview(inner->half);
+        auto filling = std::make_shared<View>();
+        filling->layout().setFlexGrow(1.f);
+        inner->half->addSubview(filling);
+        root->addSubview(outer);
+        context.update(0.0);
+        const bool placed = is(*inner, 0.f, 0.f, 100.f, 20.f) && is(*filling, 0.f, 0.f, 50.f, 20.f);
+        context.updateViewportSize(Size(400.f, 100.f));
+        context.update(0.0);
+        report(
+            "what a view places by hand is there, with all that is in it, in the same update",
+            placed && is(*inner, 0.f, 0.f, 200.f, 20.f) && is(*filling, 0.f, 0.f, 100.f, 20.f)
+        );
     }
 
     // Static tag (an empty entt component): an entity duplicate, a world copy (Play) and .world

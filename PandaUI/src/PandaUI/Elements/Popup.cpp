@@ -83,7 +83,7 @@ bool Popup::keyDown(KeyEvent &event) {
     return false;
 }
 
-void Popup::viewDidCalculateLayout() {
+void Popup::layoutSubviews() {
     if (!m_content) { return; }
     const Size windowSize = getFrame().size;
     const Size contentSize = m_content->getFrame().size;

@@ -35,7 +35,9 @@ void setUnattended(bool unattended);
 bool isUnattended();
 /// A message of the system with one button, shown until the user closes it: what an application
 /// has to say when it cannot say it in a window of its own (a game whose data did not load).
-/// Returns when the message is closed. macOS and Windows show it; elsewhere nothing happens.
+/// Returns when the message is closed. On iOS, where nothing may hold the main thread, it returns
+/// at once and the message stays over the application. On Linux a program of the desktop shows it
+/// (zenity, kdialog or xmessage, the first that is there); without one the log alone has it.
 void showAlert(const char *title, const char *message);
 /// A short tap felt in the hand: the answer of a phone to what a finger did — a thing broken, a
 /// choice made. iOS plays it on its motor (UIImpactFeedbackGenerator) and keeps to the switch of

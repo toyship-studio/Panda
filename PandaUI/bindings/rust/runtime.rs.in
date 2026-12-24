@@ -1,0 +1,238 @@
+// What the generated source (generated.rs) is made of: the check of a call, the texts, the lists
+// and the closures that cross the border of the C ABI. Written by bindings/rust/generate.py from
+// runtime.rs.in, under the names of this library; not edited by hand.
+
+#![allow(dead_code)]
+
+use crate::generated::sys;
+use crate::generated::{ABI_VERSION, API_SIGNATURE};
+use core::any::Any;
+use core::ffi::{c_char, c_void, CStr};
+use core::ptr::NonNull;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::Once;
+
+/// The library the crate is linked with was made from the description of the API these sources
+/// were. Checked once, before the first call.
+#[track_caller]
+pub(crate) fn verified() {
+    static CHECKED: Once = Once::new();
+    CHECKED.call_once(|| {
+        let version = unsafe { sys::@ABI_VERSION@() };
+        let signature = name(unsafe { sys::@API_SIGNATURE@() });
+        if version != ABI_VERSION || signature != API_SIGNATURE {
+            panic!(
+                "@LIBRARY@: the Rust crate and the library it is linked with were made from different descriptions of \
+                 the API (the crate: {ABI_VERSION} {API_SIGNATURE}, the library: {version} {signature}). Build both \
+                 from the same sources."
+            );
+        }
+    });
+}
+
+/// Panics with what the library said, when the last call failed: a failure of a call made by
+/// these sources is a mistake of the program, not a state to go on from.
+#[track_caller]
+pub(crate) fn check() {
+    let mut message = sys::@STRING@ { bytes: core::ptr::null(), length: 0 };
+    let code = unsafe { sys::@ERROR_TAKE@(&mut message) };
+    if code != 0 {
+        fail(code, message);
+    }
+}
+
+#[cold]
+#[track_caller]
+fn fail(code: sys::@ERROR@, message: sys::@STRING@) -> ! {
+    if message.bytes.is_null() {
+        panic!("@LIBRARY@: error {code}");
+    }
+    let text = String::from_utf8_lossy(unsafe { core::slice::from_raw_parts(message.bytes as *const u8, message.length) }).into_owned();
+    unsafe { sys::@STRING_RELEASE@(message) };
+    panic!("@LIBRARY@: {text}");
+}
+
+/// The failure of the last call, when a call that promises a result gave none.
+#[cold]
+#[track_caller]
+fn failed() -> ! {
+    let mut message = sys::@STRING@ { bytes: core::ptr::null(), length: 0 };
+    let code = unsafe { sys::@ERROR_TAKE@(&mut message) };
+    fail(code, message)
+}
+
+/// A reference a call returned for the caller to own: there, or the call failed.
+#[track_caller]
+pub(crate) fn owned<Object>(handle: *mut Object) -> NonNull<Object> {
+    match NonNull::new(handle) {
+        Some(handle) => handle,
+        None => failed(),
+    }
+}
+
+/// The text of a string a call returned; the string is released.
+#[track_caller]
+pub(crate) fn text(string: sys::@STRING@) -> String {
+    if string.bytes.is_null() {
+        failed();
+    }
+    let text = String::from_utf8_lossy(unsafe { core::slice::from_raw_parts(string.bytes as *const u8, string.length) }).into_owned();
+    unsafe { sys::@STRING_RELEASE@(string) };
+    text
+}
+
+/// A name the library keeps for as long as it is loaded: of a class, of its signature.
+pub(crate) fn name(text: *const c_char) -> &'static str {
+    if text.is_null() {
+        return "";
+    }
+    unsafe { CStr::from_ptr(text) }.to_str().unwrap_or("")
+}
+
+/// The items of a list a call returned, each as Rust has it; the list is released.
+///
+/// # Safety
+///
+/// `items` is null or what the library returned as a list of `count` items.
+pub(crate) unsafe fn list<Item: Copy, Value>(items: *mut Item, count: usize, value: impl Fn(Item) -> Value) -> Vec<Value> {
+    if items.is_null() {
+        return Vec::new();
+    }
+    let made = unsafe { core::slice::from_raw_parts(items, count) }.iter().map(|item| value(*item)).collect();
+    unsafe { sys::@LIST_RELEASE@(items as *mut c_void) };
+    made
+}
+
+/// The texts of a list a call returned; the list is released, and its strings with it.
+///
+/// # Safety
+///
+/// `items` is null or what the library returned as a list of `count` strings.
+pub(crate) unsafe fn texts(items: *mut sys::@STRING@, count: usize) -> Vec<String> {
+    if items.is_null() {
+        return Vec::new();
+    }
+    let made = unsafe { core::slice::from_raw_parts(items, count) }
+        .iter()
+        .map(|item| unsafe { lent_text(item.bytes, item.length) }.into_owned())
+        .collect();
+    unsafe { sys::@LIST_RELEASE@(items as *mut c_void) };
+    made
+}
+
+/// The items the library lends for the time of a call, where it has them.
+///
+/// # Safety
+///
+/// `items` is null or the address of `count` items that stay for as long as the result is used.
+pub(crate) unsafe fn lent<'a, Item>(items: *const Item, count: usize) -> &'a [Item] {
+    if items.is_null() {
+        return &[];
+    }
+    unsafe { core::slice::from_raw_parts(items, count) }
+}
+
+/// The text of bytes the library lends for the time of a call.
+///
+/// # Safety
+///
+/// `bytes` is null or the address of `length` bytes that stay for as long as the result is used.
+pub(crate) unsafe fn lent_text<'a>(bytes: *const c_char, length: usize) -> std::borrow::Cow<'a, str> {
+    if bytes.is_null() {
+        return std::borrow::Cow::Borrowed("");
+    }
+    String::from_utf8_lossy(unsafe { core::slice::from_raw_parts(bytes as *const u8, length) })
+}
+
+/// A string of the library with the text: what a callback returns, the library lets it go.
+pub(crate) fn string(text: &str) -> sys::@STRING@ {
+    unsafe { sys::@STRING_CREATE@(text.as_ptr() as *const c_char, text.len()) }
+}
+
+/// A value in the form of the C ABI for the time of a call: let go when it leaves its scope.
+pub(crate) struct Lent<Value> {
+    pub(crate) handle: *mut Value,
+    release: unsafe extern "C" fn(*mut Value),
+}
+
+impl<Value> Lent<Value> {
+    pub(crate) fn new(handle: *mut Value, release: unsafe extern "C" fn(*mut Value)) -> Lent<Value> {
+        Lent { handle, release }
+    }
+}
+
+impl<Value> Drop for Lent<Value> {
+    fn drop(&mut self) {
+        unsafe { (self.release)(self.handle) };
+    }
+}
+
+/// The structure an object of the library was made from, as the library keeps it: what the
+/// methods of the object are called on, behind the type it is of.
+#[repr(C)]
+pub(crate) struct Made<Methods> {
+    kind: core::any::TypeId,
+    methods: Methods,
+}
+
+impl<Methods: 'static> Made<Methods> {
+    /// The address the library keeps the structure by: `release` lets it go.
+    pub(crate) fn keep(methods: Methods) -> *mut c_void {
+        Box::into_raw(Box::new(Made { kind: core::any::TypeId::of::<Methods>(), methods })) as *mut c_void
+    }
+
+    /// The structure at an address the library kept, when it is of this type.
+    ///
+    /// # Safety
+    ///
+    /// `context` is null or an address `keep` gave, of whatever type, that `release` has not
+    /// been called with; the structure stays for as long as the result is used.
+    pub(crate) unsafe fn at<'a>(context: *mut c_void) -> Option<&'a Methods> {
+        // The type is the first thing there, whatever the structure is.
+        if context.is_null() || unsafe { *(context as *const core::any::TypeId) } != core::any::TypeId::of::<Methods>() {
+            return None;
+        }
+        Some(unsafe { &(*(context as *const Made<Methods>)).methods })
+    }
+
+    /// What the library calls when the object is no more.
+    pub(crate) unsafe extern "C" fn release(context: *mut c_void) {
+        if !context.is_null() {
+            guarded(|| drop(unsafe { Box::from_raw(context as *mut Made<Methods>) }));
+        }
+    }
+}
+
+/// A number the library gave where a case of an enum is expected, and it is none.
+#[cold]
+#[track_caller]
+pub(crate) fn unknown(of: &str, value: i64) -> ! {
+    panic!("@LIBRARY@: {value} is no value of {of}");
+}
+
+/// Runs what the library called. A panic does not cross into the library: it is reported as
+/// every panic is — by the hook of the program — and the call returns.
+pub(crate) fn guarded(body: impl FnOnce()) {
+    let _ = catch_unwind(AssertUnwindSafe(body));
+}
+
+/// Runs what the library called for an answer. A panic does not cross into the library: it is
+/// reported as every panic is, and the library is answered with `fallback`.
+pub(crate) fn answered<Answer>(fallback: Answer, body: impl FnOnce() -> Answer) -> Answer {
+    catch_unwind(AssertUnwindSafe(body)).unwrap_or(fallback)
+}
+
+/// Runs what the library called for an answer and gives its panic with `fallback`, for the one
+/// who made the call of the library to go on with.
+pub(crate) fn caught_or<Answer>(fallback: Answer, body: impl FnOnce() -> Answer) -> (Answer, Option<Box<dyn Any + Send>>) {
+    match catch_unwind(AssertUnwindSafe(body)) {
+        Ok(answer) => (answer, None),
+        Err(panic) => (fallback, Some(panic)),
+    }
+}
+
+/// Runs what the library called and gives its panic, for the one who made the call of the
+/// library to go on with.
+pub(crate) fn caught(body: impl FnOnce()) -> Option<Box<dyn Any + Send>> {
+    catch_unwind(AssertUnwindSafe(body)).err()
+}

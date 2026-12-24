@@ -146,7 +146,7 @@ private:
     std::shared_ptr<PandaUI::ScrollView> m_body;
     std::shared_ptr<PandaUI::TextField> m_name;
     std::shared_ptr<PandaUI::Label> m_staticLabel; // "* Static" for a mixed selection
-    std::shared_ptr<PandaUI::Toggle> m_static;
+    std::shared_ptr<PandaUI::Switch> m_static;
     std::shared_ptr<Vector3Field> m_position;
     std::shared_ptr<Vector3Field> m_rotation;
     std::shared_ptr<Vector3Field> m_scale;

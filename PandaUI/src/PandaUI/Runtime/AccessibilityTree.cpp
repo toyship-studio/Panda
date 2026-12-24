@@ -11,15 +11,6 @@ namespace PandaUI {
 
 namespace {
 
-    Rect intersection(const Rect &a, const Rect &b) {
-        const float left = std::max(a.origin.x, b.origin.x);
-        const float top = std::max(a.origin.y, b.origin.y);
-        const float right = std::min(a.origin.x + a.size.width, b.origin.x + b.size.width);
-        const float bottom = std::min(a.origin.y + a.size.height, b.origin.y + b.size.height);
-        if (right <= left || bottom <= top) { return Rect(Point(left, top), Size(0.f, 0.f)); }
-        return Rect(Point(left, top), Size(right - left, bottom - top));
-    }
-
     // The view of the element the keyboard focus is in: the innermost element around the view
     // that has it — a number field for the text field inside it.
     const View *elementAround(View *focused) {
@@ -29,7 +20,7 @@ namespace {
         for (auto it = chain.rbegin(); it != chain.rend(); ++it) { // the outermost first
             Accessibility described;
             (*it)->describeAccessibility(described);
-            if (described.role == nullptr && (*it)->getAccessibilityId().empty()) { continue; }
+            if (described.role == nullptr && (*it)->getAccessibilityIdentifier().empty()) { continue; }
             element = *it;
             if (described.atomic) { break; } // what is inside it is no element
         }
@@ -38,25 +29,16 @@ namespace {
 
     // `reach` is what the views above leave for a press: a view outside the frame of its parent is
     // not hit (View::hitTest), whatever the parent draws. `focus` — the view of the element the
-    // keyboard focus is in. `above` — the scales and the rotations of the views above, as one
-    // transform: an element is where it is seen in the window, the rectangle around it when it is
-    // turned.
-    void collect(
-        View &view,
-        const Rect &reach,
-        const AffineTransform &above,
-        bool enabled,
-        const View *focus,
-        std::vector<AccessibilityElement> &out
-    ) {
-        if (!view.isShown() || view.getOpacity() <= 0.f) { return; }
+    // keyboard focus is in.
+    void
+    collect(View &view, const Rect &reach, bool enabled, const View *focus, std::vector<AccessibilityElement> &out) {
+        if (!view.isShown() || view.getAlpha() <= 0.f) { return; }
         Accessibility described;
         view.describeAccessibility(described);
-        const AffineTransform toWindow = above * view.getTransform();
-        const Rect frame = toWindow.isIdentity() ? view.getWorldFrame() : toWindow.boundsOf(view.getWorldFrame());
-        const Rect visible = intersection(frame, reach);
+        const Rect frame = view.getWorldFrame();
+        const Rect visible = frame.intersection(reach);
         const bool viewEnabled = enabled && view.isEnabled();
-        const std::string &id = view.getAccessibilityId();
+        const std::string &id = view.getAccessibilityIdentifier();
 
         std::vector<AccessibilityElement> *children = &out;
         if (described.role != nullptr || !id.empty()) {
@@ -76,7 +58,7 @@ namespace {
         }
         // `element` stays where it is: while its children are collected nothing is appended to `out`.
         for (const std::shared_ptr<View> &subview : view.getSubviews()) {
-            collect(*subview, visible, toWindow, viewEnabled, focus, *children);
+            collect(*subview, visible, viewEnabled, focus, *children);
         }
     }
 
@@ -176,7 +158,7 @@ std::vector<AccessibilityElement> accessibilityTree(Context &context) {
     std::vector<AccessibilityElement> tree;
     const Rect window(Point(0.f, 0.f), context.getViewportSize());
     const View *focus = elementAround(context.getFocusedView());
-    for (View *layer : context.layers()) { collect(*layer, window, AffineTransform(), true, focus, tree); }
+    for (View *shown : context.subviews()) { collect(*shown, window, true, focus, tree); }
     return tree;
 }
 

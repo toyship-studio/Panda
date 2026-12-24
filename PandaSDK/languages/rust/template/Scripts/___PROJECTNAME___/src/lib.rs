@@ -1,0 +1,6 @@
+// The scripts of the game. A script is a structure that implements Script, in a module of its
+// own; the list below tells the engine of them (PandaSDK docs/scripting-rust.md).
+
+mod sample_script;
+
+bamboo::scripts![sample_script::SampleScript];

@@ -274,7 +274,9 @@ void Server::updateConnection(Connection &connection) {
             connection.lastActivity = now;
         }
     }
-    if (!connection.pending) {
+    // The next request is read once the answer to the last one has left: a client that ended its
+    // half of the stream after the request ends the connection only then.
+    if (!connection.pending && connection.output.empty()) {
         const std::vector<uint8_t> bytes = connection.stream.receive();
         if (!bytes.empty()) {
             connection.input.append(reinterpret_cast<const char *>(bytes.data()), bytes.size());

@@ -289,13 +289,6 @@ bool Transfer::onResponse(int status, std::vector<Header> headers, std::string f
 
 bool Transfer::onData(const uint8_t *bytes, size_t size) {
     if (size == 0) { return !isCanceled(); }
-    if (m_request.timeouts.totalSeconds > 0) {
-        double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_startTime).count();
-        if (elapsed > m_request.timeouts.totalSeconds) {
-            recordError(Error::Timeout);
-            return false;
-        }
-    }
     if (m_toFile) {
         if (m_request.expectedSize && m_received + size > *m_request.expectedSize) {
             recordError(Error::IntegrityFailed);

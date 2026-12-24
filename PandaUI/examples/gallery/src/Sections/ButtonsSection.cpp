@@ -44,10 +44,10 @@ void ButtonsSection::addSubviews() {
         );
         example->addContent(makeButton("Regular", ButtonStyle::Neutral));
         auto small = makeButton("Small", ButtonStyle::Neutral);
-        small->setSize(ButtonSize::Small);
+        small->setButtonSize(ButtonSize::Small);
         example->addContent(small);
         auto smallOutline = makeButton("Add Layer", ButtonStyle::AccentOutline);
-        smallOutline->setSize(ButtonSize::Small);
+        smallOutline->setButtonSize(ButtonSize::Small);
         example->addContent(smallOutline);
         addSubview(example);
     }

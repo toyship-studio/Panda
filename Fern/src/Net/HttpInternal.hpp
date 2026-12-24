@@ -93,6 +93,14 @@ public:
     bool isStarted() const {
         return m_started.load();
     }
+    // When the total time of the request is over (Timeouts::totalSeconds, counted from send());
+    // none when it has no such limit. Client::Impl::runLauncher ends the transfer then.
+    std::optional<std::chrono::steady_clock::time_point> deadline() const {
+        if (m_request.timeouts.totalSeconds <= 0) { return std::nullopt; }
+        return m_startTime + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                 std::chrono::duration<double>(m_request.timeouts.totalSeconds)
+                             );
+    }
 
 private:
     bool hashExistingPart();

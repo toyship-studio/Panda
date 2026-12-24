@@ -1,0 +1,161 @@
+// Written by bindings/c/generate.py from src/Runtime.cpp.in, under the names of this library;
+// not edited by hand.
+
+#include "@RUNTIME_HEADER@"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <exception>
+#include <mutex>
+#include <new>
+#include <unordered_set>
+
+namespace @MODULE@ {
+
+namespace {
+
+    // The first error of the thread that has not been taken yet.
+    struct ThreadError {
+        @ERROR@ code = @ERROR_NONE@;
+        std::string message;
+    };
+
+    ThreadError &threadError() {
+        thread_local ThreadError error;
+        return error;
+    }
+
+} // namespace
+
+std::string text(const char *bytes, size_t length, const char *name) {
+    if (bytes == nullptr && length != 0) {
+        throw Failure{@ERROR_NULL_ARGUMENT@, std::string("'") + name + "' is null and has a length"};
+    }
+    return bytes != nullptr ? std::string(bytes, length) : std::string();
+}
+
+@STRING@ string(std::string_view text) {
+    char *bytes = new char[text.size() + 1];
+    std::memcpy(bytes, text.data(), text.size());
+    bytes[text.size()] = '\0';
+    return @STRING@{bytes, text.size()};
+}
+
+std::string taken(@STRING@ string) {
+    std::string text;
+    try {
+        if (string.bytes != nullptr) { text.assign(string.bytes, string.length); }
+    } catch (...) {
+        delete[] string.bytes;
+        throw;
+    }
+    delete[] string.bytes;
+    return text;
+}
+
+const char *kept(std::string text) {
+    static std::unordered_set<std::string> texts;
+    return texts.insert(std::move(text)).first->c_str();
+}
+
+std::shared_ptr<Kept> keep(void *context, void (*release)(void *context)) {
+    try {
+        return std::make_shared<Kept>(context, release);
+    } catch (...) {
+        if (release != nullptr) { release(context); }
+        throw;
+    }
+}
+
+void failed(const char *function) noexcept {
+    @ERROR@ code = @ERROR_FAILED@;
+    std::string message;
+    try {
+        try {
+            throw;
+        } catch (const Failure &failure) {
+            code = failure.code;
+            message = failure.message;
+        } catch (const std::exception &exception) { message = exception.what(); } catch (...) {
+            message = "an exception that is no std::exception";
+        }
+        ThreadError &error = threadError();
+        if (error.code == @ERROR_NONE@) {
+            error.code = code;
+            error.message = std::string(function) + ": " + message;
+        }
+    } catch (...) {
+        // No memory for the message: the code alone.
+        ThreadError &error = threadError();
+        if (error.code == @ERROR_NONE@) { error.code = code; }
+    }
+}
+
+#if defined(PANDAUI_BINDINGS_TRACE)
+void entered(const char *function) noexcept {
+    try {
+        // A name is the literal of its function: one address for every call of it. A line is
+        // written whole and at once, so libraries of one program may write into one file.
+        static std::FILE *const file = [] {
+            const char *path = std::getenv("PANDAUI_BINDINGS_TRACE");
+            return path != nullptr && path[0] != '\0' ? std::fopen(path, "a") : nullptr;
+        }();
+        if (file == nullptr) { return; }
+        static std::mutex mutex;
+        static std::unordered_set<const char *> written;
+        std::lock_guard<std::mutex> lock(mutex);
+        if (written.insert(function).second) {
+            std::fputs(function, file);
+            std::fputc('\n', file);
+            std::fflush(file);
+        }
+    } catch (...) {
+        // The call goes on unnamed.
+    }
+}
+#endif
+
+} // namespace @MODULE@
+
+extern "C" {
+
+@ERROR@ @ERROR_TAKE@(@STRING@ *message) {
+    @MODULE@::entered("@ERROR_TAKE@");
+    @MODULE@::ThreadError &error = @MODULE@::threadError();
+    @ERROR@ code = error.code;
+    if (message != nullptr) {
+        *message = @STRING@{nullptr, 0};
+        if (code != @ERROR_NONE@) {
+            try {
+                *message = @MODULE@::string(error.message);
+            } catch (...) {
+                // The code is the answer then.
+            }
+        }
+    }
+    error.code = @ERROR_NONE@;
+    error.message.clear();
+    return code;
+}
+
+void @STRING_RELEASE@(@STRING@ string) {
+    @MODULE@::entered("@STRING_RELEASE@");
+    delete[] string.bytes;
+}
+
+@STRING@ @STRING_CREATE@(const char *bytes, size_t length) {
+    @MODULE@::entered("@STRING_CREATE@");
+    try {
+        return @MODULE@::string(bytes != nullptr ? std::string_view(bytes, length) : std::string_view());
+    } catch (...) {
+        @MODULE@::failed("@STRING_CREATE@");
+    }
+    return {};
+}
+
+void @LIST_RELEASE@(void *items) {
+    @MODULE@::entered("@LIST_RELEASE@");
+    std::free(items);
+}
+}
