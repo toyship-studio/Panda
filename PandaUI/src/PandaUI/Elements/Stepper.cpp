@@ -15,8 +15,8 @@
 
 namespace PandaUI {
 
-// −/+ button: a Control with a symbol drawn with lines (the atlas has no U+2212; lines give
-// a symmetric, crisp icon). On click it asks the owner to step.
+// −/+ button: a Control with a symbol drawn with lines — symmetric and crisp, as long and as thick
+// as the appearance says. On click it asks the owner to step.
 class Stepper::StepperButton final : public Control {
 public:
     StepperButton(Stepper *owner, bool isPlus)

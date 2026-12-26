@@ -6,19 +6,24 @@
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
-
-#define COMMAND_BUFFER_ALIGNMENT 64
+#include <vector>
 
 namespace Foundation {
 
+// Commands of any type one after another, read back in the order they were written. There is always room for one
+// more: who reads them may be held up for long — a menu that is open keeps the loop of an application for as long
+// as the user looks at it, and the events of the mouse go on coming. The memory is a chain of blocks; a block never
+// moves, so a command that was read stays where it is until reset().
 class CommandBuffer {
     struct Header {
         uint32_t size;
-        uint16_t align;
+        uint32_t align;
+    };
 
-        Header(uint32_t size, uint16_t align)
-            : size(size)
-            , align(align) {}
+    struct Block {
+        uint8_t *data;
+        uint32_t size;
+        uint32_t used;
     };
 
 public:
@@ -32,76 +37,73 @@ public:
             : type(0) {}
     };
 
-    CommandBuffer(uint32_t size)
-        : m_size(size)
-        , m_readPos(0)
-        , m_writePos(0) {
-        m_data = (uint8_t *)F_ALLOC(getAllocator(), size);
+    // The size of a block is what usually comes between two resets.
+    CommandBuffer(uint32_t blockSize)
+        : m_blockSize(blockSize) {
+        addBlock(blockSize);
     }
 
     ~CommandBuffer() {
-        F_FREE(getAllocator(), m_data);
+        for (Block &block : m_blocks) { F_FREE(getAllocator(), block.data); }
     }
+
+    CommandBuffer(const CommandBuffer &) = delete;
+    CommandBuffer &operator=(const CommandBuffer &) = delete;
 
     template<typename CMD>
     void write(CMD &cmd) {
         static_assert(std::is_base_of_v<Command, CMD>, "Not inherited from Command");
-        Header header(sizeof(CMD), __alignof(CMD));
-        writeHeader(header);
-        align(m_writePos, __alignof(CMD));
-        write(&cmd, sizeof(CMD));
+        const Header header{sizeof(CMD), alignof(CMD)};
+        const uint32_t most = sizeof(Header) + alignof(Header) + sizeof(CMD) + alignof(CMD); // with the gaps
+        if (m_blocks.back().used + most > m_blocks.back().size) { addBlock(most > m_blockSize ? most : m_blockSize); }
+        Block &block = m_blocks.back();
+        std::memcpy(place(block, block.used, sizeof(Header), alignof(Header)), &header, sizeof(Header));
+        std::memcpy(place(block, block.used, sizeof(CMD), alignof(CMD)), static_cast<const void *>(&cmd), sizeof(CMD));
     }
 
     Command *read() {
-        if (m_readPos >= m_writePos) { return nullptr; }
-        Header &header = readHeader();
-        align(m_readPos, header.align);
-        Command *cmd = (Command *)read(header.size);
-        return cmd;
+        if (isEmpty()) { return nullptr; }
+        if (m_readPos >= m_blocks[m_readBlock].used) {
+            m_readBlock++;
+            m_readPos = 0;
+        }
+        Block &block = m_blocks[m_readBlock];
+        Header header;
+        std::memcpy(&header, place(block, m_readPos, sizeof(Header), alignof(Header)), sizeof(Header));
+        return reinterpret_cast<Command *>(place(block, m_readPos, header.size, header.align));
     }
 
+    // What was read is gone, and so are the blocks a long wait added.
     void reset() {
+        while (m_blocks.size() > 1) {
+            F_FREE(getAllocator(), m_blocks.back().data);
+            m_blocks.pop_back();
+        }
+        m_blocks.front().used = 0;
+        m_readBlock = 0;
         m_readPos = 0;
-        m_writePos = 0;
     }
 
     bool isEmpty() const {
-        return m_readPos >= m_writePos; // nothing written that was not read
+        return m_readBlock + 1 == m_blocks.size() && m_readPos >= m_blocks.back().used; // nothing that was not read
     }
 
 private:
-    void writeHeader(Header &header) {
-        align(m_writePos, __alignof(Header));
-        write(&header, sizeof(Header));
+    void addBlock(uint32_t size) {
+        m_blocks.push_back({static_cast<uint8_t *>(F_ALLOC(getAllocator(), size)), size, 0});
     }
 
-    Header &readHeader() {
-        align(m_readPos, __alignof(Header));
-        return *(Header *)read(sizeof(Header));
+    // Where the next `size` bytes of a block lie, from a position that moves past them.
+    static uint8_t *place(Block &block, uint32_t &position, uint32_t size, uint32_t align) {
+        const uint32_t start = (position + align - 1) & ~(align - 1);
+        position = start + size;
+        return block.data + start;
     }
 
-    void write(const void *_data, uint32_t _size) {
-        std::memcpy(&m_data[m_writePos], _data, _size);
-        m_writePos += _size;
-        PND_ASSERT(m_writePos < m_size, "NEED MORE SPACE FOR BUFFER");
-    }
-
-    void *read(uint32_t _size) {
-        uint32_t pos = m_readPos;
-        m_readPos += _size;
-        return &m_data[pos];
-    }
-
-    void align(uint32_t &_pos, uint32_t _alignment) {
-        const uint32_t mask = _alignment - 1;
-        const uint32_t pos = (_pos + mask) & (~mask);
-        _pos = pos;
-    }
-
-    uint32_t m_size;
-    uint32_t m_readPos;
-    uint32_t m_writePos;
-    uint8_t *m_data;
+    uint32_t m_blockSize;
+    std::vector<Block> m_blocks; // the last one is written to
+    size_t m_readBlock = 0;
+    uint32_t m_readPos = 0;
 };
 
 } // namespace Foundation

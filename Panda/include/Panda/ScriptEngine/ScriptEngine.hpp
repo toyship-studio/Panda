@@ -37,6 +37,8 @@ public:
     void setOutdated(std::function<bool()> outdated) {
         m_outdated = std::move(outdated);
     }
+    // The scripts go, with what they made: the instances, the meshes and the textures. After the
+    // worlds that hold scripts, before the asset handler closes.
     void terminate();
 
 private:

@@ -50,9 +50,11 @@ public:
     // and their instances in the open worlds (setInstanceWorlds) follow, each keeping what it
     // differs in (Instances::worldChanged). `forced` — the Apply Forced that changed it.
     void worldChanged(AssetId id, const Instances::Applied *forced = nullptr);
-    // The worlds the editor holds open: where the instances of a changed world are.
-    void setInstanceWorlds(std::function<std::vector<World *>()> worlds) {
+    // The worlds the editor holds open: where the instances of a changed world are. `followed` is
+    // told of each world whose instances were brought to it.
+    void setInstanceWorlds(std::function<std::vector<World *>()> worlds, std::function<void(World &)> followed) {
         m_instanceWorlds = std::move(worlds);
+        m_instancesFollowed = std::move(followed);
     }
     // Whether the game would look through a camera in the world of the asset: its file holds a
     // main camera, or a world it places has one (a placed world gives its camera to a world
@@ -207,6 +209,7 @@ private:
 
     path_t m_projectPath;
     std::function<std::vector<World *>()> m_instanceWorlds;
+    std::function<void(World &)> m_instancesFollowed;
     AssetDocuments m_documents;     // document layer (composition; reaches the database through friend)
     AssetImportPipeline m_import;   // import orchestration (composition, like documents)
     Rain::JsonEncoder m_jsonEncoder;

@@ -2,7 +2,7 @@
 
 #include "Panda/GameLogic/GameContext.hpp"
 #include "Panda/GameLogic/World.hpp"
-#include "Panda/ScriptEngine/InnerScriptHook.hpp" // updateScriptAsync, cancelAndWaitScriptAsync
+#include "Panda/ScriptEngine/InnerScriptHook.hpp" // updateScriptAsync, cancelAndWaitScriptAsync, forgetScriptMistakes
 
 #include <algorithm>
 #include <map>
@@ -207,6 +207,7 @@ void shutdown(World &world) {
             container.unbind();
         }
     }
+    forgetScriptMistakes(); // the next run says them again
 }
 
 void start(World &world) {

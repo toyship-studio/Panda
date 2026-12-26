@@ -18,17 +18,17 @@ namespace {
     // emitter, or no running world, is "nothing to do" (the calls return 0).
     struct Target final {
         World *world = nullptr;
-        Entity entity;
+        Entity entity; // valid — it has an emitter
 
         bool valid() const {
-            return world != nullptr && entity.isValid() && entity.hasComponent<ParticleEmitterComponent>();
+            return world != nullptr && entity.isValid();
         }
     };
 
     Target resolve(Handle entityHandle) {
         Target target;
         target.world = GameContext::getRunningWorld();
-        target.entity = resolveScriptEntity(entityHandle); // invalid + a one-time error for a broken handle
+        target.entity = resolveScriptEntity(entityHandle, entt::type_hash<ParticleEmitterComponent>::value());
         return target;
     }
 

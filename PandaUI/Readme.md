@@ -30,7 +30,8 @@ and pull requests go to the engine repository.
   MenuButton, Popup, Modal and Dialog, Tooltip, ScrollView, StackView, ListView, CollectionView,
   TreeView, CollapsibleSection, PropertyRow, ImageView, Label.
 - **Text**: one text layout for labels and fields, word wrap, fonts by family and weight with
-  fallback, rasterized from TrueType files into atlases.
+  fallback, rasterized from TrueType files into atlases; a large title gets glyphs of its size and
+  is as sharp as a label.
 - **Animation is declared, not run.** A change made inside `animate(animation, [&] { … })` is
   made at once and shown on its way: frames the layout moved, views that were added, removed,
   hidden or collapsed, an offset, a scale, a rotation, the alpha, a color, a value of a view's

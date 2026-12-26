@@ -21,17 +21,17 @@ namespace {
     // source, or no running world, is "nothing to do" (the calls return 0 and zeros).
     struct Target final {
         World *world = nullptr;
-        Entity entity;
+        Entity entity; // valid — it has a source
 
         bool valid() const {
-            return world != nullptr && entity.isValid() && entity.hasComponent<AudioSourceComponent>();
+            return world != nullptr && entity.isValid();
         }
     };
 
     Target resolve(Handle entityHandle) {
         Target target;
         target.world = GameContext::getRunningWorld();
-        target.entity = resolveScriptEntity(entityHandle); // invalid + a one-time error for a broken handle
+        target.entity = resolveScriptEntity(entityHandle, entt::type_hash<AudioSourceComponent>::value());
         return target;
     }
 

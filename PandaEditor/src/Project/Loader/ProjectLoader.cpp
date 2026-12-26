@@ -57,10 +57,9 @@ ProjectLoader::ProjectLoader(FileDocuments &documents, ProjectLoaderOutput *outp
 }
 
 ProjectLoader::~ProjectLoader() {
-    // The editor is gone by now: nothing is written (saveOnExit did it) and nobody is told. The
-    // worlds go before the asset database closes — they reference its assets.
+    // The editor is gone by now: nothing is written (saveOnExit did it) and nobody is told.
     m_documents.releaseProject();
-    m_assetHandler->closeProject();
+    releaseScriptsAndAssets();
     Panda::StaticResources::deinitStaticResources();
     GameContext::setScriptEngine(nullptr);
 }
@@ -156,17 +155,16 @@ bool ProjectLoader::openProject(const path_t &path, std::string *problem) {
             return false;
         }
     }
-    if (hasOpenedProject()) {
-        // Project switch: the old project goes BEFORE its script build is unloaded in
-        // reloadScriptsDll — otherwise script instances would be destroyed by the code of an
-        // already unloaded library. The start screen is not shown in between — the panels are
-        // updated by loaderDidLoadProject of the new project.
-        releaseOpenedProject();
-    }
+    // Another project was open: it goes whole, its scripts too. The start screen is not shown in
+    // between — the panels are updated by loaderDidLoadProject of the new project.
+    if (hasOpenedProject()) { releaseOpenedProject(); }
     // project.json of the project (a document: its "name" is projectName()) and its session.
     m_documents.openProject(path);
     if (!readJsonFile(projectDataDirectory(path) / "session.json", m_projectSession)) {
+        // No session yet: the project is new, or new to this machine. Its start world is what there is to see.
         m_projectSession = ProjectSession();
+        m_projectSession.activeWorld = m_documents.projectSettings().startWorld;
+        m_projectSession.worlds.emplace_back().path = m_projectSession.activeWorld;
     }
     // The module set of the project (ProjectModules): the contributions are needed before the asset
     // registry and the worlds. Engine parts are not unloaded — the modules of the previous project
@@ -432,15 +430,12 @@ void ProjectLoader::reloadScriptsDll() {
     m_scriptSourcesRead = false; // a build was made: the sources may have changed with it
     const ScriptEngineConfig config = makeScriptsConfig();
     {
-        // A project whose scripts were never built is not broken: there is nothing to load yet.
-        // One line says what to do; the engine is not asked for a library that is not there.
+        // A project whose scripts were never built is not broken: there is nothing to load yet,
+        // and Play builds them. A library deleted since it was loaded stays in use.
         std::error_code errorCode;
         if (!std::filesystem::exists(ScriptEngine::libraryFilePath(config), errorCode)) {
             if (!m_scriptEngine.isLoaded()) {
-                LOG_WARN_EDITOR(
-                    "The scripts of the project are not built yet, so the game cannot play. Build them in the CMake "
-                    "panel (Scripts, Build): the editor loads them when the build is done."
-                );
+                LOG_INFO_EDITOR("The scripts of the project are not built yet: Play builds them.");
             }
             return;
         }
@@ -526,7 +521,15 @@ void ProjectLoader::releaseOpenedProject() {
     m_scriptSources.clear();
     saveProject();
     m_output->loaderWillCloseProject();
-    m_documents.closeProject(); // the worlds go before the assets they reference
+    m_documents.closeProject();
+    releaseScriptsAndAssets();
+}
+
+void ProjectLoader::releaseScriptsAndAssets() {
+    // The scripts are of the project as its worlds are: a library that stayed would meet the
+    // worlds of the next project, which know nothing of its classes.
+    m_scriptEngine.terminate();
+    m_scriptsDllTime = {};
     m_assetHandler->closeProject();
 }
 

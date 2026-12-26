@@ -18,23 +18,14 @@ ScriptEngine::~ScriptEngine() {
 void ScriptEngine::terminate() {
     // No worker of the module may be running by the time of clear()/the library unload.
     cancelAndWaitScriptAsync();
-    if (m_isStatic) {
-        if (ExternalCalls::clear) { ExternalCalls::clear(); }
-        clearScriptPluginApi();
-        m_lib = nullptr;
-        m_unloadLib = nullptr;
-        m_isStatic = false;
-        m_manifest = {};
-        return;
-    }
-    if (m_lib) {
-        if (ExternalCalls::clear) { ExternalCalls::clear(); }
-        clearScriptPluginApi();
-        if (m_unloadLib) { m_unloadLib(m_lib); }
-        m_lib = nullptr;
-        m_unloadLib = nullptr;
-    }
+    if (ExternalCalls::clear) { ExternalCalls::clear(); }
+    clearScriptPluginApi();
+    if (m_lib && m_unloadLib) { m_unloadLib(m_lib); }
+    m_lib = nullptr;
+    m_unloadLib = nullptr;
+    m_isStatic = false;
     m_manifest = {};
+    freeScriptingResources(); // the meshes and the textures the scripts made go with them
 }
 
 ScriptBundleManifest ScriptEngine::getManifest() {
@@ -58,10 +49,6 @@ bool ScriptEngine::bindPluginApi(const ScriptPluginApi *pluginApi) {
 
 bool ScriptEngine::loadStatic(LoadScriptPluginFn entrypoint) {
     terminate();
-    freeScriptingResources();
-    m_manifest = {};
-    m_lib = nullptr;
-    m_unloadLib = nullptr;
     if (!entrypoint) {
         LOG_ERROR("SCRIPT ENGINE: static script entrypoint is null");
         return false;
@@ -69,10 +56,7 @@ bool ScriptEngine::loadStatic(LoadScriptPluginFn entrypoint) {
     m_isStatic = true;
     const ScriptPluginApi *pluginApi = entrypoint(getScriptHostApi());
     if (!bindPluginApi(pluginApi)) {
-        if (ExternalCalls::clear) { ExternalCalls::clear(); }
-        clearScriptPluginApi();
-        m_isStatic = false;
-        m_manifest = {};
+        terminate();
         LOG_ERROR("SCRIPT ENGINE: Can't load static script plugin");
         return false;
     }

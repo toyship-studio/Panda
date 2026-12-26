@@ -26,11 +26,6 @@ std::filesystem::path ScriptEngine::libraryFilePath(const ScriptEngineConfig &co
 
 bool ScriptEngine::reload(ScriptEngineConfig config) {
     terminate();
-    freeScriptingResources();
-    m_manifest = {};
-    m_lib = nullptr;
-    m_unloadLib = nullptr;
-    m_isStatic = false;
     // Shadow copy (ModuleShadowCopy): the original in dllPath stays free, a rebuild of the
     // scripts does not run into the lock of the loaded file.
     std::filesystem::path moduleFile = libraryFilePath(config);
@@ -56,9 +51,7 @@ bool ScriptEngine::reload(ScriptEngineConfig config) {
         const ScriptPluginApi *pluginApi = loadPlugin(getScriptHostApi());
         if (!bindPluginApi(pluginApi)) { throw std::runtime_error("SCRIPT ENGINE: failed to bind plugin API"); }
     } catch (...) {
-        if (m_lib && m_unloadLib) { m_unloadLib(m_lib); }
-        m_lib = nullptr;
-        m_unloadLib = nullptr;
+        terminate();
         LOG_ERROR("SCRIPT ENGINE: Can't load script dynamic library %s", moduleFile.string().c_str());
         LOG_ERROR_EDITOR("Scripts: can't load dynamic library %s", moduleFile.string().c_str());
         return false;

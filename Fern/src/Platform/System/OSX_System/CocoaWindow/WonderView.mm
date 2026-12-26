@@ -195,14 +195,12 @@ static Fern::Modifiers modifiersOf(NSEvent *event) {
         self.ignoreMouseEvents = 0;
         [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]]; // files of the Finder (performDragOperation)
     }
-    NSLog(@"WonderView created");
     return self;
 }
 
 - (void)dealloc {
-    [super dealloc];
     [markedText release];
-    NSLog(@"WonderView deallocated");
+    [super dealloc];
 }
 
 #ifdef PANDA_GRAPHICS_METAL

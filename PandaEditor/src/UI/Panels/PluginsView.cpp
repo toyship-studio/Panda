@@ -190,7 +190,9 @@ void PluginCard::rebuild() {
         image->layout().setSize(Size(kIconSize, kIconSize));
         iconBox->addSubview(image);
     } else {
-        std::string initial = m.name.empty() ? "?" : m.name.substr(0, 1);
+        size_t end = 1; // of the first letter: its bytes after the first are 10xxxxxx (UTF-8)
+        while (end < m.name.size() && (static_cast<unsigned char>(m.name[end]) & 0xC0) == 0x80) { ++end; }
+        std::string initial = m.name.empty() ? "?" : m.name.substr(0, end);
         initial[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(initial[0])));
         auto letter = std::make_shared<Label>(initial);
         letter->setFont(Font(26.f, FontWeight::Bold));

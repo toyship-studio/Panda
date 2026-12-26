@@ -10,7 +10,7 @@ contract moves.
 ## Vision
 
 - `vision.md`: what Panda is — a lightweight "tiny Unity", configured by text, fast because a
-  project enables only what its game needs, scripted in C++. Read it before any decision that
+  project enables only what its game needs, scripted in native code. Read it before any decision that
   changes what the engine offers or how it is configured.
 
 ## Contracts

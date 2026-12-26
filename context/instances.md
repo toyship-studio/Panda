@@ -214,6 +214,9 @@ Apply, making and unpacking one.
   Save; `WorldFile::root` is its root. The Hierarchy starts at the root entity (the top row);
   while the game plays it shows the synthetic top of the running world instead, since what a
   game spawns may stand beside the root.
+- A placed world that was saved in its tab, changed on disk or got an Apply reaches its instances
+  in the open worlds at once (`AssetHandlerEditor::worldChanged`), and the panels and the gizmo of
+  the world in front read them again (`FileDocumentsOutput::documentsDidUpdateInstances`).
 - **Any world is played**: a car or a character is tried alone. A world without a main camera
   is framed by the camera of the editor when its tab opens, and its Game view shows it through
   that camera with a note over the frame ("No main camera: the editor camera is shown") for as

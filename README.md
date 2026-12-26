@@ -21,14 +21,14 @@ APIs and file formats change without backward compatibility.
 - **Terrain**: a heightmap terrain with layered materials, LOD, brushes, grass and
   trees with impostors.
 - **Physics** in 2D and 3D (Box2D, Box3D): colliders, joints, a character mover.
-- **Scripting in C++** through the Bamboo API. The editor builds scripts into a script bundle
-  and reloads it without a restart.
+- **Scripting in C++**, or in C, Swift, Rust or Zig, through one API. The editor builds the scripts
+  and takes them without a restart.
 - **Assets and export**: import of textures and glTF models with materials, cooked runtime
   formats, and game export that needs the SDK but not the engine sources.
 - **Modules and plugins**: engine systems such as terrain and particles are modules on shared
   registries; editor themes are data plugins.
 - **Text first**: worlds, materials and settings are JSON, builds are plain CMake, and the
-  editor reloads a project from disk on one command. A new project ships tasks for the
+  editor takes what changes on disk. A new project ships tasks for the
   [Zed editor](https://zed.dev), which the editor itself is inspired by, and an `AGENTS.md` for
   coding agents (`PandaSDK/docs/zed-and-agents.md`).
 

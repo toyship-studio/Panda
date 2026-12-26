@@ -120,7 +120,10 @@ GLFW_Window::GLFW_Window(
     // Popups are created hidden, positioned, and only then shown to avoid flicker.
     glfwWindowHint(GLFW_VISIBLE, windowType == WindowType::Popup ? GLFW_FALSE : GLFW_TRUE);
     glfwWindowHint(GLFW_FLOATING, hasWindowFlag(flags, FERN_WINDOW_FLAG_ALWAYS_ON_TOP) ? GLFW_TRUE : GLFW_FALSE);
-    glfwWindowHint(GLFW_FOCUSED, GLFW_TRUE);
+    // An application nobody is at is shown without the keyboard: the one the user works in keeps it.
+    const int takesFocus = isUnattended() ? GLFW_FALSE : GLFW_TRUE;
+    glfwWindowHint(GLFW_FOCUSED, takesFocus);
+    glfwWindowHint(GLFW_FOCUS_ON_SHOW, takesFocus);
     glfwWindowHint(
         GLFW_MAXIMIZED,
         state == WindowState::WindowStateMaximized && hasWindowFlag(flags, FERN_WINDOW_FLAG_MAXIMIZABLE) ? GLFW_TRUE
@@ -154,7 +157,7 @@ GLFW_Window::GLFW_Window(
         );
     }
     glfwShowWindow(m_windowHandle);
-    glfwFocusWindow(m_windowHandle);
+    if (!isUnattended()) { glfwFocusWindow(m_windowHandle); }
     m_graphicsContext = F_NEW(Foundation::getAllocator(), GLFW_GLContext)(m_windowHandle);
     addEventHandlers();
 }

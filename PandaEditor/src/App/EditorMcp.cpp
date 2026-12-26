@@ -356,9 +356,9 @@ void EditorMcp::registerTools() {
         "Starts the game inside the editor (Play): the scripts and the physics run in a copy of a world, the world "
         "tab shows the frame of the Game. The world is the active one, or with `from` the start world of the project "
         "(startWorld of project.json) as the editor holds it — its open tab with the unsaved edits, else its file; "
-        "the tab stays the one of the active world and shows that world again after `stop`. When the sources of the "
-        "scripts changed since their build, they are built first and the answer waits for it. Answers with what the "
-        "start logged.",
+        "the tab stays the one of the active world and shows that world again after `stop`. When the scripts were "
+        "never built, or their sources changed since, they are built first and the answer waits for it. Answers with "
+        "what the start logged.",
         R"({"type":"object","properties":{)"
         R"("from":{"type":"string","enum":["world","startWorld"],"description":"Where the game starts: the active world (the default) or the start world of the project."}}})",
         [this](const Rain::Value &arguments) { return play(arguments); },
@@ -1032,7 +1032,7 @@ Mcp::PendingResult EditorMcp::play(const Rain::Value &arguments) {
     }
     const uint64_t from = LogHistory::nextSequence();
     SystemTools::Unattended unattended;
-    // The scripts changed since their build: the answer waits for the build and the start.
+    // The scripts are not built, or changed since: the answer waits for the build and the start.
     if (m_editor.buildBeforePlay(/*ask*/ false, playFrom)) {
         return [this, from]() -> std::optional<Mcp::ToolResult> {
             if (m_editor.isPlaying()) { return textResult("Built the scripts, playing.\n" + logSince(from)); }

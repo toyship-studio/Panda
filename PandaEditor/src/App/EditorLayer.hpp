@@ -130,11 +130,12 @@ public:
     std::string startWorldProblem();
     // The name of the start world of the project (its file without the extension); empty — none.
     std::string startWorldName();
-    // Play with the scripts as they are written (the toolbar, F5, the MCP server): their sources or
-    // the engine changed since the library was built (ProjectBuilds::isScriptsBuildBehind) — the build
-    // starts, and the game follows it when it succeeds, as an IDE builds before it runs. true — the game
-    // waits for that build. ask — a build that fails asks whether to play the last one (the user at
-    // the screen); without it the game just does not start, and the log says why (an agent).
+    // Play with the scripts as they are written (the toolbar, F5, the MCP server): they were never
+    // built, or their sources or the engine changed since (ProjectBuilds::isScriptsBuildBehind) — the
+    // build starts, and the game follows it when it succeeds, as an IDE builds before it runs; a build
+    // of the scripts that runs already is waited for. true — the game waits for a build. ask — a build
+    // that fails asks whether to play the last one (the user at the screen); without it the game just
+    // does not start, and the log says why (an agent).
     bool buildBeforePlay(bool ask, PlayFrom from = PlayFrom::World);
     bool isWaitingToPlay() const {
         return m_playAfterBuild;
@@ -233,6 +234,7 @@ private:
     void documentsWillActivateWorld() override;
     void documentsDidActivateWorld() override;
     void documentsDidLoadWorld() override;
+    void documentsDidUpdateInstances() override;
     void documentsDidReadSettings(SettingsScope scope) override;
     void documentsDidWriteSettings(SettingsScope scope) override;
     EditorCameraSettings documentsEditorCamera() override;
@@ -284,6 +286,7 @@ private:
     // A Build of the scripts succeeded: the editor loads the new library — at once, or when the
     // game stops (a playing game runs the code of the loaded one).
     void scriptsWereBuilt();
+    static bool hasScripts();     // the scripts of the project are loaded: there is a game to play
     void followBuildBeforePlay(); // the build Play waited for ended without success
 
     // ---- The project and the window.

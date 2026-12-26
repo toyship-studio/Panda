@@ -197,8 +197,11 @@ void unpack(Entity root);
 // what it differed in. `forced` — the Apply Forced that made the change: the other instances of
 // its world lose the keys it applied first. The dirty flags of the worlds stay as they were —
 // their files hold the same entries — except where an Apply took something from an instance.
-void worldChanged(
-    AssetId placed, const std::vector<World *> &worlds, const std::function<void(AssetId)> &reload,
+// The worlds that had such instances are returned: what is shown of them is to be read again.
+std::vector<World *> worldChanged(
+    AssetId placed,
+    const std::vector<World *> &worlds,
+    const std::function<void(AssetId)> &reload,
     const Applied *forced = nullptr
 );
 // The loaded scripts changed: the templates follow their classes like the worlds do.

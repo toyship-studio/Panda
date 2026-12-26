@@ -452,15 +452,17 @@ void MetalTexture::createTexture(void *devicePtr, Foundation::Memory data) {
                      bytesPerImage:0];
         }
         if (generateMips) {
-            // Creation runs on the render thread between frames: a command buffer of its own.
-            id<MTLCommandQueue> queue = [device newCommandQueue];
-            id<MTLCommandBuffer> commandBuffer = [queue commandBuffer];
-            id<MTLBlitCommandEncoder> blit = [commandBuffer blitCommandEncoder];
-            [blit generateMipmapsForTexture:texture];
-            [blit endEncoding];
-            [commandBuffer commit];
-            [commandBuffer waitUntilCompleted];
-            [queue release];
+            // Creation runs on the render thread between frames: a command buffer of its own, and a pool.
+            @autoreleasepool {
+                id<MTLCommandQueue> queue = [device newCommandQueue];
+                id<MTLCommandBuffer> commandBuffer = [queue commandBuffer];
+                id<MTLBlitCommandEncoder> blit = [commandBuffer blitCommandEncoder];
+                [blit generateMipmapsForTexture:texture];
+                [blit endEncoding];
+                [commandBuffer commit];
+                [commandBuffer waitUntilCompleted];
+                [queue release];
+            }
         }
     }
 }

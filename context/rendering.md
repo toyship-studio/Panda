@@ -399,6 +399,9 @@ D3D11: HLSL → [expand] → HLSL' is the cooked shader; D3DCompile at runtime (
     and `seasonShedding`, how fast a crown sheds at a time of the year (`context/vegetation.md`,
     "Seasons"; a particle shader of the falling leaves asks it, `context/particles.md`, §3);
   - `flora.hlsli`: `instanceTint`, the tone of a plant by the place it stands at;
+  - `normal.hlsli`: `mappedNormal`, the normal of a surface under a normal map without tangents in
+    the mesh — how the map lies is seen from the derivatives of the place in the world and on the
+    map, of which only the directions are taken: the map holds at any distance;
   - `coverage.hlsli`: what a cutout surface decides about a fragment by — `textureMip` (the mip
     of a texture at the pixel), `maskAlpha` (the alpha of a mask as its cutoff has to see it at
     that mip: every masked pass, color and shadow, of foliage and of billboards) and

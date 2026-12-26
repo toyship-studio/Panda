@@ -1,10 +1,10 @@
 #include "ProjectCreator.hpp"
 #include "ProjectLanguages.hpp"
 
-#include "Project/Settings/ProjectSettings.hpp"
 #include "Project/System/JsonFiles.hpp"
 
 #include <Fern/Fern.hpp>
+#include <Rain/Rain.hpp>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -142,19 +142,6 @@ void createRuntimeCookedDirectories(const path_t &projectPath) {
     std::filesystem::create_directories(runtimeDataPath / "Meshes");
 }
 
-// The session of a new project names the world it comes with (the one its project.json starts
-// the game in). The editor opens the worlds of the session of a project and nothing else, so
-// without the file a project that was just made would show no world. The template cannot carry
-// it: the .gitignore a project gets from the template ignores the session.
-void createSession(const path_t &projectPath) {
-    const char *world = "Assets/world.world";
-    ProjectSession session;
-    session.worlds.push_back({});
-    session.worlds.back().path = world;
-    session.activeWorld = world;
-    writeJsonFile(projectPath / ".Panda" / "session.json", session); // without it the project opens with no world
-}
-
 } // namespace
 
 bool ProjectCreator::createProject(
@@ -193,7 +180,6 @@ bool ProjectCreator::createProject(
 
     createZedTasks(name, path);
     createRuntimeCookedDirectories(path);
-    createSession(path);
     return true;
 }
 

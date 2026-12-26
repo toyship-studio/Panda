@@ -44,8 +44,8 @@ The engine part implements the functions and registers the table:
 
 namespace {
     uint32_t sampleSurface(Handle entityHandle, float x, float z, float *outHeight, float *outNormal3) {
-        Entity entity = resolveScriptEntity(entityHandle); // invalid + a one-time error for a broken handle
-        if (!entity.isValid() || !entity.hasComponent<TerrainComponent>()) { return 0; }
+        Entity entity = resolveScriptEntity(entityHandle, entt::type_hash<TerrainComponent>::value());
+        if (!entity.isValid()) { return 0; } // the log says why
         …
         return 1;
     }
@@ -56,14 +56,16 @@ namespace {
 extensions.scriptHostApis.add({Scripting::TERRAIN_HOST_API_NAME, Scripting::TERRAIN_HOST_API_VERSION, &s_table});
 ```
 
-- `resolveScriptEntity(handle)` turns the handle into an `Entity` of the running world; a
-  handle that no longer points to anything gives an invalid entity and one error in the
-  console per handle, so a stale reference in a script is a no-op, not a crash.
+- `resolveScriptEntity(handle, component)` turns the handle into an `Entity` of the running world
+  that has the component. A handle that no longer points to anything, or an entity without the
+  component, gives an invalid entity and an error in the log, said once in a run of the game: a
+  mistake of a script is a no-op, not a crash. Report the mistakes of your own calls the same way
+  (`logScriptMistake`).
   `GameContext::getRunningWorld()` is the world the scripts run in (a ray cast without an
   entity). One world runs at a time; while none does it is `nullptr`, and a function returns
   0 and zeros.
-- A function never fails loudly: an entity without the component, a missing simulation, a
-  bad range return 0 and zeros. Scripts are user code.
+- A function never fails loudly: a missing simulation, a bad range return 0 and zeros. Scripts
+  are user code.
 - The table object lives as long as the process (a static); the registry keeps the pointer.
 - The functions run on the main thread, inside the frame of the world; they may mutate the
   module's data and must leave it consistent for the same frame (the terrain remeshes the

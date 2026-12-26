@@ -221,8 +221,9 @@ private:
     void drawRoundedRect(const glm::mat4 &transform, RectData rect, CornerRadii radii, const CornerColors *colors);
     void drawRoundedRectBorder(const glm::mat4 &transform, RectData rect, CornerRadii radii, float borderWidth);
     // A single quad with SDF parameters (RoundedSDF): an analytic rounded rectangle.
-    // borderWidth == 0 — fill; > 0 — stroke (inward from the edge). No texture; the color is
-    // rect.color, or the four corner colors of a gradient.
+    // borderWidth == 0 — fill; > 0 — stroke (inward from the edge); < 0 — a shadow, its soft edge
+    // that wide (outward from the edge). No texture; the color is rect.color, or the four corner
+    // colors of a gradient.
     void emitRoundedSDF(
         const glm::mat4 &transform, const RectData &rect, float cornerRadius, float borderWidth,
         const CornerColors *colors

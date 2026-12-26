@@ -15,7 +15,7 @@ constexpr uint32_t MAX_INDICES_COUNT = 160000;
 // Primitive kind of a command — which shader the backend applies.
 //  Textured     — the regular path: color * texture (fills, text, images, sharp rectangles).
 //  RoundedSDF   — an analytic rounded rectangle via a signed distance field in the shader:
-//                 perfect AA at any scale/DPI, fill and stroke from a single distance.
+//                 perfect AA at any scale/DPI; a fill, a stroke and a shadow from a single distance.
 enum class DrawPrimitive : uint8_t {
     Textured,
     RoundedSDF,
@@ -25,7 +25,8 @@ struct DrawVertex {
     glm::vec3 position;
     glm::vec2 textureCoords; // for RoundedSDF — the local pixel position relative to the shape center
     glm::vec4 color;
-    // For RoundedSDF: x,y = half-size (px), z = radius (px), w = stroke width (0 = fill).
+    // For RoundedSDF: x,y = half-size (px), z = radius (px), w = stroke width (0 = fill; under
+    // zero = a shadow: the whole color under the shape, thinning to nothing -w away from its edge).
     // Unused for Textured.
     glm::vec4 sdfParams = glm::vec4(0.f);
 };

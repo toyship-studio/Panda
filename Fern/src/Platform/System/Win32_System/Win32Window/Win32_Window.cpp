@@ -3,6 +3,7 @@
 #include "GraphicsContext/D3D11_Context.hpp"
 #include "GraphicsContext/WGL_Context.hpp"
 #include "Fern/Events/EventQueue.hpp"
+#include "Fern/Fern.hpp"
 
 #include <Foundation/GraphicsAPI.hpp>
 
@@ -533,16 +534,16 @@ Win32_Window::Win32_Window(
 
     applyDarkWindowChrome(m_windowHandle);
 
-    if (state == WindowState::WindowStateFullScreen && m_allowsMaximize) {
-        enterFullScreen();
-        ShowWindow(m_windowHandle, SW_SHOW);
-    } else if (state == WindowState::WindowStateMaximized && m_allowsMaximize) {
-        ShowWindow(m_windowHandle, SW_SHOWMAXIMIZED);
+    if (state == WindowState::WindowStateFullScreen && m_allowsMaximize) { enterFullScreen(); }
+    if (isUnattended()) {
+        // An application nobody is at is shown without the keyboard: the one the user works in keeps it.
+        ShowWindow(m_windowHandle, SW_SHOWNA);
     } else {
-        ShowWindow(m_windowHandle, SW_SHOW);
+        const bool isMaximized = state == WindowState::WindowStateMaximized && m_allowsMaximize;
+        ShowWindow(m_windowHandle, isMaximized ? SW_SHOWMAXIMIZED : SW_SHOW);
+        SetForegroundWindow(m_windowHandle);
+        SetFocus(m_windowHandle);
     }
-    SetForegroundWindow(m_windowHandle);
-    SetFocus(m_windowHandle);
 
     if (Foundation::ACTIVE_GRAPHICS_API == Foundation::GraphicsAPI::D3D11) {
         m_graphicsContext = F_NEW(Foundation::getAllocator(), D3D11_Context)(m_windowHandle);

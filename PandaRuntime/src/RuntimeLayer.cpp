@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <random>
 #include <string>
 #include <thread>
 #include <Panda/ScriptEngine/ABI/ScriptApi.hpp>
@@ -47,10 +48,14 @@ int RuntimeLayer::exitCode() {
     return s_exitCode;
 }
 
+bool RuntimeLayer::isCheckRun() {
+    return checkRunFrames() > 0;
+}
+
 void RuntimeLayer::reportMissingData(const path_t &runtimeDataPath) {
     const std::string where = runtimeDataPath.string();
     LOG_ERROR("RUNTIME: The data of the game did not load from %s: the game leaves", where.c_str());
-    if (checkRunFrames() == 0) {
+    if (!isCheckRun()) {
         const std::string text =
             "Its data did not load: the files of the game are missing or were made for another version of it. "
             "Install the game again.\n\n" +
@@ -82,7 +87,13 @@ void RuntimeLayer::setupPersistentDataPath() {
     }
     // The platform directory layout is in Fern (Application Support / %APPDATA% / Documents / XDG).
     // The folder itself is made when the game asks for it (GameContext).
-    const path_t saveDataPath = Fern::getPersistentDataPath(gameName.c_str()) / "SaveData";
+    path_t saveDataPath = Fern::getPersistentDataPath(gameName.c_str()) / "SaveData";
+    if (isCheckRun()) {
+        std::error_code error;
+        const std::string name = gameName + "-check-" + std::to_string(std::random_device()());
+        m_check.saves = std::filesystem::temp_directory_path(error) / name;
+        saveDataPath = m_check.saves;
+    }
     GameContext::setPersistentDataPath(saveDataPath);
     LOG_INFO("RUNTIME: persistent data path %s", saveDataPath.string().c_str());
 }
@@ -330,6 +341,10 @@ void RuntimeLayer::onDetach() {
         m_assetHandler = nullptr;
     }
     GameFiles::unmount(); // the pack of the game: nothing reads it any more
+    if (!m_check.saves.empty()) {
+        std::error_code error;
+        std::filesystem::remove_all(m_check.saves, error); // a game that saved nothing left none
+    }
 }
 
 bool RuntimeLayer::loadStaticScripts() {

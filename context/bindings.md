@@ -93,7 +93,8 @@ Who writes `pandaRegisterScripts`:
 | Rust | a structure that implements `Script`, described with `script!` | the macro `bamboo::scripts![…]` of the root of the crate, which lists the scripts |
 | Zig | a structure that `scripts` of `src/root.zig` lists; `pub const fields` names what it publishes | `languages/zig/library.zig`, the root of the library the build of the project compiles: it reads the list at compile time, where a script that is not as the engine needs it does not compile |
 
-The sources are read as text, comments left out; a list is written again when a source changes.
+The sources are read as text, strings and comments left out; a list is written again when a
+source changes.
 
 ## A language of projects
 
@@ -108,9 +109,10 @@ The sources are read as text, comments left out; a list is written again when a 
   and what to say when it is not on the machine).
 - **`language.cmake`** — defines `_panda_<id>_scripts(<target> <directory>)`: makes the sources
   of `<directory>` a part of `<target>`. Called for the script library of a project and for the
-  game of an export alike. A language besides C++ ends with
-  `panda_scripts_link_c_api(<target> <id>)`: `PandaSDK::CBamboo`, `PandaSDK::CPandaUI` and
-  `PandaScripts.cpp`.
+  game of an export alike. It hands its sources to `panda_scripts_show_sources`: a project of an
+  IDE lists them, also where the build calls the compiler of the language itself. A language
+  besides C++ ends with `panda_scripts_link_c_api(<target> <id>)`: `PandaSDK::CBamboo`,
+  `PandaSDK::CPandaUI` and `PandaScripts.cpp`.
 - **`template/`** — laid over the template of the editor
   (`PandaEditor/resources/Templates/GameProject`) when a project is made: the script folder with
   its `CMakeLists.txt`, the first script, `Scripts/___PROJECTNAME___/AGENTS.md` (how a script is
@@ -272,7 +274,8 @@ is left without a part of the API because nobody remembered it. What a change as
   refuses a library made from another description: after the SDK is packaged again the script
   library of a project is built again, as that of a project in C++ is.
 - A new part of the API gets its checks in the tours, in every language, and the measure of
-  what the tours call names a function none of them reaches (Checks).
+  what the tours call names a function none of them reaches (Checks; what a change asks of the
+  tours: `PandaTests/Languages/README.md`, "When the API changes").
 
 ## Limits, all known
 
@@ -347,21 +350,22 @@ is left without a part of the API because nobody remembered it. What a change as
 - The whole API is held by a tour: one world with a script for every part of the API — the
   application, the fields, the world, the rendering, the input, the physics, the audio, the
   particles, the terrain, the network, the jobs, the interface, and the structures of the API
-  member by member — written once per language, in an example project of each (they live
-  outside this repository). A part says what came of every call (`TOUR physics: a ray finds
-  the floor: ok`), the names of the checks are the same in every language, and the last line
-  counts them. A line that differs between two languages is a difference between their
-  bindings; a check that fails in all of them is the engine's. What takes a person — a press, a
-  key, the wheel — the tour does itself with the events a window is given. It is run in Play,
-  in the exported game and on the iOS simulator after a change of the bindings, of a generator,
-  of the script model of a language or of the API itself, and a new part of the API gets its
-  checks there, in every language.
+  member by member — written once per language, in a project of each. The four projects, with
+  the tools that play them, compare them and measure them, are the folder `Languages` of
+  `PandaTests`, the repository of the tests, checked out next to this one. A part says what
+  came of every call (`TOUR physics: a ray finds the floor: ok`), the names of the checks are
+  the same in every language, and the last line counts them. A line that differs between two
+  languages is a difference between their bindings; a check that fails in all of them is the
+  engine's. What takes a person — a press, a key, the wheel — the tour does itself with the
+  events a window is given. It is run in Play, in the exported game and on the iOS simulator
+  after a change of the bindings, of a generator, of the script model of a language or of the
+  API itself, and a new part of the API gets its checks there, in every language.
 - That a tour uses the whole API is measured, not assumed. The script library of a tour is
-  linked with the C ABI built to say what is called (`PANDAUI_BINDINGS_TRACE`, the README of the
-  bindings), the tour is run, and the names it wrote are held against the functions the two
+  linked with the C ABI built to say what is called (`PANDAUI_BINDINGS_TRACE`, the README of
+  the bindings), the tour is run, and the names it wrote are held against the functions the two
   headers declare — for Swift and Rust against the functions their modules name. A function
-  that is left is one of three: what only a person starts (the second window, the way between
-  two worlds, the button that quits — a run that presses those calls them too), what belongs to
+  that is left is one of three: what only a person starts (the second window, the tour from its
+  start, the button that quits — a run that presses those calls them too), what belongs to
   another language (the size of a script class is asked by the runtime of Rust alone), or code
   of a module that no member of it runs (in Swift and Rust the fields of a structure the engine
   only ever gives are written by nothing). A new function of the API that no tour calls shows

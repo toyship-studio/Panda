@@ -28,7 +28,10 @@ public:
         return Fern::Vec2(); // fingers, no cursor
     }
     bool isFocused() override {
-        return true;
+        return m_isFocused;
+    }
+    void setFocused(bool focused) { // the application became active, or is not any more (SceneDelegate)
+        m_isFocused = focused;
     }
     bool setProgressBar(float progress) override {
         return false;
@@ -47,6 +50,9 @@ private:
     Fern::Size m_dpi;
     Fern::EdgeInsets m_safeAreaInsets;
     Fern::GraphicsContext *m_context;
+    bool m_isFocused = false;
 };
+
+UIKitWindow *FernIOSMainWindow(); // the window of the game; nullptr until it is made
 
 UIKitWindow *FernIOSRefreshMainWindowMetrics();

@@ -64,5 +64,6 @@ function(_panda_swift_scripts target directory)
         IMPORTS PandaUISwift BambooSwift
     )
     target_link_libraries(${target} PRIVATE ${target}_swift)
+    panda_scripts_show_sources(${target} "${directory}/src" ${sources})
     panda_scripts_link_c_api(${target} swift)
 endfunction()

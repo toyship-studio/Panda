@@ -168,9 +168,14 @@ keyboard, an attributed text.
   (`src/PandaUI/Core/Utf8.hpp`), and a byte that starts no character is drawn, and counted, as
   "?". An atlas holds what `FontAtlas::rasterizeFromMemory` packs of a face: Latin
   (U+0020–U+00FF), Cyrillic (U+0400–U+052F), the punctuation of U+2010–U+2027, the symbols of
-  hints and hotkeys, and U+202F. A character the face lacks comes from its fallback chain
-  (`FontAtlas::setFallback`); one outside those sets, or one nobody has, is drawn as the "?" of
-  the face.
+  hints and hotkeys, the minus sign (U+2212) and U+202F, in the smallest picture they fit into.
+  It is drawn at one size; a text drawn more than a quarter larger than that takes the glyphs of
+  larger pages of the face — twice, four, eight times the size, to 160 pixels, 128 characters a
+  page, each made when a text first needs it — when the atlas knows where its font is
+  (`FontAtlas::setSource`; the fonts of a game do, the ones of the editor have no text that
+  large). Only the drawing chooses a page: the layout reads the atlas. A character the face lacks
+  comes from its fallback chain (`FontAtlas::setFallback`); one outside those sets, or one nobody
+  has, is drawn as the "?" of the face.
 - Input: pointer events that know their type (mouse, touch, pen), hover, scroll, key, text input,
   focus, pointer capture. Hit testing is in the core (`View::hitTest`): the topmost view under
   the pointer takes it — where it is drawn, a scaled or turned view too.
@@ -187,6 +192,9 @@ keyboard, an attributed text.
   fingers moved apart by; the delta is zero then). A swipe belongs to the view that took its
   first event (`Context::handleScroll`): what moves under the pointer while it lasts — a form
   scrolling a viewport under the fingers — does not take the rest of it.
+  The hover is of the mouse alone (`Context::getHoveredView`): a finger hovers nothing, and on a
+  phone no control looks hovered and no tooltip shows. It is found anew after every layout, since
+  the views move under a mouse that stands still.
   A press knows which one in a row it is (`PointerEvent::clickCount`: 2 — a double click or a
   double tap). The context counts it, for a mouse and a finger alike: a press of the same kind
   within 0.35 s of the last and near it — 5 points for a mouse, 20 for a finger — is the next of

@@ -622,6 +622,13 @@ void EditorLayer::play(PlayFrom from) {
         LOG_WARN_EDITOR("Nothing to play: no world is open (File \xE2\x86\x92 New \xE2\x86\x92 World, or open a world file).");
         return;
     }
+    // The game is the world plus the scripts of the project (buildBeforePlay makes them).
+    if (!hasScripts()) {
+        LOG_WARN_EDITOR(
+            "Nothing to play: the scripts of the project are not built. Press Play when the build that runs is done."
+        );
+        return;
+    }
     AssetId startWorld = AssetId(0); // the start world when it is another world than the one on screen
     if (from == PlayFrom::StartWorld) {
         const std::string problem = startWorldProblem();
@@ -717,21 +724,32 @@ void EditorLayer::scriptsWereBuilt() {
     m_loader.reloadScriptsDll();
     if (std::exchange(m_playAfterBuild, false)) {
         if (m_editorController) { m_editorController->buildBeforePlayEnded(/*built*/ true); }
-        ScriptEngine *scripts = GameContext::getScriptEngine();
-        if (scripts != nullptr && scripts->isLoaded()) { play(m_playAfterBuildFrom); }
+        if (hasScripts()) { play(m_playAfterBuildFrom); } // else the loader said why the build was not loaded
     }
+}
+
+bool EditorLayer::hasScripts() {
+    ScriptEngine *scripts = GameContext::getScriptEngine();
+    return scripts != nullptr && scripts->isLoaded();
 }
 
 bool EditorLayer::buildBeforePlay(bool ask, PlayFrom from) {
     if (m_playAfterBuild) { return true; }
-    // Another build runs (an export): the game does not wait for what it did not ask.
-    if (m_builds.isRunning() || !m_builds.isScriptsBuildBehind()) { return false; }
+    // A build of the scripts that runs already is the one to wait for; another one (an export) is
+    // not: the game plays with the scripts there are.
+    const bool building = m_builds.isRunning();
+    if (building ? !m_builds.isBuildingScripts() : hasScripts() && !m_builds.isScriptsBuildBehind()) { return false; }
     m_playAfterBuild = true;
     m_playAfterBuildAsks = ask;
     m_playAfterBuildFrom = from;
-    LOG_INFO_EDITOR("The scripts or the engine changed since they were built: the game starts when the build is done.");
+    LOG_INFO_EDITOR(
+        "%s: the game starts when the build is done.",
+        building       ? "The scripts are being built"
+        : hasScripts() ? "The scripts or the engine changed since they were built"
+                       : "The scripts are built for the first time"
+    );
     if (m_editorController) { m_editorController->showBuildBeforePlay(); }
-    m_builds.start(BuildTargetKind::Scripts, BuildAction::Build);
+    if (!building) { m_builds.start(BuildTargetKind::Scripts, BuildAction::Build); }
     return true;
 }
 
@@ -743,8 +761,7 @@ void EditorLayer::followBuildBeforePlay() {
     m_playAfterBuild = false;
     if (m_editorController) { m_editorController->buildBeforePlayEnded(/*built*/ false); } // the errors stay on screen
     if (!m_playAfterBuildAsks || m_builds.lastResult() != ProjectBuilds::Result::Failed || !m_editorController) { return; }
-    ScriptEngine *scripts = GameContext::getScriptEngine();
-    if (scripts == nullptr || !scripts->isLoaded()) { return; }
+    if (!hasScripts()) { return; } // the first build of the project: there is no last one to play
     Editor::showConfirmDialog(
         &m_editorUI.context(), "The scripts did not build",
         "The errors are in the CMake panel. The last build of the scripts can play, without the changes since.",
@@ -881,6 +898,10 @@ void EditorLayer::documentsDidActivateWorld() {
 
 void EditorLayer::documentsDidLoadWorld() {
     worldDidChange();
+}
+
+void EditorLayer::documentsDidUpdateInstances() {
+    if (m_editorController) { m_editorController->refreshFromWorld(); }
 }
 
 void EditorLayer::worldDidChange() {
@@ -1117,6 +1138,10 @@ void EditorLayer::loaderDidLoadProject(const std::string &name, const path_t &pa
 // they are still there. The ids of assets repeat between projects (two projects made from one
 // template), so nothing that names an asset by id may outlive its project.
 void EditorLayer::loaderWillCloseProject() {
+    stop(); // the game ends before the copy of the world it plays goes
+    m_playAfterBuild = false;
+    m_scriptsBuiltWhilePlaying = false;
+    m_builds.projectWillClose();
     m_diskWatch.watch({});
     m_play.world().clear();
     Editor::selection().clear();

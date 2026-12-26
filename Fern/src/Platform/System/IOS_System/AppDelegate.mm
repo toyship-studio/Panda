@@ -12,6 +12,10 @@ std::filesystem::path g_ios_resources_path;
     return YES;
 }
 
+- (void)applicationWillTerminate:(UIApplication *)application {
+    FernIOSSuspendGame();
+}
+
 // The scene life cycle of UIKit, adopted here and not in the Info.plist of a game: UIKit asks
 // which delegate a scene gets. The game is the scene of the application. Any other one — a
 // display that was plugged in — gets none, and the system shows the game there by itself.

@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <string>
 #include <vector>
 
 class CocoaWindow;
@@ -45,6 +46,7 @@ private:
     void *m_mainHelper;
     void *m_sharedGLContext;
     std::vector<CocoaWindow *> m_windows;
+    std::string m_clipboardBuffer; // what getClipboardText returned last
 };
 
 } // namespace Fern

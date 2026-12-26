@@ -12,31 +12,34 @@ namespace Miren {
 
 namespace {
 
+    // The function is of the caller; the text of the source and the library are gone with the pool: programs are
+    // made outside a frame too, where no pool of the renderer stands.
     id<MTLFunction> compileStage(id<MTLDevice> device, const void *source, size_t sourceSize, const char *kind) {
-        NSString *code = [[[NSString alloc] initWithBytes:source
-                                                   length:sourceSize
-                                                 encoding:NSUTF8StringEncoding] autorelease];
-        if (code == nil) {
-            LOG_ERROR("METAL: Shader source is not valid UTF-8 (%s)", kind);
-            return nil;
+        @autoreleasepool {
+            NSString *code = [[[NSString alloc] initWithBytes:source
+                                                       length:sourceSize
+                                                     encoding:NSUTF8StringEncoding] autorelease];
+            if (code == nil) {
+                LOG_ERROR("METAL: Shader source is not valid UTF-8 (%s)", kind);
+                return nil;
+            }
+            MTLCompileOptions *options = [[[MTLCompileOptions alloc] init] autorelease];
+            options.languageVersion = MTLLanguageVersion2_1; // in sync with the cook (--msl-version 20100)
+            NSError *error = nil;
+            id<MTLLibrary> library = [[device newLibraryWithSource:code options:options error:&error] autorelease];
+            if (library == nil) {
+                const char *message = error ? error.localizedDescription.UTF8String : "no error output";
+                LOG_ERROR_EDITOR("Shader compilation failed (%s):\n%s", kind, message);
+                return nil;
+            }
+            // spirv-cross renames main → main0 (main is reserved in MSL).
+            id<MTLFunction> function = [library newFunctionWithName:@"main0"];
+            if (function == nil) { function = [library newFunctionWithName:@"main"]; }
+            if (function == nil) {
+                LOG_ERROR_EDITOR("METAL: Entry point main0 not found (%s)", kind);
+            }
+            return function;
         }
-        MTLCompileOptions *options = [[[MTLCompileOptions alloc] init] autorelease];
-        options.languageVersion = MTLLanguageVersion2_1; // in sync with the cook (--msl-version 20100)
-        NSError *error = nil;
-        id<MTLLibrary> library = [device newLibraryWithSource:code options:options error:&error];
-        if (library == nil) {
-            const char *message = error ? error.localizedDescription.UTF8String : "no error output";
-            LOG_ERROR_EDITOR("Shader compilation failed (%s):\n%s", kind, message);
-            return nil;
-        }
-        // spirv-cross renames main → main0 (main is reserved in MSL).
-        id<MTLFunction> function = [library newFunctionWithName:@"main0"];
-        if (function == nil) { function = [library newFunctionWithName:@"main"]; }
-        if (function == nil) {
-            LOG_ERROR_EDITOR("METAL: Entry point main0 not found (%s)", kind);
-        }
-        [library release];
-        return function;
     }
 
     MTLVertexFormat vertexFormat(const VertexBufferElement &element) {

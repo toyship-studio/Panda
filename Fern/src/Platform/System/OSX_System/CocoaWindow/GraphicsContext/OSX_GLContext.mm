@@ -91,15 +91,17 @@ void OSX_GLContext::releaseDrawingContext() {
 }
 
 void OSX_GLContext::swapBuffers() {
-    [m_context flushBuffer];
+    @autoreleasepool { [m_context flushBuffer]; }
 }
 
 void OSX_GLContext::update() {
     if (m_context == nil) { return; }
     if (![NSThread isMainThread]) { return; }
     lockDrawingContext();
-    [m_context update];
-    readFrameBufferSize();
+    @autoreleasepool {
+        [m_context update];
+        readFrameBufferSize();
+    }
     unlockDrawingContext();
 }
 

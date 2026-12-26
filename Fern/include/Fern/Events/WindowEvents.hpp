@@ -59,7 +59,8 @@ public:
     float x, y;
 };
 
-// WindowMinimized / WindowRestored.
+// WindowMinimized / WindowRestored. On a phone: the application goes to the background and comes back.
+// The first is taken at once, before the system holds the application (Fern::dispatchEvents).
 class WindowMinimizeEvent : public Event {
 public:
     WindowMinimizeEvent(bool minimized, Window *window)

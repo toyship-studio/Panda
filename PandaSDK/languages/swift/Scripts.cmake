@@ -11,13 +11,26 @@
 # reads `IN_LIST` as a word then).
 cmake_minimum_required(VERSION 3.22)
 
-file(STRINGS "${SOURCES}" sources)
+# What a string or a comment says is no declaration. The two are looked for at once, and the one
+# that begins first counts: the `/*` of "Levels/*" opens no comment, and a quote in a comment opens
+# no string. The expressions take plain text by the run and not by the letter: a group repeated
+# for every letter runs CMake out of its stack at a long comment.
+set(string "\"[^\"\\\\\n]*(\\\\.[^\"\\\\\n]*)*\"")
+# The three quotes around a string of lines are read as one letter that no source has, so that the
+# quotes inside are plain text.
+string(ASCII 1 quotes)
+set(string_of_lines "${quotes}[^${quotes}\\\\]*(\\\\.[^${quotes}\\\\]*)*${quotes}")
+# A comment of Swift may hold another one.
+set(inner_comment "/\\*[^*/]*(\\*+[^*/]+|/+[^*/]+)*\\*+/")
+set(comment "/\\*[^*/]*(\\*+[^*/]+|/+[^*/]+|/*${inner_comment}[^*/]*)*\\*+/")
+
+# Without the encoding CMake reads ASCII, and a path with other letters falls to pieces.
+file(STRINGS "${SOURCES}" sources ENCODING UTF-8)
 set(classes "")
 foreach (source IN LISTS sources)
     file(READ "${source}" text)
-    # What a comment says is no declaration.
-    string(REGEX REPLACE "/\\*([^*]|\\*+[^*/])*\\*+/" "" text "${text}")
-    string(REGEX REPLACE "//[^\n]*" "" text "${text}")
+    string(REPLACE "\"\"\"" "${quotes}" text "${text}")
+    string(REGEX REPLACE "${string_of_lines}|${string}|//[^\n]*|${comment}" " " text "${text}")
     string(REGEX MATCHALL
         "(^|[^A-Za-z0-9_])class[ \t\r\n]+[A-Za-z_][A-Za-z0-9_]*[ \t\r\n]*:[ \t\r\n]*[A-Za-z_][A-Za-z0-9_.]*"
         declarations "${text}")

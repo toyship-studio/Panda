@@ -40,13 +40,15 @@ OSX_MetalContext::~OSX_MetalContext() {
 void OSX_MetalContext::update() {
     if (m_layer == nil) { return; }
     if (![NSThread isMainThread]) { return; }
-    // Retina parity with the GL path (wantsBestResolutionOpenGLSurface): render in pixels.
-    const CGFloat scale = m_view.window ? m_view.window.backingScaleFactor : 1.0;
-    if (m_layer.contentsScale != scale) { m_layer.contentsScale = scale; }
-    const NSSize size = [m_view convertSizeToBacking:m_view.bounds.size];
-    const CGSize drawableSize = CGSizeMake(size.width, size.height);
-    if (drawableSize.width < 1 || drawableSize.height < 1) { return; }
-    if (!CGSizeEqualToSize(m_layer.drawableSize, drawableSize)) { m_layer.drawableSize = drawableSize; }
+    @autoreleasepool {
+        // Retina parity with the GL path (wantsBestResolutionOpenGLSurface): render in pixels.
+        const CGFloat scale = m_view.window ? m_view.window.backingScaleFactor : 1.0;
+        if (m_layer.contentsScale != scale) { m_layer.contentsScale = scale; }
+        const NSSize size = [m_view convertSizeToBacking:m_view.bounds.size];
+        const CGSize drawableSize = CGSizeMake(size.width, size.height);
+        if (drawableSize.width < 1 || drawableSize.height < 1) { return; }
+        if (!CGSizeEqualToSize(m_layer.drawableSize, drawableSize)) { m_layer.drawableSize = drawableSize; }
+    }
 }
 
 void OSX_MetalContext::acquireDrawableIfNeeded() {

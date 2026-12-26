@@ -1028,28 +1028,6 @@ void EditorController::toolbarDidPickPlay(bool startWorld) {
 
 void EditorController::play(Panda::PlayFrom from) {
     if (m_app.isPlaying() || m_panelsWorld == nullptr) { return; }
-    // The game is the world plus the scripts of the project: without their build there is
-    // nothing to play. The CMake panel is where they are built.
-    Panda::ScriptEngine *engine = Panda::GameContext::getScriptEngine();
-    if (engine == nullptr || !engine->isLoaded()) {
-        showPanel("cmake");
-        LOG_WARN_EDITOR(
-            "Play needs the scripts of the project. Build them here in the CMake panel (Scripts, Build), then press Play."
-        );
-        if (Context *context = m_root ? m_root->getContext() : nullptr) {
-            showConfirmDialog(
-                context, "The scripts are not built",
-                "The game is the world plus the scripts of the project, and the scripts have not been built "
-                "yet. The build runs in the CMake panel; the editor loads the scripts when it is done, and "
-                "Play works from then on.",
-                "Build Scripts", /*destructive*/ false,
-                [this] {
-                    m_app.builds().start(Panda::BuildTargetKind::Scripts, Panda::BuildAction::Build);
-                }
-            );
-        }
-        return;
-    }
     // The start world is not there to start in: the world on screen is what can be played, and
     // the answer makes it the choice of the Play menu.
     if (const std::string problem = from == Panda::PlayFrom::StartWorld ? m_app.startWorldProblem() : std::string();
@@ -1064,7 +1042,8 @@ void EditorController::play(Panda::PlayFrom from) {
         }
         return;
     }
-    if (m_app.buildBeforePlay(/*ask*/ true, from)) { return; } // the scripts changed: Play follows their build
+    // The scripts are not built, or changed: Play follows their build.
+    if (m_app.buildBeforePlay(/*ask*/ true, from)) { return; }
     m_app.play(from);
 }
 

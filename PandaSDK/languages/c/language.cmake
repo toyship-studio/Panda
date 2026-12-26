@@ -31,6 +31,7 @@ function(_panda_c_scripts target directory)
         COMMENT "Listing the script classes of ${target}"
     )
     target_sources(${target} PRIVATE ${sources} ${headers} "${list}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/PandaScript.c")
+    panda_scripts_show_sources(${target} "${directory}/src" ${sources} ${headers})
     target_include_directories(${target} PRIVATE "${directory}/src" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/include")
     set_target_properties(${target} PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
     panda_scripts_link_c_api(${target} c)

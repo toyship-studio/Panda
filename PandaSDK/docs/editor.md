@@ -133,10 +133,9 @@ not come back with Undo. An asset is dragged from here onto a field that takes i
 viewport; a folder is dragged onto the header of a list field of a script and gives it every
 asset of the kind of the list.
 
-Play needs the scripts of the project. In a project where they were never built, Play offers to
-build them; the CMake panel shows the build and the editor loads the result. Build Scripts
-(Cmd/Ctrl+B) builds them at any time; a build that ends while the game plays is loaded when the
-game stops.
+Play builds the scripts first when they were never built or have changed, and starts the game when
+the build is done; the CMake panel shows the build. Build Scripts (Cmd/Ctrl+B) builds them at any
+time; a build that ends while the game plays is loaded when the game stops.
 
 **Play starts in the world on screen — or in the start world of the project.** The small arrow
 next to Play opens its menu: **Play This World** and **Play from Start World**. Picking one

@@ -31,6 +31,7 @@ private:
     void buildStarted() override;
     void buildOutput(const std::vector<std::string> &lines) override;
     void buildFinished(bool success, bool canceled) override;
+    void buildForgotten() override;
 
     void addSubviews() override;
     void setupLayout() override;

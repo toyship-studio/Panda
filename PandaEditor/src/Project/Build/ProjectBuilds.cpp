@@ -236,6 +236,18 @@ void ProjectBuilds::cancel() {
     if (m_state->running) { m_state->cancelRequested = true; }
 }
 
+void ProjectBuilds::projectWillClose() {
+    // The step that runs keeps the state it was started with: it ends there by itself.
+    m_state->cancelRequested = true;
+    m_state = std::make_shared<State>();
+    m_pendingExport.reset();
+    m_openWhenConfigured.reset();
+    m_lastResult = Result::None;
+    m_lastOutput.clear();
+    m_cookMessages.clear();
+    if (m_output != nullptr) { m_output->buildForgotten(); }
+}
+
 path_t ProjectBuilds::folder(BuildTargetKind kind) {
     const path_t &projectPath = m_project.getOpenedProjectPath();
     return kind == BuildTargetKind::Export ? projectPath / "Export" : projectPath / "Scripts" / m_project.projectName();

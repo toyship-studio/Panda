@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -96,12 +97,13 @@ public:
     static constexpr float TOUCH_SLOP = 10.f;
     // How long a finger stands still, in seconds, before it is a long press (View::longPress).
     static constexpr double LONG_PRESS = 0.5;
-    // The view the pointer is over (nullptr — none) and where the pointer was last seen.
+    // The view the mouse is over and where the mouse was last seen. Until it has been seen — a
+    // phone has none — it is over nothing: a finger does not hover.
     View *getHoveredView() const {
         return m_hoveredView;
     }
     Point getMousePosition() const {
-        return m_mousePosition;
+        return m_mousePosition.value_or(Point());
     }
     // The next press starts a chain of its own (PointerEvent::clickCount): it is not the second
     // click of a double click, however soon after the last one it comes (input made by a program,
@@ -313,7 +315,7 @@ private:
     View *m_mouseCaptureView;
     View *m_focusedView;
     std::vector<std::weak_ptr<View>> m_focusHistory; // the views that had the focus, the latest last
-    Point m_mousePosition;
+    std::optional<Point> m_mousePosition;            // empty until the mouse is seen
     std::unordered_map<int, PointerState> m_touchPointers;
     bool m_needsRedraw = true;
     bool m_revealsCaret = false;

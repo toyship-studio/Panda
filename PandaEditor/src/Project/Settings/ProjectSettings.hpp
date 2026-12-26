@@ -64,8 +64,8 @@ struct ProjectSettings final {
     // sources the editor watches and how an export builds them (context/bindings.md).
     std::string language = "cpp";
     // "startWorld": the world the game starts in; it carries what that world reaches
-    // (context/export.md). The editor does not open it by itself: a project opens the worlds of
-    // its session (ProjectSession), and a session that names none opens no world.
+    // (context/export.md). The editor opens it when the project has no session yet; after that
+    // the project opens the worlds of its session (ProjectSession), and none when it names none.
     std::string startWorld;
     // "shaderFeatures": the shader features of the project (ShaderFeatures.hpp). Without the key
     // — every feature of the catalog, so a project keeps its look; the template writes the lean
@@ -92,7 +92,8 @@ struct SessionWorld final : public Rain::Codable {
 
 // The session of the project — `.Panda/session.json`, not in version control: where the user
 // was. The worlds open at the end of the last session, in the order of their tabs (none — the
-// project opens with no world), and the one that was active; what the Export window was last set to — the target
+// project opens with no world; no file yet — with its start world), and the one that was active;
+// what the Export window was last set to — the target
 // ("macos", "ios", "ios-device", "windows": the platform of its build folder) and the
 // configuration ("debug", "release"); empty — the defaults of the machine; the folder the Content
 // Browser showed (relative to the project; empty — Assets); where Play starts the game — in the

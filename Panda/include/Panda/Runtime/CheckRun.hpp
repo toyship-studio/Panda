@@ -15,6 +15,9 @@ namespace Panda {
 //                             60 by default: a game that hangs does not hang the check)
 //   PANDA_CHECK_SHOT=<file>   the picture of the last frame — the world and the game UI, as the
 //                             window shows it — is written to the file (CheckShot)
+// The run disturbs nobody at the machine: its window does not take the keyboard and hears no
+// input (Fern::setUnattended), and what the game saves goes to a folder of its own that starts
+// empty and goes with the run — the saves of who plays the game here are neither read nor written.
 // Without PANDA_CHECK_FRAMES the game is the game. One exit code is not of the check alone: a
 // game whose data does not load leaves with 2 whenever it is started — it has nothing to show.
 namespace CheckRun {

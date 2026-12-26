@@ -64,6 +64,10 @@ Fern::EdgeInsets UIKitWindow::getSafeAreaInsets() {
     return m_safeAreaInsets;
 }
 
+UIKitWindow *FernIOSMainWindow() {
+    return s_mainWindow;
+}
+
 UIKitWindow *FernIOSRefreshMainWindowMetrics() {
     if (s_mainWindow) { s_mainWindow->refreshMetricsFromView(); }
     return s_mainWindow;

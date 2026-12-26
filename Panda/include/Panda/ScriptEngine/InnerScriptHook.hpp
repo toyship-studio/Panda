@@ -3,15 +3,26 @@
 #include "Panda/ScriptEngine/ABI/ScriptApi.hpp"
 
 #include <cstdint>
+#include <entt/entt.hpp>
 
 namespace Panda {
 
 class Entity;
 
-// Entity of the running world by a handle from a script: a broken reference → invalid Entity + a
-// one-time error in the console (the call does a no-op). For core functions and contribution
-// tables (ScriptHostApis).
+// A script names an entity, a component, an asset by what it was given: an entity may be deleted by
+// then, a field left empty, the component of another entity. Such a mistake does not take the engine
+// down: the call does nothing, and the log says it. For the calls of the core and for the tables of
+// the modules (ScriptHostApis).
+
+// The entity of the running world; invalid — there is none.
 Entity resolveScriptEntity(Handle entityHandle);
+// The entity a call about one of its components means (entt::type_hash<Component>::value()); invalid —
+// there is none, or it has no such component.
+Entity resolveScriptEntity(Handle entityHandle, entt::id_type component);
+// A mistake of a script, to the log: a call may come every frame, so one message is said once in a
+// run of the game (forgetScriptMistakes begins the next one).
+void logScriptMistake(const char *format, ...);
+void forgetScriptMistakes();
 
 namespace ExternalCalls {
     using Clear = Scripting::ClearFn;

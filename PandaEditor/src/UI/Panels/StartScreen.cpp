@@ -152,6 +152,7 @@ void StartScreenView::addSubviews() {
     m_content = std::make_shared<Panel>();
     m_content->layout().setFlexDirection(FlexDirection::Column);
     m_content->layout().setFlexGrow(1.f);
+    m_content->layout().setFlexShrink(1.f); // a long path of a project is cut, the window keeps the buttons
     m_content->layout().setPadding(28.f);
     m_content->layout().setGap(18.f);
     addSubview(m_content);

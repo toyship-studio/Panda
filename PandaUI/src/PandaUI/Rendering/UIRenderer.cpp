@@ -346,23 +346,31 @@ void UIRenderer::drawNineSlice(const RectData &rect, EdgeInsets capInsets, float
 void UIRenderer::drawShadow(const ShadowStyle &shadow, Rect rect, CornerRadii radii) {
     if (m_currentClipIsEmpty || shadow.color.a <= 0.f) { return; }
 
-    const int layerCount = std::max(1, std::min(10, static_cast<int>(std::ceil(std::max(1.f, shadow.radius) / 3.f))));
-    for (int layer = layerCount; layer >= 1; --layer) {
-        const float t = static_cast<float>(layer) / static_cast<float>(layerCount);
-        const float spread = shadow.spread + shadow.radius * t;
-        RectData shadowRect(rect, shadow.color);
-        shadowRect.center.x += shadow.offset.x;
-        shadowRect.center.y += shadow.offset.y;
-        shadowRect.size.width += spread * 2.f;
-        shadowRect.size.height += spread * 2.f;
-        shadowRect.color.a *= (1.f - t * 0.65f) / static_cast<float>(layerCount);
+    // The shape that casts it, and the soft edge from there outwards — one quad, whose distance
+    // field fades in the shader. Under the shape the shadow has this share of its color.
+    constexpr float STRENGTH = 0.675f;
+    RectData shape(rect, shadow.color);
+    shape.center.x += shadow.offset.x;
+    shape.center.y += shadow.offset.y;
+    shape.size.width += shadow.spread * 2.f;
+    shape.size.height += shadow.spread * 2.f;
+    shape.color.a *= STRENGTH;
+    if (shadow.radius <= 0.f) { // a hard one
         drawRoundedRect(
-            shadowRect, CornerRadii(
-                            radii.topLeft + spread, radii.topRight + spread, radii.bottomRight + spread,
-                            radii.bottomLeft + spread
-                        )
+            shape,
+            CornerRadii(
+                radii.topLeft + shadow.spread,
+                radii.topRight + shadow.spread,
+                radii.bottomRight + shadow.spread,
+                radii.bottomLeft + shadow.spread
+            )
         );
+        return;
     }
+    // The field has one radius for the four corners: of differing ones the largest, so that the
+    // shadow does not look out from under a rounder corner.
+    const float radius = fitCornerRadii(shape.size, CornerRadii(radii.max() + shadow.spread)).topLeft;
+    emitRoundedSDF(transformForRect(shape), shape, radius, -shadow.radius, nullptr);
 }
 
 void UIRenderer::drawRect(const glm::mat4 &transform, RectData rect, const CornerColors *colors) {
@@ -397,9 +405,10 @@ void UIRenderer::emitRoundedSDF(
 
     // The quad is expanded outwards by a couple of pixels: otherwise the AA fringe at the very edge is
     // cut off by the quad boundary. Outside the shape the SDF yields alpha = 0, so the margin is invisible.
-    // Pixels of the screen: a transform that makes the shape smaller makes the margin larger.
+    // Pixels of the screen: a transform that makes the shape smaller makes the margin larger. A
+    // shadow has its soft edge there.
     constexpr float AA_PAD = 2.f;
-    const float pad = AA_PAD / std::max(m_transform.scale, 0.05f);
+    const float pad = borderWidth < 0.f ? -borderWidth : AA_PAD / std::max(m_transform.scale, 0.05f);
     const float nx = 0.5f + pad / rect.size.width;
     const float ny = 0.5f + pad / rect.size.height;
     const float halfW = rect.size.width * 0.5f;
@@ -407,7 +416,7 @@ void UIRenderer::emitRoundedSDF(
 
     const glm::vec4 color = rect.color;
     const glm::mat4 model = matrixOf(rect.transform) * transform;
-    // xy — half-size of the shape in pixels, z — radius, w — stroke width (0 = fill).
+    // DrawVertex::sdfParams.
     const glm::vec4 params(halfW, halfH, cornerRadius, borderWidth);
 
     // localPos (through the uv slot) — the local position of the corner relative to the center, in pixels.
@@ -542,13 +551,16 @@ void UIRenderer::drawGlyphs(
     if (fontSize <= 0.f) { fontSize = atlas.getPixelSize(); }
 
     const float scale = fontSize / atlas.getPixelSize();
+    // The pixels of the screen the text takes: a large one is drawn with larger glyphs.
+    const float drawnSize = fontSize * std::max(m_dpiScale.width, m_dpiScale.height) * m_transform.scale;
     const float startX = position.x;
     float penX = startX;
     float baselineY = position.y + atlas.getAscent() * scale;
 
     // Glyphs are axis-aligned in screen coordinates: the corners are computed directly, without matrices.
     // The clip does not change within a single text; the texture is the face's, and only a glyph
-    // taken from the fallback chain (a character the face lacks) switches to that atlas and back.
+    // taken from elsewhere — the fallback chain (a character the face lacks), a larger page of the
+    // face — switches to that atlas and back.
     syncCurrentBatchState(texture, DrawPrimitive::Textured);
     TextureHandle boundTexture = texture;
     const glm::vec4 vertexColor = color;
@@ -561,7 +573,7 @@ void UIRenderer::drawGlyphs(
             continue;
         }
 
-        const FontAtlas::GlyphRef ref = atlas.resolveGlyph(codepoint);
+        const FontAtlas::GlyphRef ref = atlas.resolveGlyph(codepoint, drawnSize);
         if (!ref.glyph || !ref.atlas || ref.atlas->getPixelSize() <= 0.f) { continue; }
         const FontAtlas::Glyph *glyph = ref.glyph;
         const float glyphScale = fontSize / ref.atlas->getPixelSize();

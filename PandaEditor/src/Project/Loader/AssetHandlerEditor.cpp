@@ -136,8 +136,10 @@ void AssetHandlerEditor::worldChanged(AssetId id, const Instances::Applied *forc
         // One that nobody holds is read when it is next asked for.
         if (m_registry.contains(world) && isLoaded(world)) { loadInternal(world, true); }
     };
-    Instances::worldChanged(id, m_instanceWorlds ? m_instanceWorlds() : std::vector<World *>(), read, forced);
+    const std::vector<World *> open = m_instanceWorlds ? m_instanceWorlds() : std::vector<World *>();
+    const std::vector<World *> followed = Instances::worldChanged(id, open, read, forced);
     worldFilesChanged();
+    for (World *world : followed) { m_instancesFollowed(*world); }
 }
 
 bool AssetHandlerEditor::worldHasMainCamera(AssetId id) {

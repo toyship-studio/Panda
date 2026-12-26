@@ -310,6 +310,9 @@ bool Application::loadFontFromMemory(const void *data, uint32_t size, FontWeight
     glfwMakeContextCurrent(m_windows.front()->window);
     std::shared_ptr<FontAtlas> atlas = FontAtlas::createFromMemory(data, size, pixelSize, Renderer::createFontAtlasTexture, &m_renderer);
     if (!atlas) { return false; }
+    const auto *bytes = static_cast<const unsigned char *>(data);
+    const auto kept = std::make_shared<const std::vector<unsigned char>>(bytes, bytes + size);
+    atlas->setSource([kept] { return kept; }, Renderer::createFontAtlasTexture, &m_renderer);
     // What a face lacks (a serif without the check mark) is drawn with the base face.
     const bool base = weight == FontWeight::Regular && family == FontFamily::Sans;
     if (!base) {

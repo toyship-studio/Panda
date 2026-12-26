@@ -35,6 +35,7 @@ public:
     virtual void buildStarted() = 0;
     virtual void buildOutput(const std::vector<std::string> &lines) = 0;
     virtual void buildFinished(bool success, bool canceled) = 0;
+    virtual void buildForgotten() = 0; // its project closes: there is no build and no output
 };
 
 // The builds of the open project: its two cmake projects — the scripts (Scripts/<name>) and the
@@ -96,7 +97,13 @@ public:
     // in its IDE (Xcode, Visual Studio). For a target that has one (exportIdeName).
     void openExportProject();
     void cancel(); // cooperative: a step stops at its next line of output
+    // The builds are of the open project and go with it: a build that runs is stopped, and nothing
+    // of it reaches the next project — no scripts, no output.
+    void projectWillClose();
     bool isRunning() const;
+    bool isBuildingScripts() const { // the build that runs ends with a new library of the scripts
+        return isRunning() && m_kind == BuildTargetKind::Scripts && m_action == BuildAction::Build;
+    }
     // The run that was started last, for who did not watch it (the Export window, a tool of the
     // MCP server): what it was, how it ended — Running until update has taken its last line —
     // and everything it said.

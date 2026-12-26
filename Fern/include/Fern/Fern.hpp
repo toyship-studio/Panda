@@ -11,6 +11,7 @@
 namespace Fern {
 
 using FrameCallback = void (*)(double deltaTime, void *userData);
+using EventsCallback = void (*)(void *userData);
 
 void initialize();
 void terminate();
@@ -25,7 +26,7 @@ const char *getDesktopAppId();       // empty — not set
 /// driven through a server of its own. It must not interrupt who works at the machine, and they
 /// must not reach it:
 /// - the application starts behind the one the user works in: its window is shown and does not
-///   take the keyboard (only macOS follows this so far);
+///   take the keyboard;
 /// - what the mouse, the keyboard and the touch screen of the machine do over its windows, and
 ///   the files dropped on them, is not its input: these events never reach the queue
 ///   (EventQueue). The windows still report their size, their focus, the commands of the menu
@@ -71,9 +72,14 @@ void pollEvents();
 /// whichever is sooner, then takes every event as pollEvents does. The loop of an application
 /// with nothing to draw sleeps here instead of drawing — and wakes at once for a click.
 void waitEvents(double timeoutSeconds);
-void setFrameCallback(FrameCallback callback, void *userData);
+/// Where the display drives the frames (iOS) the application has no loop of its own: it gives what
+/// it does for a frame, and how it takes the events that wait in the queue. A frame takes them
+/// too; `events` is asked when no frame will come any more — the application goes to the
+/// background, where the system holds it and may end it without another word.
+void setFrameCallback(FrameCallback frame, EventsCallback events, void *userData);
 void clearFrameCallback();
-void dispatchFrame(double deltaTime);
+void dispatchFrame(double deltaTime); // both are called by the platform
+void dispatchEvents();
 EventQueue *getEventQueue();
 const std::filesystem::path &getStaticResourcesPath();
 // Where an application keeps what it writes (Application Support / %APPDATA% / XDG data /

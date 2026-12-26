@@ -28,6 +28,11 @@ void tickMobileRuntime(double deltaTime, void *userData) {
     if (!state || !state->application) { return; }
     if (!state->application->tick(deltaTime)) { Fern::clearFrameCallback(); }
 }
+
+void handleMobileEvents(void *userData) {
+    auto *state = static_cast<MobileRuntimeState *>(userData);
+    if (state && state->application) { state->application->processFernEvents(); }
+}
 #endif
 
 std::filesystem::path getRuntimeDataPath() {
@@ -41,6 +46,7 @@ std::filesystem::path getRuntimeDataPath() {
 namespace Panda::Runtime {
 
 int run() {
+    if (RuntimeLayer::isCheckRun()) { Fern::setUnattended(true); } // nobody is at it: Panda/Runtime/CheckRun.hpp
     Fern::initialize();
     const std::filesystem::path runtimeDataPath = getRuntimeDataPath();
 
@@ -65,7 +71,7 @@ int run() {
 #if defined(PLATFORM_IOS)
     s_mobileRuntimeState.application = application;
     s_mobileRuntimeState.window = window;
-    Fern::setFrameCallback(tickMobileRuntime, &s_mobileRuntimeState);
+    Fern::setFrameCallback(tickMobileRuntime, handleMobileEvents, &s_mobileRuntimeState);
     return 0;
 #else
     application->loop();

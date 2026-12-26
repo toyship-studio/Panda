@@ -344,55 +344,37 @@ namespace {
         CloseHandle(pipeRead);
         return !canceled && exitCode == 0;
     }
-#endif
-
+#else
     bool runShellCommand(
         const std::string &command,
         const SystemTools::CommandOutputCallback &outputCallback,
-        const std::atomic<bool> *cancelRequested = nullptr
+        const std::atomic<bool> *cancelRequested
     ) {
-#ifdef PLATFORM_MACOS
         FILE *pipe = popen((command + " 2>&1").c_str(), "r");
-#elif defined(PLATFORM_POSIX)
-        FILE *pipe = popen((command + " 2>&1").c_str(), "r");
-#else
-        FILE *pipe = _popen((command + " 2>&1").c_str(), "r");
-#endif
         if (pipe == nullptr) {
             LOG_ERROR("Failed to run command: %s", command.c_str());
             return false;
         }
 
         bool canceled = false;
-        std::array<char, 512> buffer{};
-        while (fgets(buffer.data(), static_cast<int>(buffer.size()), pipe) != nullptr) {
+        // Lines are taken whole, however long: the commands Xcode writes have thousands of letters,
+        // and a line taken in pieces is cut in the middle of a letter.
+        char *line = nullptr;
+        size_t capacity = 0;
+        while (getline(&line, &capacity, pipe) != -1) {
             if (cancelRequested && cancelRequested->load()) {
                 canceled = true;
                 break;
             }
-            emitCommandOutput(outputCallback, buffer.data());
+            emitCommandOutput(outputCallback, line);
         }
+        std::free(line);
         // On cancellation pclose closes the pipe (the process dies of SIGPIPE on its next write) and
         // waits for it to exit.
-        if (canceled) {
-#ifdef PLATFORM_WINDOWS
-            _pclose(pipe);
-#else
-            pclose(pipe);
-#endif
-            return false;
-        }
-
-#ifdef PLATFORM_WINDOWS
-        int result = _pclose(pipe);
-        return result == 0;
-#else
-        int result = pclose(pipe);
-        if (result == -1) { return false; }
-        if (WIFEXITED(result)) { return WEXITSTATUS(result) == 0; }
-        return false;
-#endif
+        const int result = pclose(pipe);
+        return !canceled && result != -1 && WIFEXITED(result) && WEXITSTATUS(result) == 0;
     }
+#endif
 
 } // namespace
 

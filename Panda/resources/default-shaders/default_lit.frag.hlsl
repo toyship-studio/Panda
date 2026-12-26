@@ -3,6 +3,7 @@ cbuffer MATERIAL_FIELDS {
 };
 
 #include "panda/lighting.hlsli"
+#include "panda/normal.hlsli"
 
 Texture2D baseColorTexture;
 SamplerState baseColorTextureSampler;
@@ -44,23 +45,9 @@ PSOutput main(PSInput input) {
     float4 baseColorSample = baseColorTexture.Sample(baseColorTextureSampler, input.fragTexCoord);
     float4 metallicRoughnessSample =
         metallicRoughnessTexture.Sample(metallicRoughnessTextureSampler, input.fragTexCoord);
-    float4 normalTextureSample = normalTexture.Sample(normalTextureSampler, input.fragTexCoord);
-    float3 tangentNormal = normalTextureSample.xyz * 2.0 - 1.0;
-    float2 scaledNormalXY = tangentNormal.xy * normalScale;
-
-    float3 dp1 = ddx(input.worldPos);
-    float3 dp2 = ddy(input.worldPos);
-    float2 duv1 = ddx(input.fragTexCoord);
-    float2 duv2 = ddy(input.fragTexCoord);
-    float determinant = duv1.x * duv2.y - duv1.y * duv2.x;
-    float3 surfaceNormal = normalize(input.worldNormal);
-    if (abs(determinant) >= 0.00001) {
-        float invDeterminant = 1.0 / determinant;
-        float3 tangent = normalize((dp1 * duv2.y - dp2 * duv1.y) * invDeterminant);
-        float3 bitangent = normalize((dp2 * duv1.x - dp1 * duv2.x) * invDeterminant);
-        float3x3 tbn = float3x3(tangent, bitangent, surfaceNormal);
-        surfaceNormal = normalize(mul(float3(scaledNormalXY, tangentNormal.z), tbn));
-    }
+    const float3 normalSample = normalTexture.Sample(normalTextureSampler, input.fragTexCoord).xyz;
+    float3 surfaceNormal =
+        mappedNormal(input.worldPos, input.worldNormal, input.fragTexCoord, normalSample, normalScale);
 
     if (doubleSided != 0u && !input.isFrontFace) {
         surfaceNormal = -surfaceNormal;

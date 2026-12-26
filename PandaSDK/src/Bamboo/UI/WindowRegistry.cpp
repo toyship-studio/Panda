@@ -10,7 +10,7 @@ namespace {
     // to 20 points: on a dense screen (2x, 3x) that is 26 to 60 pixels, and an atlas of 40 serves
     // them without stretching the glyphs much; on a plain screen (1x) it is 20 — an atlas much
     // larger than the text would be minified into noise. (A window that moves to a screen of another
-    // density keeps the atlas it began with.)
+    // density keeps the atlas it began with.) A larger text takes larger glyphs: FontAtlas::setSource.
     constexpr float PLAIN_FONT_PIXEL_SIZE = 20.f;
     constexpr float DENSE_FONT_PIXEL_SIZE = 40.f;
     constexpr float SCRIPT_FONT_PIXEL_SIZE = 40.f; // the fonts of the script serve titles too: rasterized larger, scaled down
@@ -121,8 +121,15 @@ void WindowRegistry::reset() {
         it = m_windows.erase(it);
         if (owns) { m_platform.destroyWindow(handle); }
     }
+    // The fonts go with the game that asked for them: every Play and every world begins anew.
+    for (const auto &[key, font] : m_defaultFonts) { freeTextures(*font); }
+    for (const auto &[family, font] : m_scriptFonts) { freeTextures(*font); }
     m_defaultFonts.clear();
     m_scriptFonts.clear();
+}
+
+void WindowRegistry::freeTextures(const PandaUI::FontAtlas &font) {
+    for (const PandaUI::TextureHandle texture : font.textures()) { m_platform.destroyTexture(texture); }
 }
 
 bool WindowRegistry::registerFont(PandaUI::FontFamily family, std::vector<unsigned char> data) {
@@ -132,7 +139,11 @@ bool WindowRegistry::registerFont(PandaUI::FontFamily family, std::vector<unsign
     );
     if (!atlas) { return false; }
     atlas->setFallback(getDefaultFont(DENSE_FONT_PIXEL_SIZE));
-    m_scriptFonts[static_cast<uint32_t>(family)] = atlas;
+    const auto bytes = std::make_shared<const std::vector<unsigned char>>(std::move(data));
+    atlas->setSource([bytes] { return bytes; }, fontAtlasTextureThunk, &m_platform);
+    std::shared_ptr<PandaUI::FontAtlas> &registered = m_scriptFonts[static_cast<uint32_t>(family)];
+    if (registered) { freeTextures(*registered); } // the face the family had: every window gets the new one below
+    registered = atlas;
     for (auto &entry : m_windows) {
         entry.second->context.setFontAtlas(atlas, PandaUI::FontWeight::Regular, family);
     }
@@ -170,6 +181,15 @@ std::shared_ptr<PandaUI::FontAtlas> WindowRegistry::getDefaultFont(float pixelSi
         fontData.data(), static_cast<uint32_t>(fontData.size()), pixelSize, fontAtlasTextureThunk, &m_platform
     );
     if (!font) { return nullptr; }
+    font->setSource(
+        [platform = &m_platform, weight] {
+            return std::make_shared<const std::vector<unsigned char>>(
+                platform->loadStaticResource(defaultFontFile(weight))
+            );
+        },
+        fontAtlasTextureThunk,
+        &m_platform
+    );
 
     m_defaultFonts[key] = font;
     return font;

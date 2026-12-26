@@ -272,6 +272,7 @@ CocoaWindow::CocoaWindow(
     [window makeFirstResponder:gameView];
     [window setAcceptsMouseMovedEvents:YES];
     [window setRestorable:NO];
+    [window setReleasedWhenClosed:NO]; // the destructor closes the window and then releases it
     if ([window respondsToSelector:@selector(setTabbingMode:)]) {
         [window setTabbingMode:NSWindowTabbingModeDisallowed];
     }
@@ -308,7 +309,9 @@ CocoaWindow::~CocoaWindow() {
     m_graphicsContext = nullptr;
     if (NSWindow *parent = [m_handle parentWindow]) { [parent removeChildWindow:m_handle]; }
     [m_handle orderOut:nil];
+    id delegate = [m_handle delegate]; // a window does not own its delegate
     [m_handle setDelegate:nil];
+    [delegate release];
     [m_handle close];
     [m_handle release];
     m_handle = nil;
@@ -320,21 +323,23 @@ CocoaWindow::~CocoaWindow() {
 }
 
 void CocoaWindow::setTitle(const char *title) {
-    [m_handle setTitle:@(title)];
+    @autoreleasepool { [m_handle setTitle:@(title)]; }
 }
 
 WindowState CocoaWindow::getState() {
-    NSUInteger masks = m_handle.styleMask;
-    if (masks & NSWindowStyleMaskFullScreen) {
-        return WindowState::WindowStateFullScreen;
+    @autoreleasepool {
+        NSUInteger masks = m_handle.styleMask;
+        if (masks & NSWindowStyleMaskFullScreen) {
+            return WindowState::WindowStateFullScreen;
+        }
+        if (m_handle.isMiniaturized) {
+            return WindowState::WindowStateMinimized;
+        }
+        if (m_handle.isZoomed) {
+            return WindowState::WindowStateMaximized;
+        }
+        return WindowState::WindowStateNormal;
     }
-    if (m_handle.isMiniaturized) {
-        return WindowState::WindowStateMinimized;
-    }
-    if (m_handle.isZoomed) {
-        return WindowState::WindowStateMaximized;
-    }
-    return WindowState::WindowStateNormal;
 }
 
 void CocoaWindow::setState(Fern::WindowState state) {
@@ -342,39 +347,41 @@ void CocoaWindow::setState(Fern::WindowState state) {
         m_nextState = state;
         return;
     }
-    switch (state) {
-        case WindowState::WindowStateNone:
-            break;
-        case WindowState::WindowStateMinimized:
-            if (!m_allowsMinimize) { break; }
-            [m_handle miniaturize:nil];
-            break;
-        case WindowState::WindowStateMaximized:
-            if (!m_allowsMaximize) { break; }
-            if (![m_handle isZoomed]) {
-                [m_handle zoom:nil];
+    @autoreleasepool {
+        switch (state) {
+            case WindowState::WindowStateNone:
+                break;
+            case WindowState::WindowStateMinimized:
+                if (!m_allowsMinimize) { break; }
+                [m_handle miniaturize:nil];
+                break;
+            case WindowState::WindowStateMaximized:
+                if (!m_allowsMaximize) { break; }
+                if (![m_handle isZoomed]) {
+                    [m_handle zoom:nil];
+                }
+                break;
+            case WindowState::WindowStateFullScreen: {
+                if (!m_allowsMaximize) { break; }
+                const NSUInteger masks = m_handle.styleMask;
+                if (!(masks & NSWindowStyleMaskFullScreen)) {
+                    [m_handle toggleFullScreen:nil];
+                }
+                break;
             }
-            break;
-        case WindowState::WindowStateFullScreen: {
-            if (!m_allowsMaximize) { break; }
-            const NSUInteger masks = m_handle.styleMask;
-            if (!(masks & NSWindowStyleMaskFullScreen)) {
-                [m_handle toggleFullScreen:nil];
+            case WindowState::WindowStateNormal:
+            default: {
+                const NSUInteger masks = m_handle.styleMask;
+                if (masks & NSWindowStyleMaskFullScreen) {
+                    [m_handle toggleFullScreen:nil];
+                } else if (m_handle.isMiniaturized) {
+                    [m_handle deminiaturize:nil];
+                } else if (m_handle.isZoomed) {
+                    [m_handle zoom:nil];
+                }
             }
             break;
         }
-        case WindowState::WindowStateNormal:
-        default: {
-            const NSUInteger masks = m_handle.styleMask;
-            if (masks & NSWindowStyleMaskFullScreen) {
-                [m_handle toggleFullScreen:nil];
-            } else if (m_handle.isMiniaturized) {
-                [m_handle deminiaturize:nil];
-            } else if (m_handle.isZoomed) {
-                [m_handle zoom:nil];
-            }
-        }
-        break;
     }
     m_nextState = WindowState::WindowStateNone;
 }
@@ -384,7 +391,7 @@ bool CocoaWindow::getModifiedState() {
 }
 
 void CocoaWindow::setModifiedState(bool isUnsavedChanges) {
-    m_handle.documentEdited = isUnsavedChanges;
+    @autoreleasepool { m_handle.documentEdited = isUnsavedChanges; }
 }
 
 void CocoaWindow::setFlags(Fern::WindowFlags flags) {
@@ -413,32 +420,40 @@ void CocoaWindow::applyFlagsNow(Fern::WindowFlags flags) {
         Fern::hasWindowFlag(m_flags, FERN_WINDOW_FLAG_MINIMIZABLE) && m_windowType != Fern::WindowType::Popup;
     m_allowsMaximize =
         Fern::hasWindowFlag(m_flags, FERN_WINDOW_FLAG_MAXIMIZABLE) && m_windowType != Fern::WindowType::Popup;
-    [m_handle setStyleMask:styleMaskForWindow(m_windowType, m_flags)];
-    [m_handle setCollectionBehavior:collectionBehaviorForWindow(m_windowType, m_flags)];
-    [m_handle setLevel:levelForWindow(m_windowType, m_flags)];
-    applyStandardButtonState(m_handle, m_flags);
+    @autoreleasepool {
+        [m_handle setStyleMask:styleMaskForWindow(m_windowType, m_flags)];
+        [m_handle setCollectionBehavior:collectionBehaviorForWindow(m_windowType, m_flags)];
+        [m_handle setLevel:levelForWindow(m_windowType, m_flags)];
+        applyStandardButtonState(m_handle, m_flags);
+    }
 }
 
 void CocoaWindow::applySizeNow(Fern::Size size) {
-    NSRect contentRect = [m_handle contentRectForFrameRect:[m_handle frame]];
-    contentRect.origin.y += contentRect.size.height - size.height;
-    contentRect.size = NSMakeSize(size.width, size.height);
-    [m_handle setFrame:[m_handle frameRectForContentRect:contentRect]
-                        display:YES];
-    [m_handle center];
+    @autoreleasepool {
+        NSRect contentRect = [m_handle contentRectForFrameRect:[m_handle frame]];
+        contentRect.origin.y += contentRect.size.height - size.height;
+        contentRect.size = NSMakeSize(size.width, size.height);
+        [m_handle setFrame:[m_handle frameRectForContentRect:contentRect]
+                            display:YES];
+        [m_handle center];
+    }
 }
 
 Fern::Size CocoaWindow::getSize() {
-    const NSRect contentRect = [[m_handle contentView] frame];
-    float width = (float) contentRect.size.width;
-    float height = (float) contentRect.size.height;
-    return {width, height};
+    @autoreleasepool {
+        const NSRect contentRect = [[m_handle contentView] frame];
+        float width = (float) contentRect.size.width;
+        float height = (float) contentRect.size.height;
+        return {width, height};
+    }
 }
 
 Fern::Size CocoaWindow::getDpi() {
-    NSScreen* screen = [NSScreen mainScreen];
-    float scale = (float) screen.backingScaleFactor;
-    return {scale, scale};
+    @autoreleasepool {
+        NSScreen* screen = [NSScreen mainScreen];
+        float scale = (float) screen.backingScaleFactor;
+        return {scale, scale};
+    }
 }
 
 Fern::EdgeInsets CocoaWindow::getSafeAreaInsets() {

@@ -92,8 +92,7 @@ Context::Context()
     , m_safeAreaInsets()
     , m_hoveredView(nullptr)
     , m_mouseCaptureView(nullptr)
-    , m_focusedView(nullptr)
-    , m_mousePosition() {
+    , m_focusedView(nullptr) {
     // The theme change is hooked up to refreshing all contexts once. It is installed lazily (at runtime,
     // not in static-init) so as not to depend on the static initialization order across TUs.
     static const bool themeHandlerInstalled = [] {
@@ -231,8 +230,8 @@ bool Context::update(double deltaTime) {
     // recompute the hover from the last mouse position after the layout, otherwise the hover "sticks"
     // to the row that has left, and the one that has arrived is not highlighted. Only when a layout
     // was made — in this update or since the last one (an animate() lays out where it is called).
-    if ((m_hoverIsStale || caretRevealed) && !m_mouseCaptureView && !m_drag->isActive()) {
-        updateHoveredView(m_mousePosition);
+    if ((m_hoverIsStale || caretRevealed) && m_mousePosition && !m_mouseCaptureView && !m_drag->isActive()) {
+        updateHoveredView(*m_mousePosition);
     }
     m_hoverIsStale = false;
 
@@ -415,7 +414,7 @@ bool Context::handlePointerDown(PointerEvent event) {
     if (event.type == PointerType::Mouse) {
         m_mousePosition = event.position;
         m_drag->pressed(event.position);
-        View *target = hitTest(m_mousePosition);
+        View *target = hitTest(event.position);
         setFocusedView(focusTargetFor(target));
         // The secondary button asks for the menu of what is under it (View::contextMenu). Only
         // when no view answers is it a press like any other: a viewport turns its camera with it.
@@ -481,13 +480,13 @@ bool Context::handlePointerUp(PointerEvent event) {
         // A release that ends a drag is its drop, and nobody's click.
         if (m_drag->released(event.position)) {
             m_mouseCaptureView = nullptr;
-            updateHoveredView(m_mousePosition);
+            updateHoveredView(event.position);
             return true;
         }
-        View *target = m_mouseCaptureView ? m_mouseCaptureView : hitTest(m_mousePosition);
+        View *target = m_mouseCaptureView ? m_mouseCaptureView : hitTest(event.position);
         dispatchPointerUp(target, event);
         m_mouseCaptureView = nullptr;
-        updateHoveredView(m_mousePosition);
+        updateHoveredView(event.position);
         return event.isHandled;
     }
 
@@ -522,8 +521,8 @@ bool Context::handlePointerMove(PointerEvent event) {
         // A press that moves far enough may become a drag, and a drag takes the moves.
         if (m_drag->moved(event.position, m_mouseCaptureView)) { return true; }
 
-        if (!m_mouseCaptureView) { updateHoveredView(m_mousePosition); }
-        View *target = m_mouseCaptureView ? m_mouseCaptureView : hitTest(m_mousePosition);
+        if (!m_mouseCaptureView) { updateHoveredView(event.position); }
+        View *target = m_mouseCaptureView ? m_mouseCaptureView : hitTest(event.position);
         dispatchPointerMove(target, event);
         return event.isHandled;
     }

@@ -165,6 +165,12 @@ void CMakePanelView::buildFinished(bool success, bool canceled) {
     showOutput();
 }
 
+void CMakePanelView::buildForgotten() {
+    m_log->clear();
+    updateActions();
+    showOutput();
+}
+
 void CMakePanelView::updateActions() {
     m_running = m_builds.isRunning();
     m_configureButton->setEnabled(!m_running);

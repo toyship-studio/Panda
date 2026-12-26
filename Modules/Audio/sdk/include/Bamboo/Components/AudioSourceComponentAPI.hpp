@@ -7,7 +7,7 @@ namespace Bamboo {
 // The audio source of an entity (the Audio Source component in the inspector): its clip, bus and
 // spatial settings are the component's; the script starts and stops it. Positions are world
 // coordinates. A call on an entity without the component, or before the world runs, does nothing
-// and returns false or zeros.
+// and returns false or zeros; the log says that the component is missing.
 namespace AudioSourceComponentAPI {
     // Starts the source from its clip (a playing source starts over). false — no clip or no voice.
     bool play(EntityHandle entity);

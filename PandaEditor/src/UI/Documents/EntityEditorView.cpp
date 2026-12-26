@@ -748,7 +748,7 @@ std::shared_ptr<CollapsibleSection> EntityEditorView::buildScriptSection(Panda::
     const bool inBuild = std::find(classes.begin(), classes.end(), script.getName()) != classes.end();
     if (!inBuild) {
         auto note = makeFormHint(
-            classes.empty() ? "The scripts of the project are not built: the class does not run. Build them in the CMake panel."
+            classes.empty() ? "The scripts of the project are not built yet. Play builds them."
                             : "The script build has no class of this name: it does not run. Build the scripts, or the "
                               "class was renamed or is no longer registered (REGISTER_SCRIPT)."
         );

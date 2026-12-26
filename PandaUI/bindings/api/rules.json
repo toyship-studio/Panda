@@ -398,6 +398,14 @@
             "reason": "The host makes the atlas of a font from the bytes of its file, with the function of its renderer that makes a texture."
         },
         {
+            "member": "FontAtlas::setSource",
+            "reason": "The host makes the atlas of a font from the bytes of its file, with the function of its renderer that makes a texture."
+        },
+        {
+            "member": "FontAtlas::textures",
+            "reason": "For the host that made the textures of an atlas, to free them with it."
+        },
+        {
             "type": "FontAtlas::Glyph",
             "reason": "A glyph of an atlas, handed out by its address for the code that draws it: a caller asks advance and measureText."
         },

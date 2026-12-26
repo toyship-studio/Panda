@@ -10,17 +10,26 @@
 # reads `IN_LIST` as a word then).
 cmake_minimum_required(VERSION 3.22)
 
-file(STRINGS "${SOURCES}" sources)
+# What a string or a comment says is no class. They are looked for at once, and the one that begins
+# first counts: the `/*` of "Levels/*" opens no comment, and a quote in a comment opens no string.
+# The expressions take plain text by the run and not by the letter: a group repeated for every
+# letter runs CMake out of its stack at a long comment.
+set(string "\"[^\"\\\\\n]*(\\\\.[^\"\\\\\n]*)*\"")
+set(character "'[^'\\\\\n]*(\\\\.[^'\\\\\n]*)*'")
+set(comment "/\\*[^*]*\\*+([^*/][^*]*\\*+)*/")
+
+# Without the encoding CMake reads ASCII, and a path with other letters falls to pieces.
+file(STRINGS "${SOURCES}" sources ENCODING UTF-8)
 set(scripts "")
 foreach (source IN LISTS sources)
     file(READ "${source}" text)
-    # What a comment says is no class.
-    string(REGEX REPLACE "/\\*([^*]|\\*+[^*/])*\\*+/" "" text "${text}")
-    string(REGEX REPLACE "//[^\n]*" "" text "${text}")
+    # A line that ends with a backslash goes on in the next one, a comment of `//` too.
+    string(REGEX REPLACE "\\\\\r?\n" "" text "${text}")
+    string(REGEX REPLACE "${string}|${character}|//[^\n]*|${comment}" " " text "${text}")
     string(REGEX MATCHALL "(^|[^A-Za-z0-9_])PANDA_SCRIPT[ \t\r\n]*\\([ \t\r\n]*[A-Za-z_][A-Za-z0-9_]*[ \t\r\n]*\\)" uses "${text}")
     foreach (use IN LISTS uses)
         string(REGEX REPLACE "^.*\\([ \t\r\n]*([A-Za-z_][A-Za-z0-9_]*)[ \t\r\n]*\\)$" "\\1" script "${use}")
-        # `#define PANDA_SCRIPT(Type)` of a header that wraps the macro names no class.
+        # A class both sides of an `#if` describe is one.
         if (NOT script IN_LIST scripts)
             list(APPEND scripts "${script}")
         endif ()

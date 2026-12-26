@@ -35,10 +35,12 @@ core knows nothing about sound (`context/plugins.md`). The backend is the vendor
    the API lets the set grow without a migration; a project-configurable set waits for the
    project-scope sections to reach the runtime (`project.bin` carries none today).
 6. **Decoding policy by duration, not by an import setting.** A clip shorter than
-   `DECODE_IN_MEMORY_SECONDS` (10 s) is decoded once into PCM and shared by its voices; a longer
-   one is decoded while it plays (music). An import setting per clip needs typed settings on
-   module asset kinds in the core (`AssetKind` has no codec; `AssetInfo` is a closed variant) —
-   the generic extension comes when the heuristic is not enough.
+   `DECODE_IN_MEMORY_SECONDS` (10 s) is decoded once into PCM and shared by its voices
+   (`AudioEngine::isDecodedOnce`): 64 voices of a compressed effect cost the audio thread about 1%
+   of a core instead of 6%. A longer one (music) every voice decodes while it plays. An import
+   setting per clip needs typed settings on module asset kinds in the core (`AssetKind` has no
+   codec; `AssetInfo` is a closed variant) — the generic extension comes when the heuristic is
+   not enough.
 7. **Main thread only; the audio clock is the device's.** Every `AudioEngine` call is asserted on
    the main thread. The audio thread is the device callback of miniaudio: no code of the engine
    runs on it (the end callbacks of sounds are not used; `at_end` is polled in the tick). The
@@ -72,10 +74,11 @@ core knows nothing about sound (`context/plugins.md`). The backend is the vendor
   rate and channel count of the device. On Apple the frameworks are linked
   (`MA_NO_RUNTIME_LINKING`: the editor is signed with the hardened runtime).
 - Voices: a pool of `VOICE_CAPACITY` = 64, `VoiceHandle {index, generation}` is weak — a stale
-  handle makes every call a no-op. `play(clip, VoiceParams)` registers the clip's buffer with the
-  resource manager (named by the buffer's identity), decodes it or not by decision 6, puts the
-  voice on its bus and starts it (or leaves it paused with `startPaused`). A full pool steals the
-  oldest non-looping voice; when every voice loops, `play` fails. `stop(handle, fade)` fades out
+  handle makes every call a no-op. `play(clip, VoiceParams)` registers the clip with the resource
+  manager under the identity of its buffer — by decision 6 the PCM decoded there and then, which
+  the cache keeps next to the buffer, or the encoded bytes —, puts the voice on its bus and
+  starts it (or leaves it paused with `startPaused`). A full pool steals the oldest non-looping
+  voice; when every voice loops, `play` fails. `stop(handle, fade)` fades out
   (20 ms by default, against clicks) and releases; `setPaused`, `apply(params)` (the tunable
   part: volume, pitch, loop, the spatial fields), `setPosition(position, velocity)`, `seek`,
   `cursorSeconds`, `lengthSeconds`, `stopAll`.
@@ -151,8 +154,10 @@ of the editor part (the Mute of the editor settings applied every frame).
   they differ from the ones applied (an inspector edit, an undo, a script setter reach the voice
   without a hook), and pushes the world position and, with Doppler, the velocity from the position
   delta of the frame. State: `World::context<AudioWorldState>` — entity id → voice and the
-  applied component; the one-shots the world owns. Handles are weak: the destructor of the state
-  touches nothing.
+  applied component; the one-shots the world owns; the short clips its scripts played, held
+  loaded (a script names a clip by its id, and an asset nobody refers to is freed: without it
+  every shot of a gun would read the file and decode it again). Voice handles are weak: the
+  destructor of the state touches nothing of the mixer.
 - `Audio::Sources` — the sources of a running world as the script host and the editor drive them:
   `play` (from the component; a playing one starts over), `stop(fade)`, `setPaused`, `isPlaying`,
   `time` / `setTime` (the playhead of the source's voice, in seconds of its clip), `length` (of

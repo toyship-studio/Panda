@@ -50,8 +50,11 @@ EventQueue* getEventQueue();
     [super dealloc];
 }
 
+// The application decides: the request waits in the queue for its loop. An open menu holds that loop
+// (Cmd+Q and the Quit of the Dock come while it is open too), so the menu closes with the request.
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
     getEventQueue()->postAppQuitRequest();
+    [[NSApp mainMenu] cancelTrackingWithoutAnimation];
     return NSTerminateCancel;
 }
 

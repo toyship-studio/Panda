@@ -144,8 +144,11 @@ bool dependsOn(AssetId placed, AssetId other) {
     return false;
 }
 
-void worldChanged(
-    AssetId placed, const std::vector<World *> &worlds, const std::function<void(AssetId)> &reload, const Applied *forced
+std::vector<World *> worldChanged(
+    AssetId placed,
+    const std::vector<World *> &worlds,
+    const std::function<void(AssetId)> &reload,
+    const Applied *forced
 ) {
     // What follows the world: itself and every world that holds it. Their instances are read
     // against the worlds as they were.
@@ -199,13 +202,23 @@ void worldChanged(
     for (auto &[world, changed] : dirty) { world->setChanged(changed); }
     s_reload = nullptr;
     s_stale.clear();
+    std::vector<World *> followed;
+    for (const Kept &instance : kept) {
+        if (followed.empty() || followed.back() != instance.world) { followed.push_back(instance.world); }
+    }
+    return followed;
 }
 
 void scriptsReloaded() {
-    for (auto &[id, tmpl] : s_templates) {
+    // The objects the instances are compared with are made again. The worlds stay loaded through
+    // it: a template holds its world, and a change on disk is looked for among the loaded — of a
+    // world let go here the change would never be taken, and at the next save the instances would
+    // keep what was there before as their own.
+    const auto before = std::exchange(s_templates, {});
+    for (const auto &[id, tmpl] : before) {
         if (WorldAsset *asset = tmpl->asset.get()) { ScriptSystem::syncWithManifest(asset->world()); }
     }
-    s_templates.clear(); // the objects the instances are compared with are made again
+    for (const auto &[id, tmpl] : before) { templateOf(id); }
 }
 
 void clear() {

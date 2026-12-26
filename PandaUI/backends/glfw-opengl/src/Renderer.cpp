@@ -18,7 +18,7 @@ namespace {
 layout(location = 0) in vec3 a_position;
 layout(location = 1) in vec2 a_texCoord; // RoundedSDF: the position from the center of the shape
 layout(location = 2) in vec4 a_color;
-layout(location = 3) in vec4 a_params;   // RoundedSDF: xy half-size, z radius, w outline width (0 = fill)
+layout(location = 3) in vec4 a_params;   // RoundedSDF: DrawVertex::sdfParams
 
 uniform mat4 u_projection;
 
@@ -91,8 +91,8 @@ void main() {
 }
 )";
 
-    // DrawPrimitive::RoundedSDF: a rounded rectangle from its distance field — a fill, or an
-    // outline that goes inward from the edge.
+    // DrawPrimitive::RoundedSDF: a rounded rectangle from its distance field — a fill, an outline
+    // that goes inward from the edge, or a shadow that goes outward from it.
     const char *const ROUNDED_SOURCE = R"(
 float sdRoundBox(vec2 p, vec2 b, float r) {
     vec2 q = abs(p) - b + r;
@@ -114,6 +114,10 @@ void main() {
         float outer = clamp(0.5 - d / aa, 0.0, 1.0);
         float inner = clamp(0.5 - (d + border) / aa, 0.0, 1.0);
         alpha = outer - inner;
+    } else if (border < 0.0) {
+        // A shadow: whole under the shape, thinning to nothing -border away from its edge.
+        float away = clamp(d / -border, 0.0, 1.0);
+        alpha = (1.0 - away) * (1.0 - away) * (1.0 + 1.5 * away);
     } else {
         alpha = clamp(0.5 - d / aa, 0.0, 1.0);
     }

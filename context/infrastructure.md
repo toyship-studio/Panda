@@ -430,7 +430,10 @@ Nothing the editor sends identifies a person.
 3. The public engine repository under the `toyship-studio` organization starts from a snapshot
    of the tree in one initial commit, without the history: the history carries files that cannot
    be redistributed. The private repository is kept as the archive with the full history.
-4. Examples live in the public `PandaExamples` repository; the portal only links to them.
+4. Examples live in the public `PandaExamples` repository; the portal only links to them. The
+   projects the engine is tested on — the UI tests of the editor, the tours of the languages —
+   live in `PandaTests`, checked out next to the engine: an example is there for a person who
+   learns the engine, and nothing among the examples is there for the engine alone.
 5. Engine builds go to two storages from the first release: the object storage and the public
    repository `panda-builds`. The fallback has to be in the editor in advance: an editor that
    cannot reach its only source cannot download the update that would teach it a second one.

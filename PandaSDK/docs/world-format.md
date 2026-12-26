@@ -373,7 +373,7 @@ Modules may add sections of their own; a section whose module is absent is prese
 were open, in tab order, each with the pose of the editor camera; `activeWorld`: the one that
 was in front; `exportTarget` and `exportConfiguration`: what the Export window was last set
 to); it is not in version control and may be deleted at any time — the project then opens
-with no world, and you open one from the Content Browser.
+its start world, as it does the first time.
 
 The editor's own settings (`settings.json`, the editor scope: the viewport display options, the
 theme, the sections of the modules) and its session live in the user data directory, not in the

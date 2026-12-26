@@ -120,8 +120,11 @@ private:
     // project.json, unless it was changed on disk, and the session of the project.
     void saveProject();
     // The open project goes: it is saved, the editor is told (loaderWillCloseProject), then its
-    // worlds are released, then the registry of its assets.
+    // worlds are released, then the rest of it.
     void releaseOpenedProject();
+    // After the worlds: their scripts are let go by the code of the library, and both the worlds
+    // and the scripts hold assets of the registry.
+    void releaseScriptsAndAssets();
     void appendRecentProject();
     void finalizeOpenedProject();
     // The shader features of the "rendering" section → the engine (ShaderFeatures). true — the set

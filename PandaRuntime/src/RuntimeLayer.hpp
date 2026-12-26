@@ -33,6 +33,8 @@ public:
     // says why first. The log is for who builds the game; who plays it gets a message of the
     // system — not in a check run, where nobody is there to close it.
     static void reportMissingData(const path_t &runtimeDataPath);
+    // The environment of the process asks for a check run (Panda/Runtime/CheckRun.hpp).
+    static bool isCheckRun();
 
 private:
     void setupPersistentDataPath();
@@ -67,6 +69,7 @@ private:
     struct Check {
         uint32_t frames = 0; // how many frames to play; 0 — an ordinary run
         path_t shotFile;     // where the picture of the last frame goes; empty — nowhere
+        path_t saves;        // the save folder of the run, removed when the game has left
         uint32_t frame = 0;  // frames played
         std::chrono::steady_clock::time_point started;
         Miren::TextureHandle shot; // the last frame once more, as the window shows it

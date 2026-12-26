@@ -36,6 +36,24 @@ function(panda_target_scripts target)
     cmake_language(CALL _panda_${arg_LANGUAGE}_scripts ${target} "${directory}")
 endfunction()
 
+# For the language.cmake of a language: its sources (<file>...) in the project an IDE is given —
+# Xcode, Visual Studio — in the folders they have in <directory>. The compiler of some languages is
+# called by the build itself, and the IDE would know nothing of their sources: they are listed to
+# be read, searched and stopped at, and the target leaves them to that compiler.
+function(panda_scripts_show_sources target directory)
+    if (NOT CMAKE_GENERATOR MATCHES "^(Xcode|Visual Studio)" OR NOT ARGN)
+        return()
+    endif ()
+    source_group(TREE "${directory}" PREFIX "Scripts" FILES ${ARGN})
+    get_target_property(sources ${target} SOURCES)
+    foreach (source IN LISTS ARGN)
+        if (NOT source IN_LIST sources)
+            set_source_files_properties("${source}" PROPERTIES HEADER_FILE_ONLY ON)
+            target_sources(${target} PRIVATE "${source}")
+        endif ()
+    endforeach ()
+endfunction()
+
 # For the language.cmake of a language besides C++: what its scripts reach the engine through.
 # The C libraries of the game API and of the interface, and the source that names the function
 # the classes of the library are registered by (`pandaRegisterScripts`, CBamboo/Scripts.h) to

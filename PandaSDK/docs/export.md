@@ -23,9 +23,10 @@ the result.
    (`macos-release`, `ios-device-debug`, `windows-debug`, `linux-release`).
 
 To sign and ship the game — or to build it for a device — press **Open in Xcode** (Visual Studio
-on Windows): the editor cooks the data, configures the project and opens it in the IDE. On Linux
-the project is makefiles, which no IDE opens, and the button is not there. **Cook Only** makes
-the data alone, to see what the game would carry without building it.
+on Windows): the editor cooks the data, configures the project and opens it in the IDE, with your
+scripts in its folder `Scripts`, whatever their language. On Linux the project is makefiles, which
+no IDE opens, and the button is not there. **Cook Only** makes the data alone, to see what the game
+would carry without building it.
 
 The name of the game, its icon, its bundle identifier and its signing are files of the Export
 project (`Export/CMakeLists.txt`, `Export/native/`): the Export Project row of the window shows
@@ -162,6 +163,10 @@ coding agent. Set the environment of the process:
 ```sh
 PANDA_CHECK_FRAMES=120 Export/build/macos-debug/Debug/MyGame.app/Contents/MacOS/MyGame; echo $?
 ```
+
+The run does not disturb you: its window leaves the keyboard to the application you work in, and
+the game begins with an empty save folder of its own, gone when the run ends — your own saves are
+neither read nor written.
 
 Without `PANDA_CHECK_FRAMES` the game is the game. A game that cannot load its data — the pack
 is missing or was made by another version of the engine — does not stay as an empty window: it

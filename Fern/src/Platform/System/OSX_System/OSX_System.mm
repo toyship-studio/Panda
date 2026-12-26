@@ -19,9 +19,13 @@
 - (void)doNothing:(id)object {}
 @end
 
+// The loop of a Fern program is its own, not the one of [NSApp run], so nobody drains a pool between the frames:
+// what AppKit autoreleases outside a pool stays for ever. Every function here and in CocoaWindow that asks AppKit
+// for an object has a pool of its own, the pump of the events first.
+
 namespace Fern {
 
-static NSCursor *s_cursors[Cursor::COUNT];
+static NSCursor *s_cursors[Cursor::COUNT]; // retained
 
 namespace {
 
@@ -97,30 +101,31 @@ OSX_System::OSX_System()
     : m_isCursorLocked(false), m_staticResourcesPath(findBundleResourcesPath()), m_appDelegate(nullptr),
       m_mainHelper(nullptr), m_sharedGLContext(nullptr) {
     changeToResourcesDirectory(m_staticResourcesPath);
-    bootstrapCocoaApplication(&m_appDelegate, &m_mainHelper);
+    @autoreleasepool {
+        bootstrapCocoaApplication(&m_appDelegate, &m_mainHelper);
 
-    s_cursors[Cursor::ARROW] = [NSCursor arrowCursor];
-    s_cursors[Cursor::IBEAM] = [NSCursor IBeamCursor];
-    s_cursors[Cursor::CROSSHAIR] = [NSCursor crosshairCursor];
-    s_cursors[Cursor::POINTING_HAND] = [NSCursor pointingHandCursor];
-    s_cursors[Cursor::RESIZE_EW] = [NSCursor resizeLeftRightCursor];
-    s_cursors[Cursor::RESIZE_NS] = [NSCursor resizeUpDownCursor];
-    s_cursors[Cursor::RESIZE_NESW] = nil;
-    s_cursors[Cursor::RESIZE_NWSE] = nil;
-    s_cursors[Cursor::RESIZE_ALL] = [NSCursor closedHandCursor];
-    s_cursors[Cursor::NOT_ALLOWED] = [NSCursor operationNotAllowedCursor];
-    
-    SEL cursorNWSESelector = NSSelectorFromString(@"_windowResizeNorthWestSouthEastCursor");
-    SEL cursorNESWSelector = NSSelectorFromString(@"_windowResizeNorthEastSouthWestCursor");
-    if (cursorNWSESelector && [NSCursor respondsToSelector:cursorNWSESelector]) {
-        s_cursors[Cursor::RESIZE_NWSE] = [NSCursor performSelector:cursorNWSESelector];
-    } else {
-        s_cursors[Cursor::RESIZE_NWSE] = [NSCursor crosshairCursor];
-    }
-    if (cursorNESWSelector && [NSCursor respondsToSelector:cursorNESWSelector]) {
-        s_cursors[Cursor::RESIZE_NESW] = [NSCursor performSelector:cursorNESWSelector];
-    } else {
-        s_cursors[Cursor::RESIZE_NESW] = [NSCursor crosshairCursor];
+        s_cursors[Cursor::ARROW] = [NSCursor arrowCursor];
+        s_cursors[Cursor::IBEAM] = [NSCursor IBeamCursor];
+        s_cursors[Cursor::CROSSHAIR] = [NSCursor crosshairCursor];
+        s_cursors[Cursor::POINTING_HAND] = [NSCursor pointingHandCursor];
+        s_cursors[Cursor::RESIZE_EW] = [NSCursor resizeLeftRightCursor];
+        s_cursors[Cursor::RESIZE_NS] = [NSCursor resizeUpDownCursor];
+        s_cursors[Cursor::RESIZE_ALL] = [NSCursor closedHandCursor];
+        s_cursors[Cursor::NOT_ALLOWED] = [NSCursor operationNotAllowedCursor];
+
+        SEL cursorNWSESelector = NSSelectorFromString(@"_windowResizeNorthWestSouthEastCursor");
+        SEL cursorNESWSelector = NSSelectorFromString(@"_windowResizeNorthEastSouthWestCursor");
+        if (cursorNWSESelector && [NSCursor respondsToSelector:cursorNWSESelector]) {
+            s_cursors[Cursor::RESIZE_NWSE] = [NSCursor performSelector:cursorNWSESelector];
+        } else {
+            s_cursors[Cursor::RESIZE_NWSE] = [NSCursor crosshairCursor];
+        }
+        if (cursorNESWSelector && [NSCursor respondsToSelector:cursorNESWSelector]) {
+            s_cursors[Cursor::RESIZE_NESW] = [NSCursor performSelector:cursorNESWSelector];
+        } else {
+            s_cursors[Cursor::RESIZE_NESW] = [NSCursor crosshairCursor];
+        }
+        for (NSCursor *cursor : s_cursors) { [cursor retain]; }
     }
 }
 
@@ -142,20 +147,24 @@ Window *OSX_System::createWindow(
     WindowType windowType,
     WindowFlags flags
 ) {
-    CocoaWindow *window = F_NEW(Foundation::getAllocator(), CocoaWindow)(
-        title, rect, state, windowType, flags, static_cast<NSOpenGLContext *>(m_sharedGLContext)
-    );
-    if (!m_sharedGLContext) { m_sharedGLContext = window->getNativeGLContext(); }
-    m_windows.push_back(window);
-    return window;
+    @autoreleasepool {
+        CocoaWindow *window = F_NEW(Foundation::getAllocator(), CocoaWindow)(
+            title, rect, state, windowType, flags, static_cast<NSOpenGLContext *>(m_sharedGLContext)
+        );
+        if (!m_sharedGLContext) { m_sharedGLContext = window->getNativeGLContext(); }
+        m_windows.push_back(window);
+        return window;
+    }
 }
 
 void OSX_System::disposeWindow(Window *window) {
-    if (window->getState() == WindowState::WindowStateFullScreen) {
-        window->setState(WindowState::WindowStateNormal);
+    @autoreleasepool {
+        if (window->getState() == WindowState::WindowStateFullScreen) {
+            window->setState(WindowState::WindowStateNormal);
+        }
+        F_DELETE(Foundation::getAllocator(), window);
+        m_windows.erase(std::remove(m_windows.begin(), m_windows.end(), window), m_windows.end());
     }
-    F_DELETE(Foundation::getAllocator(), window);
-    m_windows.erase(std::remove(m_windows.begin(), m_windows.end(), window), m_windows.end());
 }
 
 // Hands an event of the system to the application. What it posts happened when the system noted
@@ -169,27 +178,31 @@ static void sendEvent(NSApplication *application, NSEvent *event, EventQueue &qu
 }
 
 void OSX_System::pollEvents() {
-    NSApplication* application = [NSApplication sharedApplication];
-    while (true) {
-        NSEvent *event = [application nextEventMatchingMask:NSEventMaskAny
-                                                  untilDate:[NSDate distantPast]
-                                                     inMode:NSDefaultRunLoopMode
-                                                    dequeue:YES];
-        if (!event) { break; }
-        sendEvent(application, event, *getEventQueue());
-    }
-    for (CocoaWindow *window : m_windows) {
-        window->flushPendingMenuBar();
+    @autoreleasepool {
+        NSApplication* application = [NSApplication sharedApplication];
+        while (true) {
+            NSEvent *event = [application nextEventMatchingMask:NSEventMaskAny
+                                                      untilDate:[NSDate distantPast]
+                                                         inMode:NSDefaultRunLoopMode
+                                                        dequeue:YES];
+            if (!event) { break; }
+            sendEvent(application, event, *getEventQueue());
+        }
+        for (CocoaWindow *window : m_windows) {
+            window->flushPendingMenuBar();
+        }
     }
 }
 
 void OSX_System::waitEvents(double timeoutSeconds) {
-    NSApplication* application = [NSApplication sharedApplication];
-    NSEvent *event = [application nextEventMatchingMask:NSEventMaskAny
-                                              untilDate:[NSDate dateWithTimeIntervalSinceNow:timeoutSeconds]
-                                                 inMode:NSDefaultRunLoopMode
-                                                dequeue:YES];
-    if (event) { sendEvent(application, event, *getEventQueue()); }
+    @autoreleasepool {
+        NSApplication* application = [NSApplication sharedApplication];
+        NSEvent *event = [application nextEventMatchingMask:NSEventMaskAny
+                                                  untilDate:[NSDate dateWithTimeIntervalSinceNow:timeoutSeconds]
+                                                     inMode:NSDefaultRunLoopMode
+                                                    dequeue:YES];
+        if (event) { sendEvent(application, event, *getEventQueue()); }
+    }
     pollEvents(); // the rest of what came, and the menu bars
 }
 
@@ -199,15 +212,18 @@ Vec2 OSX_System::getCursorPosition() const {
 }
 
 const char * OSX_System::getClipboardText() {
-    NSPasteboard* pasteboard = [NSPasteboard generalPasteboard];
-    if (![[pasteboard types] containsObject:NSPasteboardTypeString]) {
-        return nullptr;
+    @autoreleasepool {
+        NSPasteboard* pasteboard = [NSPasteboard generalPasteboard];
+        if (![[pasteboard types] containsObject:NSPasteboardTypeString]) {
+            return nullptr;
+        }
+        const char *text = [[pasteboard stringForType:NSPasteboardTypeString] UTF8String];
+        if (!text) {
+            return nullptr;
+        }
+        m_clipboardBuffer = text;
+        return m_clipboardBuffer.c_str();
     }
-    NSString* object = [pasteboard stringForType:NSPasteboardTypeString];
-    if (!object) {
-        return nullptr;
-    }
-    return [object UTF8String];
 }
 
 void OSX_System::showAlert(const char *title, const char *message) {
@@ -290,33 +306,37 @@ void OSX_System::setApplicationIconLabel(const char *label) {
 }
 
 void OSX_System::setClipboardText(const char *text) {
-    NSPasteboard* pasteboard = [NSPasteboard generalPasteboard];
-    [pasteboard declareTypes:@[NSPasteboardTypeString] owner:nil];
-    [pasteboard setString:@(text) forType:NSPasteboardTypeString];
+    @autoreleasepool {
+        NSPasteboard* pasteboard = [NSPasteboard generalPasteboard];
+        [pasteboard declareTypes:@[NSPasteboardTypeString] owner:nil];
+        [pasteboard setString:@(text) forType:NSPasteboardTypeString];
+    }
 }
 
 void OSX_System::setCursorLocked(bool locked) {
     if (m_isCursorLocked == locked) { return; }
-    if (locked) {
-        NSWindow* window = [NSApp keyWindow];
-        if (!window) { return; }
-        m_isCursorLocked = true;
-        CGAssociateMouseAndMouseCursorPosition(false);
-        CGRect frame = window.frame;
-        CGFloat height = window.screen.frame.size.height;
-        CGPoint center = CGPointMake(frame.origin.x + frame.size.width / 2,
-                                     height - (frame.origin.y + frame.size.height / 2));
-        CGWarpMouseCursorPosition(center);
-        // Ignore mouse events caused by the programmatic move to avoid spurious deltas
-        if ([window.contentView isKindOfClass:[WonderView class]]) {
-            WonderView *view = (WonderView *)window.contentView;
-            view.ignoreMouseEvents = 3;
+    @autoreleasepool {
+        if (locked) {
+            NSWindow* window = [NSApp keyWindow];
+            if (!window) { return; }
+            m_isCursorLocked = true;
+            CGAssociateMouseAndMouseCursorPosition(false);
+            CGRect frame = window.frame;
+            CGFloat height = window.screen.frame.size.height;
+            CGPoint center = CGPointMake(frame.origin.x + frame.size.width / 2,
+                                         height - (frame.origin.y + frame.size.height / 2));
+            CGWarpMouseCursorPosition(center);
+            // Ignore mouse events caused by the programmatic move to avoid spurious deltas
+            if ([window.contentView isKindOfClass:[WonderView class]]) {
+                WonderView *view = (WonderView *)window.contentView;
+                view.ignoreMouseEvents = 3;
+            }
+            [NSCursor hide];
+        } else {
+            m_isCursorLocked = false;
+            CGAssociateMouseAndMouseCursorPosition(true);
+            [NSCursor unhide];
         }
-        [NSCursor hide];
-    } else {
-        m_isCursorLocked = false;
-        CGAssociateMouseAndMouseCursorPosition(true);
-        [NSCursor unhide];
     }
 }
 
@@ -328,7 +348,7 @@ void OSX_System::setCursor(Cursor cursor) {
     if (m_isCursorLocked) { return; }
     NSCursor *nsCursor = s_cursors[cursor];
     if (!nsCursor) { return; }
-    [nsCursor set];
+    @autoreleasepool { [nsCursor set]; }
 }
 
 uint64_t OSX_System::getMilliSeconds() const {
@@ -340,9 +360,11 @@ const std::filesystem::path& OSX_System::getStaticResourcesPath() {
 }
 
 std::filesystem::path OSX_System::getPersistentDataPath(const char* appName) {
-    NSArray* paths = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES);
-    std::filesystem::path root = [[paths firstObject] UTF8String];
-    return root / (appName != nullptr && appName[0] != '\0' ? appName : "PandaGame");
+    @autoreleasepool {
+        NSArray* paths = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES);
+        std::filesystem::path root = [[paths firstObject] UTF8String];
+        return root / (appName != nullptr && appName[0] != '\0' ? appName : "PandaGame");
+    }
 }
 
 Foundation::StreamReaderI* OSX_System::createStaticResourceReader(const std::filesystem::path& path) {

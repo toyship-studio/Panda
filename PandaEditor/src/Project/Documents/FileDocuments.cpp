@@ -448,11 +448,18 @@ void FileDocuments::openProject(const path_t &projectPath) {
     m_projectSettings.open(projectPath / ".Panda" / "project.json");
     // The open documents are where the instances of a changed world are (context/instances.md).
     if (AssetHandlerEditor *handler = AssetHandlerEditor::current()) {
-        handler->setInstanceWorlds([this] {
-            std::vector<World *> worlds;
-            for (const std::unique_ptr<WorldFile> &world : m_worlds) { worlds.push_back(&world->world()); }
-            return worlds;
-        });
+        handler->setInstanceWorlds(
+            [this] {
+                std::vector<World *> worlds;
+                for (const std::unique_ptr<WorldFile> &world : m_worlds) { worlds.push_back(&world->world()); }
+                return worlds;
+            },
+            [this](World &world) {
+                if (m_activeWorld != nullptr && &m_activeWorld->world() == &world) {
+                    m_output->documentsDidUpdateInstances();
+                }
+            }
+        );
     }
 }
 
@@ -463,8 +470,8 @@ void FileDocuments::openWorlds(const ProjectSession &session) {
         if (entry.path.empty() || !std::filesystem::exists(path)) { continue; }
         WorldFile *world = loadWorld(path);
         if (world == nullptr) { continue; }
-        // A session that names a world without a camera (the one a new project comes with, one
-        // written by hand): no rotation is not a pose, and the world gets the camera of a new one.
+        // A session that names a world without a camera (the first one of a project, one written
+        // by hand): no rotation is not a pose, and the world gets the camera of a new one.
         const auto &rotation = entry.camera.rotation;
         if (rotation.x != 0.f || rotation.y != 0.f || rotation.z != 0.f || rotation.w != 0.f) { world->setCamera(entry.camera); }
         if (active == nullptr || entry.path == session.activeWorld) { active = world; }

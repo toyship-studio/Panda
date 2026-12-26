@@ -5,15 +5,19 @@
 #include "PandaUI/Rendering/TextLayout.hpp" // FontFamily, FontWeight
 
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <memory>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace PandaUI {
 
 // Rasterized font RESOURCE: a glyph atlas of a single face (family × weight) at a reference
-// pixelSize; at draw time it is scaled to the required point size and reused for all sizes.
+// pixelSize; at draw time it is scaled to the required point size and reused for all sizes. Text
+// much larger than that takes larger pages of the face, when the atlas knows its font (setSource).
 // It is registered in Context (setFontAtlas) and resolved by descriptor. What a widget is given is
 // the lightweight value descriptor Font (below), not this resource.
 class FontAtlas final {
@@ -44,7 +48,8 @@ public:
         std::vector<unsigned char> rgbaPixels;
         std::unordered_map<uint32_t, Glyph> glyphs;
         Rect whiteTextureCoords;
-        int dim = 0;
+        int width = 0;
+        int height = 0;
         float pixelSize = 0.f;
         float ascent = 0.f;
         float descent = 0.f;
@@ -67,6 +72,15 @@ public:
     static std::shared_ptr<FontAtlas>
     createFromCpuAtlas(CpuAtlas &&cpu, CreateAtlasTextureFn createTexture, void *userData);
 
+    // Where the font of the atlas is read again: `load` gives its bytes. Text drawn larger than the
+    // glyphs of the atlas then takes them from pages of the same face twice, four, eight times as
+    // large — 128 characters a page, made when a text of that size first needs one —, and a title is
+    // as sharp as a label. Without a source large text is the glyphs of the atlas stretched. The
+    // layout knows nothing of it: a text takes the same place either way.
+    using FontBytes = std::shared_ptr<const std::vector<unsigned char>>;
+    using LoadFontFn = std::function<FontBytes()>;
+    void setSource(LoadFontFn load, CreateAtlasTextureFn createTexture, void *userData, int faceIndex = 0);
+
     // The glyph of this face alone; a missing character is the face's '?'.
     const Glyph *findGlyph(uint32_t codepoint) const;
     // A glyph and the atlas that holds it: this face, or the fallback chain when the face lacks the
@@ -77,6 +91,9 @@ public:
         const FontAtlas *atlas = nullptr;
     };
     GlyphRef resolveGlyph(uint32_t codepoint) const;
+    // The same for a text that takes `drawnSize` pixels of the screen: the glyph of a larger page
+    // when the one of the atlas would have to be stretched.
+    GlyphRef resolveGlyph(uint32_t codepoint, float drawnSize) const;
     // The advance of a codepoint at fontSize, through the fallback chain.
     float advance(uint32_t codepoint, float fontSize) const;
     // The face whose glyphs stand in for the missing ones (the bundled UI font); it may have its own.
@@ -93,6 +110,9 @@ public:
     TextureHandle getTexture() const {
         return m_texture;
     }
+    // The textures of the atlas and of its larger pages, for who made them (CreateAtlasTextureFn) to
+    // free when the font goes: the atlas does not, it knows no renderer.
+    std::vector<TextureHandle> textures() const;
 
     Rect getWhiteTextureCoords() const {
         return m_whiteTextureCoords;
@@ -111,6 +131,9 @@ public:
     }
 
 private:
+    GlyphRef glyphOfLargerPage(uint32_t codepoint, float drawnSize) const;
+    std::shared_ptr<FontAtlas> makePage(float pixelSize, uint32_t firstCodepoint) const;
+
     TextureHandle m_texture;
     Rect m_whiteTextureCoords;
     std::unordered_map<uint32_t, Glyph> m_glyphs;
@@ -120,6 +143,16 @@ private:
     float m_lineHeight = 0.f;
     uint32_t m_fallbackCodepoint = '?';
     std::shared_ptr<FontAtlas> m_fallback;
+
+    struct Source {
+        LoadFontFn load;
+        CreateAtlasTextureFn createTexture = nullptr;
+        void *userData = nullptr;
+        int faceIndex = 0;
+    };
+    Source m_source;
+    // The larger pages by their size and their first character; an empty one could not be made.
+    mutable std::map<std::pair<float, uint32_t>, std::shared_ptr<FontAtlas>> m_pages;
 };
 
 // Lightweight font value DESCRIPTOR (like UIFont): family + weight + point size. This is what a widget

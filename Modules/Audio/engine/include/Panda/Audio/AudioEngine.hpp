@@ -66,9 +66,11 @@ struct AudioEngineStats final {
 class AudioEngine final {
 public:
     static constexpr uint32_t VOICE_CAPACITY = 64;
-    // A clip shorter than this is decoded into PCM once (shared by its voices), a longer one is
-    // decoded while it plays (music).
+    // A clip shorter than this is decoded into PCM once, at its first play, and its voices share
+    // the frames; a longer one (music), or one that does not say its length, each voice decodes
+    // while it plays.
     static constexpr float DECODE_IN_MEMORY_SECONDS = 10.f;
+    static bool isDecodedOnce(const AudioClipInfo &clip);
     static constexpr float DEFAULT_STOP_FADE_SECONDS = 0.02f; // against clicks
 
     // The buses, by name: the master is the output, the others mix into it. Fixed for now; a

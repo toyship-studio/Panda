@@ -132,9 +132,7 @@ void AudioClipEditor::build(View &container) {
     addText("Duration", formatTime(length), false);
     addText("Size", formatSize(clip->bytes()->size()), true);
     addText(
-        "Playback",
-        length < AudioEngine::DECODE_IN_MEMORY_SECONDS ? "Decoded into memory once" : "Decoded while it plays",
-        true
+        "Playback", AudioEngine::isDecodedOnce(clipInfo) ? "Decoded into memory once" : "Decoded while it plays", true
     );
     container.addSubview(info);
 

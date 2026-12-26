@@ -6,7 +6,7 @@ struct VSInput {
     float3 position : POSITION;
     float2 localPos : TEXCOORD0; // local position relative to the shape center (px)
     float4 color    : COLOR0;
-    float4 params   : TEXCOORD1; // xy = half-size (px), z = radius (px), w = outline width (0 = fill)
+    float4 params   : TEXCOORD1; // DrawVertex::sdfParams: half-size (px), radius (px), outline width
 };
 
 struct VSOutput {

@@ -16,8 +16,9 @@ namespace Panda::Audio {
 namespace {
 
     // The state of the audio of one running world: which voice plays the source of which entity,
-    // and the detached one-shots the world still owns (they stop with it). Created at start,
-    // erased at stop; handles are weak, so the destructor touches nothing.
+    // the detached one-shots the world still owns (they stop with it) and the short clips its
+    // scripts played. Created at start, erased at stop; handles are weak, so the destructor touches
+    // nothing.
     struct AudioWorldState final {
         struct Source final {
             VoiceHandle voice;
@@ -27,6 +28,10 @@ namespace {
         };
         std::unordered_map<UUID, Source> sources;
         std::vector<VoiceHandle> oneShots; // detached voices: the one-shots of sources, the clips scripts play
+        // The clips decoded once stay loaded with their frames: an asset nobody refers to is freed,
+        // and a script names a clip by its id alone — every shot of a gun would read the file and
+        // decode it again. A long clip is not held: it plays for longer than it loads.
+        std::unordered_map<AssetId, AssetRef<AudioClipAsset>> held;
     };
 
     bool sameTunables(const AudioSourceComponent &a, const AudioSourceComponent &b) {
@@ -276,8 +281,10 @@ namespace Clips {
         AudioWorldState *state = world.findContext<AudioWorldState>();
         AudioEngine *engine = AudioEngine::instance();
         if (state == nullptr || engine == nullptr || !clipId) { return {}; }
-        AudioClipAsset *clip = AssetRef<AudioClipAsset>(clipId).get();
+        const AssetRef<AudioClipAsset> reference(clipId);
+        AudioClipAsset *clip = reference.get();
         if (clip == nullptr) { return {}; }
+        if (AudioEngine::isDecodedOnce(clip->info())) { state->held.try_emplace(clipId, reference); }
         // A voice that begins elsewhere than at the start is moved there before it sounds.
         VoiceParams started = params;
         const bool seek = startSeconds > 0.f;

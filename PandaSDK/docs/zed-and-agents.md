@@ -114,7 +114,8 @@ A project keeps several worlds open at once, each in a tab of the center of the 
 - While the game runs the active world does not change: a click on another world tab is
   refused until Stop. Opening or creating a world stops the game.
 
-The worlds that were open come back with the project (`.Panda/session.json`).
+The worlds that were open come back with the project (`.Panda/session.json`); a project opened
+for the first time opens its start world.
 
 ## Several projects
 

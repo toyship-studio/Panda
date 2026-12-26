@@ -67,6 +67,7 @@ private:
     void syncViewport(WindowState &state);
     std::shared_ptr<PandaUI::FontAtlas> getDefaultFont(float pixelSize, PandaUI::FontWeight weight = PandaUI::FontWeight::Regular);
     static PandaUI::TextureHandle fontAtlasTextureThunk(void *userData, const PandaUI::FontAtlas::AtlasData &atlas);
+    void freeTextures(const PandaUI::FontAtlas &font);
 
     Platform &m_platform;
     std::unordered_map<PandaUI::WindowHandle, std::unique_ptr<WindowState>> m_windows;

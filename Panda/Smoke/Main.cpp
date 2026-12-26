@@ -8,6 +8,7 @@
 // — the row order on readback differs between backends, the columns are the same). Without
 // shadows the same points are equally bright.
 
+#include <Fern/Events/WindowEvents.hpp>
 #include <Fern/Fern.hpp>
 #include <Foundation/Foundation.hpp>
 #include <Foundation/GraphicsAPI.hpp>
@@ -717,12 +718,35 @@ int main(int argc, const char **argv) {
         report("a rest with no event lasts until its time, and not past it", rested || !measured);
     }
 
+    // Nobody reads the events while the loop of the system holds the application: a menu is open, a
+    // window is dragged by its edge. What came meanwhile — hundreds of mouse moves a second — waits in
+    // the queue, however long it lasts, and is read in its order: the last one may be the request to
+    // quit.
+    std::printf("events nobody read for long\n");
+    {
+        Fern::EventQueue queue;
+        const int moves = 200000;
+        const auto mark = [](int i) { return static_cast<uint16_t>(i % 60000); }; // fits the width of a size event
+        for (int i = 0; i < moves; i++) { queue.postSizeEvent(mark(i), 0, nullptr); }
+        queue.postAppQuitRequest();
+        int inOrder = 0;
+        const Fern::Event *event = queue.poll();
+        while (event != nullptr && event->type == Fern::EventType::WindowResize &&
+               static_cast<const Fern::WindowResizeEvent *>(event)->getWidth() == mark(inOrder)) {
+            inOrder++;
+            event = queue.poll();
+        }
+        const bool quitIsLast =
+            event != nullptr && event->type == Fern::EventType::QuitRequest && queue.poll() == nullptr;
+        report("they wait in the queue, all of them in their order", inOrder == moves && quitIsLast);
+    }
+
     // A font that needs no file, for the checks of the UI below: every character 8 wide, a line 20
     // high.
     const auto fixedFont = [] {
         PandaUI::FontAtlas::CpuAtlas cpu;
         cpu.rgbaPixels.assign(4, 255);
-        cpu.dim = 1;
+        cpu.width = cpu.height = 1;
         cpu.pixelSize = 16.f;
         cpu.ascent = 15.f;
         cpu.descent = -5.f;
@@ -990,6 +1014,7 @@ int main(int argc, const char **argv) {
         report("a finger held still selects the word under it", wordTaken);
         report("and goes on selecting: the list does not take it",
                listStood && field->getSelectionStart() == index(1, 0) && field->getSelectionEnd() == index(5, 11));
+        report("a finger hovers nothing: there is no mouse", context.getHoveredView() == nullptr);
 
         PointerEvent mouse;
         mouse.type = PointerType::Mouse;

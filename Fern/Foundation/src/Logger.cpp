@@ -14,8 +14,16 @@
 
 namespace {
 
-    // One message formatted on the caller's stack: no shared buffer between threads.
-    constexpr int MESSAGE_CAPACITY = 1024;
+    // A message whole, however long: one that is cut could end in the middle of a letter.
+    std::string formatted(const char *format, va_list arguments) {
+        va_list measured;
+        va_copy(measured, arguments);
+        const int length = std::vsnprintf(nullptr, 0, format, measured);
+        va_end(measured);
+        std::string text(length > 0 ? static_cast<size_t>(length) : 0, '\0');
+        std::vsnprintf(text.data(), text.size() + 1, format, arguments);
+        return text;
+    }
 
     // The console is one stream: the attributes, the line and the reset go out together.
     std::mutex &consoleMutex() {
@@ -74,12 +82,11 @@ namespace {
 }
 
 void Logger::log(MessageType type, const char *format, ...) {
-    char buffer[MESSAGE_CAPACITY];
     va_list args;
     va_start(args, format);
-    std::vsnprintf(buffer, sizeof(buffer), format, args);
+    const std::string text = formatted(format, args);
     va_end(args);
-    log(std::string_view(buffer), type);
+    log(std::string_view(text), type);
 }
 
 void Logger::log(std::string_view message, Logger::MessageType type) {
@@ -210,12 +217,11 @@ bool EditorLogger::isInitialized() {
 }
 
 void EditorLogger::log(MessageType type, const char *format, ...) {
-    char buffer[MESSAGE_CAPACITY];
     va_list args;
     va_start(args, format);
-    std::vsnprintf(buffer, sizeof(buffer), format, args);
+    const std::string text = formatted(format, args);
     va_end(args);
-    log(std::string_view(buffer), type);
+    log(std::string_view(text), type);
 }
 
 void EditorLogger::log(std::string_view message, MessageType type) {

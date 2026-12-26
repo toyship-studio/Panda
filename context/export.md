@@ -163,6 +163,10 @@ side is `RuntimeLayer`). The environment of the process asks for it:
 - `PANDA_CHECK_SHOT=<file>` — the last frame, the world and the game UI as the window shows
   them, is written to the file (`CheckShot`: raw RGBA8, whoever asked packs it).
 
+The run disturbs nobody at the machine: `Fern::setUnattended` (its window does not take the
+keyboard and hears no input of the machine), and the save folder of the run is one of its own in
+the temporary folder of the system, empty at the start and removed at the end — the saves of who
+plays the game here are neither read nor written, and several checks run side by side.
 Without `PANDA_CHECK_FRAMES` the game is the game: the variables cost one `getenv` at start.
 One exit code is not of the check alone: a game whose data does not load — carried away from its
 files, no pack next to it, a pack of another version — logs why and leaves with 2 whenever it is

@@ -17,11 +17,16 @@ namespace Terrain {
 
     namespace {
 
+        // The entity of a handle that has a terrain; invalid — there is none, and the log says so.
+        Entity terrainEntity(Handle entityHandle) {
+            return resolveScriptEntity(entityHandle, entt::type_hash<TerrainComponent>::value());
+        }
+
         // Terrain asset of the entity; the terrain→world and world→terrain matrices.
         static TerrainAsset *resolveTerrain(
             Entity entity, glm::mat4 *outTransform, glm::mat4 *outInverse, AssetId *outId = nullptr
         ) {
-            if (!entity.isValid() || !entity.hasComponent<TerrainComponent>()) { return nullptr; }
+            if (!entity.isValid()) { return nullptr; }
             AssetRef<TerrainAsset> terrain =
                 entity.getComponent<TerrainComponent>().terrain.as<TerrainAsset>();
             TerrainAsset *asset = terrain.get();
@@ -34,7 +39,7 @@ namespace Terrain {
         }
 
         uint32_t sampleSurface(Handle entityHandle, float x, float z, float *outHeight, float *outNormal3) {
-            Entity entity = resolveScriptEntity(entityHandle);
+            Entity entity = terrainEntity(entityHandle);
             glm::mat4 transform, inverse;
             TerrainAsset *asset = resolveTerrain(entity, &transform, &inverse);
             if (asset == nullptr) { return 0; }
@@ -58,7 +63,7 @@ namespace Terrain {
             Handle entityHandle, const float *origin3, const float *direction3, float maxDistance,
             float *outPoint3, float *outNormal3
         ) {
-            Entity entity = resolveScriptEntity(entityHandle);
+            Entity entity = terrainEntity(entityHandle);
             glm::mat4 transform, inverse;
             TerrainAsset *asset = resolveTerrain(entity, &transform, &inverse);
             if (asset == nullptr || origin3 == nullptr || direction3 == nullptr) { return 0; }
@@ -85,7 +90,7 @@ namespace Terrain {
         }
 
         uint32_t getInfo(Handle entityHandle, uint32_t *outCellsX, uint32_t *outCellsZ, float *outCellSize) {
-            TerrainAsset *asset = resolveTerrain(resolveScriptEntity(entityHandle), nullptr, nullptr);
+            TerrainAsset *asset = resolveTerrain(terrainEntity(entityHandle), nullptr, nullptr);
             if (asset == nullptr) { return 0; }
             const TerrainData &data = asset->getData();
             if (outCellsX != nullptr) { *outCellsX = data.cellsX; }
@@ -98,7 +103,7 @@ namespace Terrain {
             Handle entityHandle, uint32_t minX, uint32_t minZ, uint32_t maxX, uint32_t maxZ,
             const float *heights
         ) {
-            Entity entity = resolveScriptEntity(entityHandle);
+            Entity entity = terrainEntity(entityHandle);
             AssetId assetId = 0;
             TerrainAsset *asset = resolveTerrain(entity, nullptr, nullptr, &assetId);
             if (asset == nullptr || heights == nullptr) { return 0; }
@@ -127,7 +132,7 @@ namespace Terrain {
             Handle entityHandle, uint32_t minX, uint32_t minZ, uint32_t maxX, uint32_t maxZ,
             float *outHeights, uint32_t capacity
         ) {
-            Entity entity = resolveScriptEntity(entityHandle);
+            Entity entity = terrainEntity(entityHandle);
             TerrainAsset *asset = resolveTerrain(entity, nullptr, nullptr);
             if (asset == nullptr || outHeights == nullptr) { return 0; }
             const TerrainData &data = asset->getData();

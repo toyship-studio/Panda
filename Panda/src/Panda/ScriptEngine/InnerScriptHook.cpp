@@ -12,6 +12,8 @@
 
 #include <Fern/Fern.hpp>
 #include <algorithm>
+#include <cstdarg>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <unordered_map>
@@ -21,24 +23,69 @@ namespace Panda {
 
 std::unordered_map<UUID, AssetRef<Asset>> s_scriptCreatedAssets;
 
-// The Handle comes from a user script: a broken reference (the entity was deleted at runtime,
-// the field is not set, the id is from another world) must not crash the engine. An invalid
-// Entity is returned + a one-time error in the console for each id — the call becomes a no-op.
+namespace {
+
+    // The mistakes said in this run of the game (logScriptMistake).
+    std::unordered_set<std::string> s_scriptMistakes;
+
+} // namespace
+
+void logScriptMistake(const char *format, ...) {
+    char message[512];
+    va_list arguments;
+    va_start(arguments, format);
+    std::vsnprintf(message, sizeof(message), format, arguments);
+    va_end(arguments);
+    if (s_scriptMistakes.insert(message).second) { LOG_ERROR_EDITOR("%s", message); }
+}
+
+void forgetScriptMistakes() {
+    s_scriptMistakes.clear();
+}
+
 // The entity is looked up in the running world: scripts exist and act only there.
 Entity resolveScriptEntity(Handle entityHandle) {
     World *world = GameContext::getRunningWorld();
     Entity entity = world ? world->getById(entityHandle) : Entity();
     if (!entity.isValid()) {
-        static std::unordered_set<uint32_t> reported;
-        if (reported.insert((uint32_t)entityHandle).second) {
-            LOG_ERROR("A script called the engine with an entity that does not exist (%u).", (uint32_t)entityHandle);
-            if (Foundation::EditorLogger::isInitialized()) {
-                LOG_ERROR_EDITOR("Script call with invalid entity %u", (uint32_t)entityHandle);
-            }
-        }
+        logScriptMistake("A script refers to entity %u, which does not exist.", static_cast<uint32_t>(entityHandle));
     }
     return entity;
 }
+
+Entity resolveScriptEntity(Handle entityHandle, entt::id_type component) {
+    Entity entity = resolveScriptEntity(entityHandle);
+    if (!entity.isValid() || entity.hasComponent(component)) { return entity; }
+    const ComponentType *type = GameContext::getExtensions().components.find(component);
+    logScriptMistake(
+        "A script uses the %s of the entity %s, which has none.",
+        type != nullptr ? type->name.c_str() : "component",
+        entity.getName().c_str()
+    );
+    return Entity();
+}
+
+namespace {
+
+    // The component a call is about; nullptr — see resolveScriptEntity.
+    template<typename Component>
+    Component *scriptComponent(Handle entityHandle) {
+        Entity entity = resolveScriptEntity(entityHandle, entt::type_hash<Component>::value());
+        return entity.isValid() ? &entity.getComponent<Component>() : nullptr;
+    }
+
+    // The same for a material: a field of the script left empty, a file that is gone.
+    MaterialAsset *scriptMaterial(Handle materialHandle) {
+        MaterialAsset *material = AssetRef<MaterialAsset>(materialHandle).get();
+        if (material == nullptr) {
+            logScriptMistake(
+                "A script refers to material %u, which does not exist.", static_cast<uint32_t>(materialHandle)
+            );
+        }
+        return material;
+    }
+
+} // namespace
 
 namespace InternalCalls {
 
@@ -211,19 +258,10 @@ namespace InternalCalls {
             created = world->instantiate(AssetRef<WorldAsset>(AssetId(original)), UUID(0), placement);
         }
         if (!created.isValid()) {
-            static std::unordered_set<uint32_t> reported;
-            if (reported.insert(static_cast<uint32_t>(original)).second) {
-                LOG_ERROR(
-                    "A script asked for a copy of %u, which is neither an entity of the world nor a world.",
-                    static_cast<uint32_t>(original)
-                );
-                if (Foundation::EditorLogger::isInitialized()) {
-                    LOG_ERROR_EDITOR(
-                        "Script call: instantiate of %u, which is neither an entity of the world nor a world",
-                        static_cast<uint32_t>(original)
-                    );
-                }
-            }
+            logScriptMistake(
+                "A script asks for a copy of %u, which is neither an entity of the world nor a world.",
+                static_cast<uint32_t>(original)
+            );
             return 0;
         }
         return created.getId();
@@ -238,59 +276,45 @@ namespace InternalCalls {
     // The sky of an entity (SkyComponent): what a script changes of it — a day that turns to
     // night. A world shows its main sky; a spare one changes and shows nothing until it is made
     // the main one (entity_SetMain).
-    SkyComponent *scriptSky(Handle id, const char *call) {
-        Entity entity = resolveScriptEntity(id);
+    SkyComponent *scriptSky(Handle id) {
+        Entity entity = resolveScriptEntity(id, entt::type_hash<SkyComponent>::value());
         if (!entity.isValid()) { return nullptr; }
-        if (!entity.hasComponent<SkyComponent>()) {
-            LOG_ERROR_EDITOR("%s: the entity %s has no sky.", call, entity.getName().c_str());
-            return nullptr;
-        }
         entity.setWorldChanged();
         return &entity.getComponent<SkyComponent>();
     }
 
     void skyComponent_SetAmbientColor(Handle id, float r, float g, float b, float a) {
-        if (SkyComponent *sky = scriptSky(id, "SkyComponentAPI::setAmbientColor")) { sky->ambientColor = Color(r, g, b, a); }
+        if (SkyComponent *sky = scriptSky(id)) { sky->ambientColor = Color(r, g, b, a); }
     }
 
     void skyComponent_SetAmbientIntensity(Handle id, float intensity) {
-        if (SkyComponent *sky = scriptSky(id, "SkyComponentAPI::setAmbientIntensity")) { sky->ambientIntensity = intensity; }
+        if (SkyComponent *sky = scriptSky(id)) { sky->ambientIntensity = intensity; }
     }
 
     // The component of the entity becomes the main one of its kind (the camera, the sun, the sky,
     // the wind — a component type that has the main one: ComponentType::isMain).
     void entity_SetMain(Handle id, const char *component) {
-        Entity entity = resolveScriptEntity(id);
-        if (!entity.isValid() || component == nullptr) { return; }
+        if (component == nullptr) { return; }
         const ComponentType *type = GameContext::getExtensions().components.find(component);
         if (type == nullptr || type->setMain == nullptr) {
-            LOG_ERROR_EDITOR("setMain: %s is not a kind a world has one main of.", component);
+            logScriptMistake("setMain: %s is not a kind a world has one main of.", component);
             return;
         }
-        if (!entity.hasComponent(type->typeId)) {
-            LOG_ERROR_EDITOR("setMain: the entity %s has no %s.", entity.getName().c_str(), component);
-            return;
-        }
-        entity.getWorld()->setMain(*type, entity);
+        Entity entity = resolveScriptEntity(id, type->typeId);
+        if (entity.isValid()) { entity.getWorld()->setMain(*type, entity); }
     }
 
     /// ENTITY
 
     // Components by name — the component type registry (Extensions::components): the key of the
     // type in .world; the modules' types work the same way as the core's.
-    // A component type by its registry name from a script; an unknown name (a module that is not
-    // in the game, a typo) is a one-time error in the console, the call becomes a no-op.
+    // A component type by its registry name from a script; an unknown name — a module that is not
+    // in the game, a typo — is a mistake of the script, and the call a no-op.
     const ComponentType *componentTypeNamed(const char *type) {
         if (type == nullptr) { return nullptr; }
         const ComponentType *componentType = GameContext::getExtensions().components.find(type);
         if (componentType == nullptr) {
-            static std::unordered_set<std::string> reported;
-            if (reported.insert(type).second) {
-                LOG_ERROR("A script asked for a component type the engine does not know: %s.", type);
-                if (Foundation::EditorLogger::isInitialized()) {
-                    LOG_ERROR_EDITOR("Script call with unknown component type %s", type);
-                }
-            }
+            logScriptMistake("A script asks for a component the game does not have: %s.", type);
         }
         return componentType;
     }
@@ -316,11 +340,7 @@ namespace InternalCalls {
         if (!entity.isValid()) { return; }
         const ComponentType *componentType = componentTypeNamed(type);
         if (componentType == nullptr || componentType->remove == nullptr) { return; }
-        if (!entity.hasComponent(componentType->typeId)) {
-            PND_ASSERT_F(false, "ENTITY %d DOES NOT HAVE COMPONENT %s", (uint32_t)entityHandle, type);
-            return;
-        }
-        componentType->remove(entity);
+        if (entity.hasComponent(componentType->typeId)) { componentType->remove(entity); }
     }
 
     const char *entity_GetName(Handle entityId) {
@@ -445,130 +465,88 @@ namespace InternalCalls {
     /// SPRITE RENDERER COMPONENT
 
     void spriteRendererComponent_GetColor(Handle entityHandle, float *r, float *g, float *b, float *a) {
-        Entity entity = resolveScriptEntity(entityHandle);
-        if (!entity.isValid()) {
-            *r = 0.f;
-            *g = 0.f;
-            *b = 0.f;
-            *a = 0.f;
-            return;
-        }
-        SpriteRendererComponent &sr = entity.getComponent<SpriteRendererComponent>();
-        *r = sr.color.r;
-        *g = sr.color.g;
-        *b = sr.color.b;
-        *a = sr.color.a;
+        const SpriteRendererComponent *sprite = scriptComponent<SpriteRendererComponent>(entityHandle);
+        const Color color = sprite != nullptr ? sprite->color : Color(0.f, 0.f, 0.f, 0.f);
+        *r = color.r;
+        *g = color.g;
+        *b = color.b;
+        *a = color.a;
     }
 
     void spriteRendererComponent_SetColor(Handle entityHandle, float r, float g, float b, float a) {
-        Entity entity = resolveScriptEntity(entityHandle);
-        if (!entity.isValid()) { return; }
-        SpriteRendererComponent &sr = entity.getComponent<SpriteRendererComponent>();
-        sr.color = Color(r, g, b, a);
+        if (auto *sprite = scriptComponent<SpriteRendererComponent>(entityHandle)) {
+            sprite->color = Color(r, g, b, a);
+        }
     }
 
     void spriteRendererComponent_GetMaterial(Handle entityHandle, Handle *materialId) {
-        Entity entity = resolveScriptEntity(entityHandle);
-        if (!entity.isValid()) {
-            *materialId = 0;
-            return;
-        }
-        SpriteRendererComponent &sr = entity.getComponent<SpriteRendererComponent>();
-        *materialId = sr.material.getId();
+        const SpriteRendererComponent *sprite = scriptComponent<SpriteRendererComponent>(entityHandle);
+        *materialId = sprite != nullptr ? Handle(sprite->material.getId()) : 0;
     }
 
     void spriteRendererComponent_SetMaterial(Handle entityHandle, Handle materialId) {
-        Entity entity = resolveScriptEntity(entityHandle);
-        if (!entity.isValid()) { return; }
-        SpriteRendererComponent &sr = entity.getComponent<SpriteRendererComponent>();
-        sr.material = AssetRef<Asset>(materialId);
+        if (auto *sprite = scriptComponent<SpriteRendererComponent>(entityHandle)) {
+            sprite->material = AssetRef<Asset>(materialId);
+        }
     }
 
     void spriteRendererComponent_GetTexture(Handle entityHandle, Handle *textureId) {
-        Entity entity = resolveScriptEntity(entityHandle);
-        if (!entity.isValid()) {
-            *textureId = 0;
-            return;
-        }
-        SpriteRendererComponent &sr = entity.getComponent<SpriteRendererComponent>();
-        *textureId = sr.texture.getId();
+        const SpriteRendererComponent *sprite = scriptComponent<SpriteRendererComponent>(entityHandle);
+        *textureId = sprite != nullptr ? Handle(sprite->texture.getId()) : 0;
     }
 
-    void spriteRendererComponent_SetTexture(Handle entityHandle, Handle textureId) {
-        if (textureId) {
-            auto textureRef = AssetRef<TextureAsset>(textureId);
-            if (!textureRef.get()) {
-                LOG_ERROR_EDITOR("A script refers to texture %u, which does not exist.", textureRef.getId());
-                return;
-            }
+    void spriteRendererComponent_SetTexture(Handle entityHandle, Handle textureId) { // 0 — no texture
+        if (textureId && !AssetRef<TextureAsset>(textureId)) {
+            logScriptMistake("A script refers to texture %u, which does not exist.", static_cast<uint32_t>(textureId));
+            return;
         }
-        Entity entity = resolveScriptEntity(entityHandle);
-        if (!entity.isValid()) { return; }
-        SpriteRendererComponent &sr = entity.getComponent<SpriteRendererComponent>();
-        sr.texture = AssetRef<Asset>(textureId);
+        if (auto *sprite = scriptComponent<SpriteRendererComponent>(entityHandle)) {
+            sprite->texture = AssetRef<Asset>(textureId);
+        }
     }
 
     void spriteRendererComponent_SetCell(Handle entityHandle, int cols, int rows, int index) {
-        Entity entity = resolveScriptEntity(entityHandle);
-        if (!entity.isValid()) { return; }
-        SpriteRendererComponent &sr = entity.getComponent<SpriteRendererComponent>();
-        sr.cols = cols;
-        sr.rows = rows;
-        sr.index = index;
+        auto *sprite = scriptComponent<SpriteRendererComponent>(entityHandle);
+        if (sprite == nullptr) { return; }
+        sprite->cols = cols;
+        sprite->rows = rows;
+        sprite->index = index;
     }
 
     /// MESH COMPONENT
 
     void meshComponent_GetMesh(Handle entityHandle, Handle *meshHandle) {
-        Entity entity = resolveScriptEntity(entityHandle);
-        if (!entity.isValid()) {
-            *meshHandle = 0;
-            return;
-        }
-        RuntimeMeshComponent &mc = entity.getComponent<RuntimeMeshComponent>();
-        *meshHandle = mc.runtimeMesh.getId();
+        const RuntimeMeshComponent *mesh = scriptComponent<RuntimeMeshComponent>(entityHandle);
+        *meshHandle = mesh != nullptr ? Handle(mesh->runtimeMesh.getId()) : 0;
     }
 
     void meshComponent_SetMesh(Handle entityHandle, Handle meshHandle) {
-        Entity entity = resolveScriptEntity(entityHandle);
-        if (!entity.isValid()) { return; }
-        RuntimeMeshComponent &mc = entity.getComponent<RuntimeMeshComponent>();
-        mc.runtimeMesh = AssetRef<Asset>(meshHandle);
+        if (auto *mesh = scriptComponent<RuntimeMeshComponent>(entityHandle)) {
+            mesh->runtimeMesh = AssetRef<Asset>(meshHandle);
+        }
     }
 
     void meshComponent_SetMaterial(Handle entityHandle, Handle materialHandle) {
-        auto materialRef = AssetRef<MaterialAsset>(materialHandle);
-        if (!materialRef) {
-            LOG_ERROR_EDITOR("A script refers to material %u, which does not exist.", materialRef.getId());
-            return;
+        if (scriptMaterial(materialHandle) == nullptr) { return; }
+        if (auto *mesh = scriptComponent<RuntimeMeshComponent>(entityHandle)) {
+            mesh->material = AssetRef<Asset>(materialHandle);
         }
-        Entity entity = resolveScriptEntity(entityHandle);
-        if (!entity.isValid()) { return; }
-        RuntimeMeshComponent &mc = entity.getComponent<RuntimeMeshComponent>();
-        mc.material = materialRef.asBaseAsset();
     }
 
     /// DIRECTIONAL LIGHT COMPONENT
 
     void directionalLightComponent_SetColor(Handle entityHandle, float r, float g, float b, float a) {
-        Entity entity = resolveScriptEntity(entityHandle);
-        if (!entity.isValid()) { return; }
-        DirectionalLightComponent &light = entity.getComponent<DirectionalLightComponent>();
-        light.color = Color(r, g, b, a);
+        if (auto *light = scriptComponent<DirectionalLightComponent>(entityHandle)) {
+            light->color = Color(r, g, b, a);
+        }
     }
 
     void directionalLightComponent_SetIntensity(Handle entityHandle, float intensity) {
-        Entity entity = resolveScriptEntity(entityHandle);
-        if (!entity.isValid()) { return; }
-        DirectionalLightComponent &light = entity.getComponent<DirectionalLightComponent>();
-        light.intensity = intensity;
+        if (auto *light = scriptComponent<DirectionalLightComponent>(entityHandle)) { light->intensity = intensity; }
     }
 
     void directionalLightComponent_SetEnabled(Handle entityHandle, bool enabled) {
-        Entity entity = resolveScriptEntity(entityHandle);
-        if (!entity.isValid()) { return; }
-        DirectionalLightComponent &light = entity.getComponent<DirectionalLightComponent>();
-        light.isEnabled = enabled;
+        if (auto *light = scriptComponent<DirectionalLightComponent>(entityHandle)) { light->isEnabled = enabled; }
     }
 
     /// POINT LIGHT COMPONENT
@@ -588,92 +566,82 @@ namespace InternalCalls {
     /// CAMERA COMPONENT
 
     void cameraComponent_SetFieldOfView(Handle entityHandle, float degrees) {
-        Entity entity = resolveScriptEntity(entityHandle);
-        if (!entity.isValid() || !entity.hasComponent<CameraComponent>()) { return; }
-        entity.getComponent<CameraComponent>().camera.setFieldOfView(degrees);
+        if (auto *camera = scriptComponent<CameraComponent>(entityHandle)) { camera->camera.setFieldOfView(degrees); }
     }
 
     float cameraComponent_GetFieldOfView(Handle entityHandle) {
-        Entity entity = resolveScriptEntity(entityHandle);
-        if (!entity.isValid() || !entity.hasComponent<CameraComponent>()) { return 0.f; }
-        return entity.getComponent<CameraComponent>().camera.getFieldOfView();
+        auto *camera = scriptComponent<CameraComponent>(entityHandle);
+        return camera != nullptr ? camera->camera.getFieldOfView() : 0.f;
     }
 
     void cameraComponent_SetPostprocessingEnabled(Handle entityHandle, uint32_t enabled) {
-        Entity entity = resolveScriptEntity(entityHandle);
-        if (!entity.isValid()) { return; }
-        if (!entity.hasComponent<CameraComponent>()) { return; }
-        entity.getComponent<CameraComponent>().postprocessingEnabled = enabled != 0;
+        if (auto *camera = scriptComponent<CameraComponent>(entityHandle)) {
+            camera->postprocessingEnabled = enabled != 0;
+        }
     }
 
     void cameraComponent_GetPostprocessingEnabled(Handle entityHandle, uint32_t *enabled) {
-        Entity entity = resolveScriptEntity(entityHandle);
-        if (!entity.isValid()) {
-            *enabled = 0;
-            return;
-        }
-        *enabled = entity.hasComponent<CameraComponent>() &&
-                           entity.getComponent<CameraComponent>().postprocessingEnabled
-                       ? 1
-                       : 0;
+        const CameraComponent *camera = scriptComponent<CameraComponent>(entityHandle);
+        *enabled = camera != nullptr && camera->postprocessingEnabled ? 1 : 0;
     }
 
     void cameraComponent_SetBloom(Handle entityHandle, uint32_t enabled, float intensity, float radius) {
-        Entity entity = resolveScriptEntity(entityHandle);
-        if (!entity.isValid()) { return; }
-        if (!entity.hasComponent<CameraComponent>()) { return; }
-        CameraComponent &camera = entity.getComponent<CameraComponent>();
-        camera.bloomEnabled = enabled != 0;
-        camera.bloomIntensity = intensity;
-        camera.bloomRadius = radius;
+        auto *camera = scriptComponent<CameraComponent>(entityHandle);
+        if (camera == nullptr) { return; }
+        camera->bloomEnabled = enabled != 0;
+        camera->bloomIntensity = intensity;
+        camera->bloomRadius = radius;
     }
 
     void cameraComponent_GetBloom(Handle entityHandle, uint32_t *enabled, float *intensity, float *radius) {
-        Entity entity = resolveScriptEntity(entityHandle);
-        if (!entity.isValid()) {
-            *enabled = 0;
-            *intensity = 0.f;
-            *radius = 0.f;
-            return;
-        }
-        if (!entity.hasComponent<CameraComponent>()) {
-            *enabled = 0;
-            *intensity = 0.f;
-            *radius = 0.f;
-            return;
-        }
-        CameraComponent &camera = entity.getComponent<CameraComponent>();
-        *enabled = camera.bloomEnabled ? 1 : 0;
-        *intensity = camera.bloomIntensity;
-        *radius = camera.bloomRadius;
+        const CameraComponent *camera = scriptComponent<CameraComponent>(entityHandle);
+        *enabled = camera != nullptr && camera->bloomEnabled ? 1 : 0;
+        *intensity = camera != nullptr ? camera->bloomIntensity : 0.f;
+        *radius = camera != nullptr ? camera->bloomRadius : 0.f;
     }
 
     /// MATERIAL
 
+    // A value for a field of a material. The field has to be there and to hold such values: a color
+    // that was given a number would be read as a color by the next draw.
+    void setMaterialField(Handle materialHandle, const char *name, MaterialFieldValue value) {
+        MaterialAsset *material = scriptMaterial(materialHandle);
+        if (material == nullptr || name == nullptr) { return; }
+        for (const MaterialField &field : material->getData().inputs) {
+            if (field.name != name) { continue; }
+            if (field.value.index() == value.index()) {
+                material->setFieldValue(name, std::move(value));
+            } else {
+                logScriptMistake(
+                    "A script gives the field %s of material %u a value of another type.",
+                    name,
+                    static_cast<uint32_t>(materialHandle)
+                );
+            }
+            return;
+        }
+        logScriptMistake(
+            "A script sets the field %s of material %u, which has no such field.",
+            name,
+            static_cast<uint32_t>(materialHandle)
+        );
+    }
+
     void material_SetFloatValue(Handle materialHandle, const char *name, float value) {
-        auto material = AssetRef<MaterialAsset>(materialHandle);
-        material->setFieldValue(name, value);
+        setMaterialField(materialHandle, name, value);
     }
 
     void material_SetVec4Value(Handle materialHandle, const char *name, float r, float g, float b, float a) {
-        auto material = AssetRef<MaterialAsset>(materialHandle);
-        Vec4 value(r, g, b, a);
-        material->setFieldValue(name, value);
+        setMaterialField(materialHandle, name, Vec4(r, g, b, a));
     }
 
     void material_SetTextureValue(Handle materialHandle, const char *name, Handle value) {
-        auto material = AssetRef<MaterialAsset>(materialHandle);
-        auto texture = AssetRef<Asset>(value);
-        material->setFieldValue(name, texture);
+        setMaterialField(materialHandle, name, AssetRef<Asset>(value));
     }
 
     float material_GetFloatValue(Handle materialHandle, const char *name, float fallback) {
-        auto material = AssetRef<MaterialAsset>(materialHandle);
-        if (!material) {
-            LOG_ERROR_EDITOR("MaterialAPI::getFloat: material %u does not exist.", static_cast<unsigned>(materialHandle));
-            return fallback;
-        }
-        return material->getFloatFieldValue(name, fallback);
+        const MaterialAsset *material = scriptMaterial(materialHandle);
+        return material != nullptr ? material->getFloatFieldValue(name, fallback) : fallback;
     }
 
     /// TEXTURE
@@ -728,7 +696,7 @@ namespace InternalCalls {
     ) {
         auto meshRef = AssetRef<RuntimeMeshAsset>(handle);
         if (!meshRef) {
-            LOG_ERROR_EDITOR("A script refers to mesh %u, which does not exist.", meshRef.getId());
+            logScriptMistake("A script refers to mesh %u, which does not exist.", static_cast<uint32_t>(handle));
             return;
         }
         uint32_t verticesSize = sizeof(Vertex) * verticesCount;
@@ -759,7 +727,10 @@ namespace InternalCalls {
             s_readIndices.clear();
             std::vector<ImportedMeshData> meshes;
             if (!assetHandler->readMeshData(AssetId(meshHandle), meshes)) {
-                LOG_ERROR_EDITOR("A script reads mesh %u, which is not a mesh asset of the project.", static_cast<unsigned>(meshHandle));
+                logScriptMistake(
+                    "A script reads mesh %u, which is not a mesh asset of the project.",
+                    static_cast<uint32_t>(meshHandle)
+                );
                 return false;
             }
             for (const ImportedMeshData &mesh : meshes) {
@@ -785,7 +756,10 @@ namespace InternalCalls {
 
     void mesh_Delete(Handle handle) {
         if (!s_scriptCreatedAssets.contains(handle)) {
-            LOG_ERROR_EDITOR("Mesh %u was not created by a script: a script deletes only the meshes it created.", handle);
+            logScriptMistake(
+                "Mesh %u was not created by a script: a script deletes only the meshes it created.",
+                static_cast<uint32_t>(handle)
+            );
             return;
         }
         s_scriptCreatedAssets.erase(handle);
@@ -815,14 +789,19 @@ namespace InternalCalls {
     void texture_UpdateRGBA8(Handle handle, const void *pixels, uint32_t sizeBytes) {
         auto textureRef = AssetRef<TextureAsset>(handle);
         if (!textureRef) {
-            LOG_ERROR_EDITOR("A script refers to texture %u, which does not exist.", handle);
+            logScriptMistake("A script refers to texture %u, which does not exist.", static_cast<uint32_t>(handle));
             return;
         }
         const Size textureSize = textureRef->getSize();
         const uint32_t expectedBytes =
             static_cast<uint32_t>(textureSize.width) * static_cast<uint32_t>(textureSize.height) * 4;
         if (sizeBytes != expectedBytes) {
-            LOG_ERROR_EDITOR("Texture %u: the update has %u bytes, the texture takes %u.", handle, sizeBytes, expectedBytes);
+            logScriptMistake(
+                "Texture %u: the update has %u bytes, the texture takes %u.",
+                static_cast<uint32_t>(handle),
+                sizeBytes,
+                expectedBytes
+            );
             return;
         }
         Miren::updateTexture(textureRef->getMirenHandle(), Foundation::Memory::copying(pixels, sizeBytes));
@@ -830,7 +809,10 @@ namespace InternalCalls {
 
     void texture_Delete(Handle handle) {
         if (!s_scriptCreatedAssets.contains(handle)) {
-            LOG_ERROR_EDITOR("Texture %u was not created by a script: a script updates only the textures it created.", handle);
+            logScriptMistake(
+                "Texture %u was not created by a script: a script deletes only the textures it created.",
+                static_cast<uint32_t>(handle)
+            );
             return;
         }
         s_scriptCreatedAssets.erase(handle);
@@ -844,19 +826,16 @@ namespace InternalCalls {
         const void *table = registry.find(wanted, version);
         if (table != nullptr) { return table; }
         // The table is there in another version: the scripts were built with another SDK than the
-        // engine has, and every call of that API would do nothing in silence. Said once per bundle
-        // (the SDK side asks again and again while it has no table).
-        static std::unordered_set<std::string> s_reported;
+        // engine has, and every call of that API would do nothing in silence.
         for (const ScriptHostApiTable &other : registry.tables()) {
             if (other.name != wanted) { continue; }
-            const std::string key = other.name + ':' + std::to_string(version);
-            if (s_reported.insert(key).second) {
-                LOG_ERROR_EDITOR(
-                    "The scripts were built for the \"%s\" API of version %u, the engine has version %u: its calls do "
-                    "nothing until the scripts are built again.",
-                    other.name.c_str(), version, other.version
-                );
-            }
+            logScriptMistake(
+                "The scripts were built for the \"%s\" API of version %u, the engine has version %u: its calls do "
+                "nothing until the scripts are built again.",
+                other.name.c_str(),
+                version,
+                other.version
+            );
         }
         return nullptr;
     }

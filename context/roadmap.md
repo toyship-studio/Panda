@@ -56,8 +56,8 @@ Large directions that are still ahead. Finished work is one line with a pointer 
   API").
 - **The editor can be tested through its UI**: a view says what it is, shows and holds, the
   window is a tree of such elements, a control is named by a path instead of a point, and an
-  editor nobody sits at (`--unattended`) is driven through its MCP server by a test that lives
-  outside this repository (`context/pandaui.md`, "Elements: what a UI test sees";
+  editor nobody sits at (`--unattended`) is driven through its MCP server by a test of
+  `PandaTests` (`context/pandaui.md`, "Elements: what a UI test sees";
   `context/architecture.md`, "Editor: the MCP server").
 - **Worlds placed in worlds** (December 2026: the prefab format went): one kind of file, the
   world, with one root; any world is placed in another, an instance is a reference and what

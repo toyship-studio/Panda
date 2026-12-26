@@ -45,7 +45,9 @@ REGISTER_SCRIPT(MoveScript)
   mouse is the game's alone — its moves, buttons and wheel go to `Input` and never to the UI of
   the game (a locked cursor points at nothing); a game frees the cursor to let its menu be
   clicked. Fingers reach the UI either way. `onApplicationPause(true)` — the game is suspended (the window was
-  minimized; on a mobile platform it went to the background) and `false` when it resumes.
+  minimized; on a phone it went to the background) and `false` when it resumes.
+- Saving. A phone ends a game it holds in the background without another word: `shutdown` is not
+  called. Save what must not be lost as it changes, or in `onApplicationPause(true)` at the latest.
 - Physics runs with a fixed step (60 per second). `fixedUpdate` is called before every step, with
   the step length — zero, one or several times a frame: forces, impulses, motor targets, the
   character mover and everything that drives bodies belong there, and the transforms of bodies

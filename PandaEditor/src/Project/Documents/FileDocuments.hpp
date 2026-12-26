@@ -30,6 +30,9 @@ public:
     // The active world got another content: read from its file (opened into an untouched new
     // world, reloaded), the starter content, or another file (Save As).
     virtual void documentsDidLoadWorld() = 0;
+    // A world placed in the active one changed — saved in its tab, changed on disk, an Apply —
+    // and its instances followed: the same entities, other values in them.
+    virtual void documentsDidUpdateInstances() = 0;
     // A settings file and its store agree again — after a read (Reload, Don't Save, a revert) or
     // after Save: the editor applies what follows (the editor scope; the shader features of the
     // project). The first read of a file is not reported: whoever opens it applies it.
@@ -154,7 +157,7 @@ public:
     // project.json of the project is read. The worlds come later (openWorlds), when the project is
     // ready for them: the modules, the asset registry, the script build.
     void openProject(const path_t &projectPath);
-    // The worlds of the session, else the start world of the project, else none.
+    // The worlds of the session, or none.
     void openWorlds(const ProjectSession &session);
     // The open worlds with the camera in each, for the session of the project.
     ProjectSession session();

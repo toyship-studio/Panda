@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 // The only translation units of the engine that see miniaudio are this one and the clip probe:
 // the public headers of the module carry no ma_* type (context/audio.md), so the backend can be
@@ -88,6 +89,7 @@ struct AudioEngine::Impl final {
     struct CachedClip final {
         std::shared_ptr<const AudioClipAsset::Bytes> bytes;
         std::string name;
+        std::vector<float> frames; // the PCM of a clip decoded once: what its voices read
     };
 
     ma_context nullContext{};
@@ -147,7 +149,7 @@ struct AudioEngine::Impl final {
         for (Voice &voice : voices) {
             if (voice.used) { release(voice); }
         }
-        for (auto &entry : cache) { ma_resource_manager_unregister_data(ma_engine_get_resource_manager(&engine), entry.second.name.c_str()); }
+        for (auto &entry : cache) { unregisterClip(entry.second); }
         cache.clear();
         for (size_t i = 1; i < BUS_NAMES.size(); ++i) { ma_sound_group_uninit(&groups[i]); }
         ma_engine_uninit(&engine);
@@ -218,10 +220,49 @@ struct AudioEngine::Impl final {
         CachedClip entry;
         entry.bytes = clip.bytes();
         entry.name = clipName(key);
-        ma_resource_manager_register_encoded_data(
-            ma_engine_get_resource_manager(&engine), entry.name.c_str(), entry.bytes->data(), entry.bytes->size()
-        );
+        if (isDecodedOnce(clip.info())) { entry.frames = decode(clip); }
+        ma_resource_manager *manager = ma_engine_get_resource_manager(&engine);
+        if (entry.frames.empty()) {
+            // Encoded: every voice of the clip decodes it for itself, while it plays.
+            ma_resource_manager_register_encoded_data(
+                manager, entry.name.c_str(), entry.bytes->data(), entry.bytes->size()
+            );
+        } else {
+            const ma_uint32 channels = clip.info().channels;
+            ma_resource_manager_register_decoded_data(
+                manager,
+                entry.name.c_str(),
+                entry.frames.data(),
+                entry.frames.size() / channels,
+                ma_format_f32,
+                channels,
+                ma_engine_get_sample_rate(&engine)
+            );
+        }
         return cache.emplace(key, std::move(entry)).first->second;
+    }
+
+    void unregisterClip(const CachedClip &clip) {
+        ma_resource_manager_unregister_data(ma_engine_get_resource_manager(&engine), clip.name.c_str());
+    }
+
+    // The PCM of a whole clip in the format the mixer works in, with the channels of the file (the
+    // spatializer places a mono clip).
+    std::vector<float> decode(const AudioClipAsset &clip) {
+        const ma_uint32 channels = clip.info().channels;
+        const ma_decoder_config format =
+            ma_decoder_config_init(ma_format_f32, channels, ma_engine_get_sample_rate(&engine));
+        ma_decoder decoder;
+        if (ma_decoder_init_memory(clip.bytes()->data(), clip.bytes()->size(), &format, &decoder) != MA_SUCCESS) {
+            return {};
+        }
+        ma_uint64 count = 0;
+        ma_decoder_get_length_in_pcm_frames(&decoder, &count);
+        std::vector<float> frames(static_cast<size_t>(count) * channels);
+        ma_decoder_read_pcm_frames(&decoder, frames.data(), count, &count);
+        ma_decoder_uninit(&decoder);
+        frames.resize(static_cast<size_t>(count) * channels);
+        return frames;
     }
 
     void applyParams(Voice &voice, const VoiceParams &params) {
@@ -260,7 +301,7 @@ struct AudioEngine::Impl final {
                 }
             }
             if (!held && !playing) {
-                ma_resource_manager_unregister_data(ma_engine_get_resource_manager(&engine), it->second.name.c_str());
+                unregisterClip(it->second);
                 it = cache.erase(it);
             } else {
                 ++it;
@@ -268,6 +309,10 @@ struct AudioEngine::Impl final {
         }
     }
 };
+
+bool AudioEngine::isDecodedOnce(const AudioClipInfo &clip) {
+    return clip.frameCount > 0 && clip.durationSeconds() < DECODE_IN_MEMORY_SECONDS;
+}
 
 AudioEngine *AudioEngine::instance() {
     return s_instance;
@@ -305,9 +350,7 @@ VoiceHandle AudioEngine::play(const AudioClipAsset &clip, const VoiceParams &par
     Impl::Voice *voice = m_impl->acquire();
     if (voice == nullptr) { return {}; } // every voice is a loop: nothing to steal
     const Impl::CachedClip &cached = m_impl->registerClip(clip);
-    ma_uint32 flags = 0;
-    if (clip.info().durationSeconds() < DECODE_IN_MEMORY_SECONDS) { flags |= MA_SOUND_FLAG_DECODE; }
-    if (!params.spatial) { flags |= MA_SOUND_FLAG_NO_SPATIALIZATION; }
+    const ma_uint32 flags = params.spatial ? 0 : MA_SOUND_FLAG_NO_SPATIALIZATION;
     const ma_result result = ma_sound_init_from_file(
         &m_impl->engine, cached.name.c_str(), flags, m_impl->groupOf(params.bus), nullptr, &voice->sound
     );

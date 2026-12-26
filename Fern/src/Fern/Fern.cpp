@@ -17,6 +17,7 @@ namespace Fern {
 
 static PlatformSystem *s_system = nullptr;
 static FrameCallback s_frameCallback = nullptr;
+static EventsCallback s_eventsCallback = nullptr;
 static void *s_frameCallbackUserData = nullptr;
 
 void initialize() {
@@ -74,19 +75,23 @@ void waitEvents(double timeoutSeconds) {
     s_system->waitEvents(timeoutSeconds > 0.0 ? timeoutSeconds : 0.0);
 }
 
-void setFrameCallback(FrameCallback callback, void *userData) {
-    s_frameCallback = callback;
+void setFrameCallback(FrameCallback frame, EventsCallback events, void *userData) {
+    s_frameCallback = frame;
+    s_eventsCallback = events;
     s_frameCallbackUserData = userData;
 }
 
 void clearFrameCallback() {
-    s_frameCallback = nullptr;
-    s_frameCallbackUserData = nullptr;
+    setFrameCallback(nullptr, nullptr, nullptr);
 }
 
 void dispatchFrame(double deltaTime) {
     if (!s_frameCallback) { return; }
     s_frameCallback(deltaTime, s_frameCallbackUserData);
+}
+
+void dispatchEvents() {
+    if (s_eventsCallback) { s_eventsCallback(s_frameCallbackUserData); }
 }
 
 Vec2 getCursorPosition() {

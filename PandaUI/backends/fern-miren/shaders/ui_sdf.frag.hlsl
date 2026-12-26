@@ -66,6 +66,10 @@ float4 main(PSInput input) : SV_Target0 {
         float outer = clamp(0.5 - d / aa, 0.0, 1.0);
         float inner = clamp(0.5 - (d + border) / aa, 0.0, 1.0);
         alpha = outer - inner;
+    } else if (border < 0.0) {
+        // A shadow: whole under the shape, thinning to nothing -border away from its edge.
+        float away = clamp(d / -border, 0.0, 1.0);
+        alpha = (1.0 - away) * (1.0 - away) * (1.0 + 1.5 * away);
     } else {
         alpha = clamp(0.5 - d / aa, 0.0, 1.0);
     }

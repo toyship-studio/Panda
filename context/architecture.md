@@ -29,6 +29,12 @@ and background jobs (`PandaAsync`).
   (the OS swallows them), on macOS a modifier release the window never saw (Cmd+Shift+4, Cmd+Tab)
   is posted by the next event; `Panda::Input` also drops its buttons and touches on the loss
   (`Input::releaseAll`).
+  The system may hold the application in a loop of its own: an open menu, a window dragged by its
+  edge. The events wait in the queue meanwhile, all of them (`Foundation::CommandBuffer` grows), and
+  are read when the loop of the application goes on. On macOS a request to quit closes an open menu,
+  or it would wait as long as the menu does; and every entry of the layer has an autorelease pool of
+  its own — there is no `[NSApp run]` to give one, and what is autoreleased without a pool lives for
+  ever: a former menu bar goes on answering clicks.
   `Fern::FileWatcher` (`Fern/Files/FileWatcher.hpp`) watches folders with everything under
   them, and single files, and tells which paths changed. The system reports on a thread of its
   own and the changes wait in the watcher until its owner takes them (`take`) on its own
@@ -198,29 +204,30 @@ and background jobs (`PandaAsync`).
   of the last session (`ProjectSession`: the worlds that were open, in tab order, with the pose
   of the editor camera in each and the way it is controlled there, the one that was active, where
   Play starts the game, and what the Export window was last
-  set to) is `.Panda/session.json`, outside version control. A project opens the worlds of its
-  session and nothing else: a session that names none — the last tab was closed — or no session
-  at all (a fresh checkout) opens the editor with no world. A new project comes with a session
-  that names its world (`ProjectCreator` writes it). An entry without a camera gets the camera
-  of a new world. The editor's own files are in the user data directory
-  (`SystemTools::userDataDirectory()`): `settings.json`, the editor scope (`viewport`,
-  `appearance`, the sections of modules), written on every change, and `session.json` (recent
-  projects, the window, the dock layout: the panels and their docks, the split weights, the active
-  tab of every dock including the center, the open tabs of assets and of the documents of the
-  registry, what the world tab shows beside its middle and the dock that had the keyboard focus —
-  restored after the tabs are reopened, since each one selects itself as it opens; a layout saved
-  for another model of the window — `DockLayoutState::MODEL` — is not applied, the window opens
-  with the defaults).
+  set to) is `.Panda/session.json`, outside version control. A project with no session yet — a new
+  one, a fresh checkout — opens its start world; from then on it opens the worlds of its session
+  and nothing else, and a session that names none (the last tab was closed) opens the editor with
+  no world. An entry without a camera gets the camera of a new world. The editor's own files are
+  in the user data directory (`SystemTools::userDataDirectory()`): `settings.json`, the editor
+  scope (`viewport`, `appearance`, the sections of modules), written on every change, and
+  `session.json` (recent projects, the window, the dock layout: the panels and their docks, the
+  split weights, the active tab of every dock including the center, the open tabs of assets and
+  of the documents of the registry, what the world tab shows beside its middle and the dock that
+  had the keyboard focus — restored after the tabs are reopened, since each one selects itself as
+  it opens; a layout saved for another model of the window — `DockLayoutState::MODEL` — is not
+  applied, the window opens with the defaults).
   The stores (`TypeContext`) of both scopes are file documents (`SettingsFile`, below); they
   read and write their files with `SettingsMapper`. `ProjectLoader` is the life of the project:
   opening, creating and closing it, its modules, its script build, its shader features and the
   two sessions. Before the project leaves — a switch to another project or Close Project, both
   through `ProjectLoader::releaseOpenedProject` — the loader tells the application
   (`ProjectLoaderOutput::loaderWillCloseProject`), and everything that holds an asset of the
-  project lets go while the registry is still there: the game stops, the selection is cleared,
-  the asset tabs close, the Settings window closes, the previews are dropped. After
-  that the documents and the registry are closed. A reference kept across this point names an
-  asset the next project does not have.
+  project lets go while the registry is still there: the game stops, the build that runs is
+  forgotten (`ProjectBuilds::projectWillClose`), the selection is cleared, the asset tabs close,
+  the Settings window closes, the previews are dropped. After that the worlds go, then the
+  scripts (`ScriptEngine::terminate`: the library is of the project, and a loaded one would take
+  the fields of the next project's worlds for fields that are gone), then the registry of the
+  assets. A reference kept across this point names an asset the next project does not have.
 - **The assets of a project are the files of its `Assets` folder**
   (`AssetHandlerEditor::ASSETS_FOLDER`): the registry is built from that tree, the Content Browser
   shows it. What lies elsewhere in the project — the scripts, the Export project and what it
@@ -269,10 +276,10 @@ The reference implementation is `PandaEditor/src/UI/`. There are three layers:
   family installed on the machine (`Fern::Fonts`, the catalog of the system font folders), the
   bundled Inter Display and JetBrains Mono by default; a glyph the chosen face lacks is drawn from
   the bundled one (the fallback chain of `FontAtlas`: an atlas holds Latin, Cyrillic, general
-  punctuation, a list of UI symbols — arrows, key glyphs, ■ ▶ ●, ★ ☆, ✓ ✗ — and the narrow
-  no-break space, and stores no glyph for a codepoint the face does not have, so the chain is
-  reached instead of a box; a no-break space is the exception, a face without one keeps its own
-  space for it — `context/pandaui.md`, "Structure"), the size scales every text through
+  punctuation, a list of UI symbols — arrows, key glyphs, the minus sign, ■ ▶ ●, ★ ☆, ✓ ✗ — and
+  the narrow no-break space, and stores no glyph for a codepoint the face does not have, so the
+  chain is reached instead of a box; a no-break space is the exception, a face without one keeps
+  its own space for it — `context/pandaui.md`, "Structure"), the size scales every text through
   `Context::textScale`, and a change re-measures the tree like a theme change
   (`Context::fontsChanged`). A font of the project is an asset (`FontAsset`): the font tab draws it
   with an atlas of its own (`EditorHost::assetFont`), games take it through `Bamboo::UI::font`
@@ -457,7 +464,8 @@ the project from its file). Opening a world (`openWorld`) adds it next
 to the open ones and drops nothing, so there is no unsaved-changes question. `newWorld` adds a
 world with the starter content (not an edit: the world is clean until it is touched);
 `closeWorld` drops one — its neighbor becomes the active one, and after the last world none
-is. A project opens with the worlds of its session, and with none when the session names none.
+is. A project opens with the worlds of its session, and with none when the session names none; one
+with no session yet opens with its start world.
 With no world open the center of the editor is empty but for a quiet "+" (New World, the
 panels), Play is off, and the panels have no world to read
 (`EditorController::setActiveWorld(nullptr)`); the engine side of the editor points at an empty
@@ -1100,21 +1108,19 @@ popup and modal" in `context/pandaui.md`). The rule for choosing one in the edit
   project given on the command line (or the last one) has opened: it starts from the editor
   lines of `Foundation::LogHistory`, so what the opening of the project reported is the first
   thing it shows.
-- **A button always does something.** Play is enabled whenever the world is edited: without the
-  scripts of the project (a new project, never built) it says what is missing and offers the
-  build, which loads the scripts when it is done (`toolbarDidTapPlay`). A project whose
-  scripts are not built is not an error at open — one warning says where to build them
-  (`ProjectLoader::reloadScriptsDll`).
-- **Play plays the scripts as they are written.** When a source of the scripts (`src/`, their
-  `CMakeLists.txt`) or the SDK they are built against (its script library, the Bamboo headers: an
-  update of the editor, a build of the engine — the embedded SDK keeps the times of what did not
-  change, `cmake/sync_panda_sdk.cmake`) was written after the library was built
-  (`ProjectLoader::isScriptsBuildBehind`), or another version of the editor built it
-  (`ProjectBuilds::isScriptsBuildBehind`; "Editor: builds of the project"),
-  Play — the toolbar, F5, the `play` tool — builds them first and the game starts when the build
-  is done, as an IDE builds before it runs (`EditorLayer::buildBeforePlay`); the CMake panel shows
-  the build. A build that fails starts nothing: the user is asked whether the last build will do
-  (Play Last Build, what Visual Studio asks), an agent gets the error with the log.
+- **A button always does something.** Play is enabled whenever the world is edited.
+- **Play plays the scripts as they are written.** When they were never built (a new project, a
+  fresh clone: no error at open, one line of the log says that Play builds them), when a source
+  of the scripts (`src/`, their `CMakeLists.txt`) or the SDK they are built against (its script
+  library, the Bamboo headers: an update of the editor, a build of the engine — the embedded SDK
+  keeps the times of what did not change, `cmake/sync_panda_sdk.cmake`) was written after the
+  library was built (`ProjectLoader::isScriptsBuildBehind`), or another version of the editor
+  built it (`ProjectBuilds::isScriptsBuildBehind`; "Editor: builds of the project"), Play — the
+  toolbar, F5, the `play` tool — builds them first and the game starts when the build is done, as
+  an IDE builds before it runs (`EditorLayer::buildBeforePlay`); a build of the scripts that runs
+  already is waited for; the CMake panel shows the build. A build that fails starts nothing: the
+  user is asked whether the last build will do (Play Last Build, what Visual Studio asks), when
+  there is one, an agent gets the error with the log.
 - **Where Play starts.** Play is one button with a menu next to it (the chevron of the capsule,
   id `playFrom`; Visual Studio's and Xcode's run button): **Play This World** — a copy of the
   world on screen, the default — and **Play from Start World** — a copy of the start world of
@@ -1433,8 +1439,11 @@ keeps its time, and a build recompiles only what a changed header reaches.
   `invokeApplicationPauseAtScript` to `ScriptPluginApi` (`Script::onApplicationFocus` /
   `onApplicationPause`): the editor fires the focus with the input of the Game
   (`PlaySession::updateInput`), the runtime with the focus of the window; the pause comes from
-  the window being minimized (`Fern` `WindowMinimized` / `WindowRestored`) and later from the
-  background of a mobile platform. v38 appended `world_Instantiate` to `ScriptHostApi`
+  the window being minimized (`Fern` `WindowMinimized` / `WindowRestored`). An iOS application
+  says both of itself (`SceneDelegate.mm`): active — it has the focus; in the background — it is
+  minimized, and since no frame comes there, the event is given to the application at once
+  (`Fern::dispatchEvents`), before the system holds the process. v38 appended `world_Instantiate`
+  to `ScriptHostApi`
   (`WorldAPI::instantiate`): a copy of what a handle names — a duplicate of an entity of the
   world, or a new instance of the world whose asset id the handle is (`instantiate(WorldHandle,
   …)` of the SDK). v39 appended
@@ -1449,10 +1458,13 @@ keeps its time, and a build recompiles only what a changed header reaches.
   with, its own or its parent's).
 - Binding is direct: `InnerScriptHook` (the engine-side implementation,
   `Panda/src/Panda/ScriptEngine/InnerScriptHook.cpp`) and `OuterScriptHook` (the SDK-side host
-  binding, `PandaSDK/src/Panda/OuterScriptHook.cpp`), with no hidden architecture. Every entity
-  call is guarded by `resolveScriptEntity`: a stale handle gives an invalid `Entity`, one error
-  per id in the console and a no-op call. The helper is public (`InnerScriptHook.hpp`) and is used
-  by the contribution tables as well.
+  binding, `PandaSDK/src/Panda/OuterScriptHook.cpp`), with no hidden architecture. **A mistake of a
+  script never takes the engine down**: a call about an entity that is gone, a component the
+  entity does not have, a material, a mesh or a texture that does not exist, a field a material
+  does not have does nothing and answers zeros, and the log says it — once in a run of the game,
+  for such a call often comes every frame (`logScriptMistake`). An entity is resolved by
+  `resolveScriptEntity`, alone or with the component the call is about. The helpers are public
+  (`InnerScriptHook.hpp`) and are used by the contribution tables as well.
 - Named contribution tables: `ScriptHostApi::hostApiTable_Find(name, version)` looks in
   `Extensions::scriptHostApis` (`ScriptHostApiTable {name, version, table}`; the version must match
   exactly, `nullptr` means there is no such contribution). A module extends scripting without
@@ -1942,7 +1954,9 @@ second way to do what a text file already does. The user-facing page is
   test code in it. A test starts the editor on a copy of a project (`--unattended`, `--user-data`
   and `--mcp` below), uses it by paths, and checks what the editor shows (the elements) and what
   it writes (the files of the copy: the contract of a project is its files). The tests and what
-  runs them live with the project they run on, outside this repository.
+  runs them live with the project they run on, in the repository of the tests
+  (`PandaTests/EditorUITest`, checked out next to this one; its `Tests/README.md` is how a test is
+  written).
 - `focus` tells the editor that it is the application in front, or behind — what the disk
   watch follows ("Editor: reload from disk", above). The window of an unattended editor does
   not decide it (nobody is at the screen), so a test says when the user comes back; `status`
