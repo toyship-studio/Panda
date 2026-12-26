@@ -191,12 +191,14 @@ Workflows in the engine repository:
   the Windows and Ubuntu runners have none, so they build only). Dependencies are cached (shader
   tools through `scripts/fetch_shader_tools`); the Linux job installs the packages of the README.
 - `languages.yml` (pull requests and main, when PandaUI, the SDK, the modules or the build
-  changed): the languages of a project (`context/bindings.md`). `PandaUI/bindings/check.py` on
-  macOS and on Linux — a signature without a rule stops it by its name —, and on macOS
-  (`macos-26`: Xcode 26 has the Swift of the modules) the SDK packaged with every language. The
-  same package on Windows is built by the button alone until it has passed once: nothing of the
-  languages was built by MSVC yet. What only the engine shows — the scripts of a language in Play
-  and in an exported game — needs an editor with a window and stays with a developer machine.
+  changed): the languages of a project (`context/bindings.md`). `PandaUI/bindings/check.py` — a
+  signature without a rule stops it by its name — runs whole on Linux, where the example in Swift
+  opens its window on a virtual screen with the software OpenGL of Mesa, and on macOS without
+  `screen`: the Macs of GitHub have no OpenGL. On macOS (`macos-26`: Xcode 26 has the Swift of the
+  modules) the SDK is packaged with every language too. The same package on Windows is built by
+  the button alone until it has passed once: nothing of the languages was built by MSVC yet. What
+  only the engine shows — the scripts of a language in Play and in an exported game — needs an
+  editor with a window and stays with a developer machine.
 - `release.yml` (run by hand for `preview`; later by a tag `vX.Y.Z` for `stable`): three build
   jobs and a publish job. The work is in `scripts/release/`, so every step also runs on a
   developer machine:

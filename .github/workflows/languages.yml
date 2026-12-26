@@ -46,8 +46,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check the bindings of PandaUI
-        # The rules, the generators, the C ABI, Swift and Rust; the last check opens a window.
-        run: python3 PandaUI/bindings/check.py --work "$RUNNER_TEMP/bindings"
+        # The rules, the generators, the C ABI, Swift and Rust. Without `screen`: it draws in a window
+        # with OpenGL, which the Macs of GitHub have none of. The job of Linux has all the checks.
+        run: python3 PandaUI/bindings/check.py --work "$RUNNER_TEMP/bindings" --only modes header client generator rust property diagnostic
       - name: Cache the shader tools
         uses: actions/cache@v4
         with:
@@ -96,9 +97,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install the system packages
+        # X11 and GL for the window of the example in Swift, and a virtual screen to open it on: its
+        # OpenGL is the software one of Mesa. Swift and cargo are those of the runner.
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential clang cmake ninja-build
+          sudo apt-get install -y --no-install-recommends build-essential clang cmake ninja-build \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev libgl1-mesa-dev \
+            libgl1-mesa-dri xvfb xauth
       - name: Check the bindings of PandaUI
-        # Without `screen`, which opens a window, and `property`, which compiles Swift.
-        run: python3 PandaUI/bindings/check.py --work "$RUNNER_TEMP/bindings" --only modes header client generator rust diagnostic
+        run: xvfb-run -a python3 PandaUI/bindings/check.py --work "$RUNNER_TEMP/bindings"

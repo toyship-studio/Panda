@@ -255,9 +255,10 @@ is left without a part of the API because nobody remembered it. What a change as
   `PANDA_SDK_LANGUAGES` reads no rule, so a header nobody named and a signature without a rule
   are found by the first build with the languages: the job `Languages` of CI
   (`.github/workflows/languages.yml`), which runs for a change of what the languages are made
-  of. On macOS it checks the bindings of PandaUI and packages the SDK with every language, on
-  Linux it checks the bindings without Swift. Started by hand it packages the SDK with every
-  language on Windows too, by MSVC: that job joins the changes when it has passed once.
+  of. On Linux it runs every check of the bindings of PandaUI, on macOS all but the one that
+  draws with OpenGL, and there it packages the SDK with every language. Started by hand it
+  packages the SDK with every language on Windows too, by MSVC: that job joins the changes when
+  it has passed once.
 - The rules are read in seconds, and without the compiler of any language: in a tree
   configured with `-DPANDA_SDK_LANGUAGES=c` — Python and Clang, nothing else —
   `cmake --build <tree> --target BambooApiDescription` writes the two descriptions from the
