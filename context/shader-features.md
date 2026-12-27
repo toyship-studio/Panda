@@ -4,7 +4,8 @@ The contract of the standard shader data (November 2026). The lens is `context/v
 project enables exactly the graphics its game needs, and a feature that is off is not computed
 and not compiled into the shaders of the project. Related: `context/rendering.md` (the Miren
 input model, the shader toolchain, the generated blocks) and `context/lighting.md` (what the
-lighting features compute). The page for shader authors is `PandaSDK/docs/shaders.md`.
+lighting features compute). The pages for shader authors are
+`PandaSDK/docs/reference/shaders.md` and `budget.md` next to it.
 
 The set is the developer's decision about the game, made before its content: shaders and
 materials are written against it. It is static for a build and is not the player's quality
@@ -144,8 +145,7 @@ backend, each step by mtime; a changed set changes the expanded text and recompi
   runs reaches them when the project opens.
 - A feature added to the engine later is off for a project whose settings list the features
   explicitly, and on for a project without the section.
-- The floor of a frame is the same for every project (`PandaSDK/docs/shaders.md`, "From a phone
-  to a desktop"): two RGBA16F targets at the size of the screen — the emissive one is written
+- The floor of a frame is the same for every project: two RGBA16F targets at the size of the screen — the emissive one is written
   also when no bloom reads it — and the Tonemap pass; the fog, the bloom and the Tonemap are
   separate passes over the frame. Two levers a weak phone would want are not built: a scene
   drawn smaller than the screen (a render scale of the camera: the targets of `WorldView`

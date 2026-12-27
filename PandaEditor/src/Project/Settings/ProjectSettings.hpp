@@ -34,7 +34,7 @@ struct EditorCameraSettings : public Rain::Codable {
 // the order the file is written in); the modules add their sections to the same file through
 // the settings registry. Paths are relative to the project, with forward slashes.
 
-// "mcp": the MCP server of the editor for this project (App/EditorMcp, PandaSDK/docs/zed-and-agents.md):
+// "mcp": the MCP server of the editor for this project (Mcp/EditorMcp, PandaSDK/docs/reference/mcp.md):
 // an AI agent that works in the project folder looks at the editor and drives it through it. The
 // port is the one the client configuration of the project names (`.mcp.json`:
 // http://127.0.0.1:<port>/mcp), so it lives with the project; two projects open at once need

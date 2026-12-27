@@ -67,8 +67,19 @@ files stay the way to change the project; the tools are for what a file cannot d
   tells what was taken.
 - Build the scripts yourself (see "Building scripts") — the editor picks up the fresh library.
 - New asset files are registered by the editor; do not edit `.pmeta` sidecars by hand.
-- Detailed formats: `docs/` in the PandaSDK package (`world-format.md`, `instances.md`, `assets.md`,
-  `scripting.md`, `ui.md` — the interface of the game —, `export.md`, `zed-and-agents.md`).
+- Detailed formats: one short page each, in `docs/reference/` of the PandaSDK package.
+
+| About | Page |
+|---|---|
+| a world, its components | `world-file.md`, `components.md`, `physics.md` |
+| a world placed in a world | `placed-worlds.md` |
+| an asset, a material, a glTF model | `assets.md`, `materials.md`, `gltf.md` |
+| a shader, a sky, particles | `shaders.md`, `shader-includes.md`, `sky-shaders.md`, `particle-shaders.md` |
+| scripts, their fields, the API, the network | `scripts.md`, `fields.md`, `api.md`, `net.md` |
+| the interface of the game | `interface.md`, `own-view.md`, `look.md` |
+| the project, what a frame costs | `project.md`, `budget.md` |
+| the exported game | `export.md`, `export-check.md` |
+| the tools of the editor | `mcp.md` |
 
 ## Editing a world (`.world`)
 
@@ -97,7 +108,7 @@ never beside it. Minimal entity:
   the root of the world, and a file has one (a file with several is read with a root made for
   them, and the editor reports it). The positions of children are in the parent's local space.
 - Optional components (camera, light, meshes, physics...) are just keys next to the others; the
-  full list and the exact fields are in `world-format.md`. For an unfamiliar component, build it
+  full list and the exact fields are in `components.md`. For an unfamiliar component, build it
   once in the editor, save the world and use the JSON as a sample.
 - References to assets (mesh, texture, world) are ids from the assets' `.pmeta` sidecars
   (`<file>.pmeta` next to the asset file, key `id`).
@@ -134,13 +145,12 @@ another with one entry in `entities`:
   instance alone — to give it to every instance, put it into the placed world's file.
 - The other entities of an instance have no ids in the file: they are derived from the id of
   the instance and the id in the placed world (the formula and the rest of the format:
-  `world-format.md`, "Worlds placed in worlds"; the workflow: `instances.md`).
+  `placed-worlds.md`).
 - A script takes a world in a field of the type world (`"type": 5`) and places it with
   `instantiate` of `WorldAPI`, or goes to it with its `load`.
 - Many copies that need not live — a swarm, a forest — are not instances: the `world` of a
   `particleEmitterComponent` makes every particle the meshes of the world, and a tree layer of
-  a terrain takes a world for its trees, colliders included (`instances.md`, "Many copies
-  without entities").
+  a terrain takes a world for its trees, colliders included (`placed-worlds.md`).
 
 ## Script fields in a world
 
@@ -193,7 +203,7 @@ place:
   asset id of another material): it takes from it every field it does not list, so its file
   lists only its own values.
 - The sky of a world is a material as well: `skyComponent.material` names it, and its shader is
-  a sky shader (`#include "panda/sky.hlsli"`; PandaSDK `docs/shaders.md`, "Sky shaders") — it
+  a sky shader (`#include "panda/sky.hlsli"`; `sky-shaders.md`) — it
   draws the sky and, from the same light, the light of the sky in the world. The project's own
   sky is `Assets/Sky`: a gradient that follows the sun; change the fields of `sky.mat` or its
   shader freely. A photograph of the sky is a material of the built-in shader Sky Picture (2):
@@ -216,7 +226,8 @@ and the cook names it in a warning. So:
 ## Building scripts
 
 1. Edit the code (the script skeleton and its fields in ___LANGUAGE_TITLE___:
-   `Scripts/___PROJECTNAME___/AGENTS.md`; what a script and a field are: `scripting.md`).
+   `Scripts/___PROJECTNAME___/AGENTS.md`; what a script and a field are: `scripts.md`,
+   `fields.md`).
 2. Build. With the editor running, call its `build` tool: it answers with the output of cmake —
    the compiler errors are there — and the editor loads the library when the build succeeded
    and updates `.Panda/scripts-manifest.json`. After a source file was added, `build` with

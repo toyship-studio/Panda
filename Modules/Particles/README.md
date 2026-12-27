@@ -11,9 +11,9 @@ leave a trail) or in the emitter's space.
 A particle is a quad drawn with the material of the emitter. Without one it is the module's
 particle material: unlit, its texture × the colors of the emitter, blended (a material of the
 project on the template "Particle" gives the same look with a texture). Any material whose
-shader computes particles will do: a particle shader of the project (`PandaSDK/docs/shaders.md`,
-"Particle shaders") moves its particles its own way and gives them its own look, and a lit
-template of the engine makes lit quads that cast shadows. `orientation` turns a particle facing
+shader computes particles will do: a particle shader of the project
+(`PandaSDK/docs/reference/particle-shaders.md`) moves its particles its own way and gives them its own
+look, and a lit template of the engine makes lit quads that cast shadows. `orientation` turns a particle facing
 the camera (the default), along its flight, by a turn of its own that spins, or as the emitter
 stands.
 

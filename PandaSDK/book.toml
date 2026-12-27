@@ -1,12 +1,56 @@
-# The documentation book (mdBook): the pages of docs/ as they ship inside the SDK package.
-# `mdbook build PandaSDK` writes the site into bin/docs; docs.yml publishes it.
+# The documentation book (mdBook): the pages of docs/ as they ship inside the SDK package, in the
+# look of pandaengine.dev (theme/). `mdbook build PandaSDK` writes the site into bin/docs; docs.yml
+# publishes it.
 # Chapter files of a folder are index.md, not README.md: mdBook renders README.md as index.html but
 # leaves links to README.md pointing at a README.html that does not exist (the 404 of 2026-10-27).
 [book]
 title = "Panda"
+description = "Panda, a lightweight game engine: from a new project to an exported game, in short pages."
 language = "en"
 src = "docs"
 
 [build]
 build-dir = "../bin/docs"
 create-missing = false
+
+[output.html]
+theme = "theme"
+no-section-label = true
+copy-fonts = false
+input-404 = ""
+
+[output.html.fold]
+enable = true
+
+[output.html.print]
+enable = false
+
+[output.html.playground]
+runnable = false
+copyable = false
+
+[output.html.search]
+limit-results = 12
+teaser-word-count = 14
+boost-title = 3
+heading-split-level = 2
+
+# The addresses of the pages before December 2026, when the book was cut into short ones.
+[output.html.redirect]
+"/sdk-overview.html" = "index.html"
+"/editor.html" = "start/editor.html"
+"/scripting.html" = "reference/scripts.html"
+"/scripting-c.html" = "reference/languages/c.html"
+"/scripting-swift.html" = "reference/languages/swift.html"
+"/scripting-rust.html" = "reference/languages/rust.html"
+"/scripting-zig.html" = "reference/languages/zig.html"
+"/net.html" = "reference/net.html"
+"/ui.html" = "reference/interface.html"
+"/assets.html" = "reference/assets.html"
+"/shaders.html" = "reference/shaders.html"
+"/world-format.html" = "reference/world-file.html"
+"/instances.html" = "reference/placed-worlds.html"
+"/export.html" = "reference/export.html"
+"/zed-and-agents.html" = "guide/agents.html"
+"/modules/checklist.html" = "build-and-test.html"
+"/modules/samples.html" = "index.html"

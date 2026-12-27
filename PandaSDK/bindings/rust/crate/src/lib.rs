@@ -28,10 +28,11 @@
 //! scripts![Rotator];
 //! ```
 //!
-//! What a script and a field are is said once, for every language, in `docs/scripting.md` of
-//! the SDK; how they are written in Rust — in `docs/scripting-rust.md`. The API itself is the
-//! module the build of the bindings writes from the description of the engine's API
-//! (`generated.rs`, next to this file): the names are those of the C++ API in the case of Rust —
+//! What a script and a field are is said once, for every language, in `docs/reference/scripts.md`
+//! and `fields.md` of the SDK; how they are written in Rust — in `docs/reference/languages/rust.md`.
+//! The API itself is the module the build of the bindings writes from the description of the
+//! engine's API (`generated.rs`, next to this file): the names are those of the C++ API in the
+//! case of Rust —
 //! `Bamboo::Input::isKeyPressed(Key::SPACE)` is `Input::is_key_pressed(Key::Space)`.
 //!
 //! The engine calls a script on the main thread, and the API is called there. A call the engine

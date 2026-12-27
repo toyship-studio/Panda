@@ -2,9 +2,9 @@
 
 The scripts of the game are Rust: the crate of this folder (`Cargo.toml`, `src/`), built by
 cargo with the crates of the PandaSDK — `bamboo` (the game API, scripts and their fields) and
-`pandaui` (the interface of the game). What a script and a field are, when each method is called
-and what the inspector does with a field: PandaSDK `docs/scripting.md`; how all of it is written
-in Rust: `docs/scripting-rust.md`.
+`pandaui` (the interface of the game). How all of it is written in Rust: PandaSDK
+`docs/reference/languages/rust.md`; when each method is called and what a field may be:
+`docs/reference/scripts.md` and `fields.md`.
 
 ```rust
 use bamboo::*;
@@ -47,7 +47,7 @@ impl Script for MoveScript {
   names and what they mean are those of UIKit, in the case of Rust (`view.set_alpha(0.5)`). The
   root view is given to the window in `start` and taken back in `shutdown`:
   `Window::main().set_root_view(Some(&view))`. It needs the line of `pandaui` in `Cargo.toml`.
-  PandaSDK `docs/ui.md`, and "The interface" in `docs/scripting-rust.md`.
+  PandaSDK `docs/reference/interface.md`.
 - A panic inside a method of a script does not stop the game: the log names the method and the
   place, and the method is left.
 - `sdk/` holds the crates of the PandaSDK the project is built with: the build writes it anew,

@@ -259,7 +259,7 @@ expensive connection without asking.
 - **The engine core.** Nothing. `Panda` and `PandaRuntime` create no client; the editor's client
   runs on the engine scheduler, which `Application::tick` pumps.
 - **Games.** `Bamboo::Net` (`PandaSDK/include/Bamboo/Net.hpp`, `PandaSDK/src/Bamboo/Net.cpp`;
-  the page `PandaSDK/docs/net.md`): a thin layer over `Fern::Net` inside the script bundle, in the
+  the page `PandaSDK/docs/reference/net.md`): a thin layer over `Fern::Net` inside the script bundle, in the
   manner of `Bamboo::Async`, which uses the Fern types as they are (`Request`, `Response`,
   `Address`, `Datagram`, `Error`). Three doors, named after what the user needs: `Http` (`get`,
   `post`, `send`, `download`, `cancelAll`, `setUserAgent`), `TcpConnection::connect` and
@@ -308,7 +308,7 @@ expensive connection without asking.
 
 1. HTTP: done (section 3). Its first consumer is the editor updater.
 2. Sockets and `resolve` (section 5) and `Bamboo::Net` for HTTP, TCP and UDP with its page
-   `PandaSDK/docs/net.md` (section 7): done.
+   `PandaSDK/docs/reference/net.md` (section 7): done.
 3. WebSocket (section 4), then its door in `Bamboo::Net`.
 4. The state of the network (section 6).
 

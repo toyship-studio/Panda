@@ -1,12 +1,8 @@
 #include "UI/Panels/ContentBrowserView.hpp"
 
-#include <PandaEditorKit/EditorExtensions.hpp>
-#include <PandaEditorKit/EditorHost.hpp>
-
-#include <Foundation/GraphicsAPI.hpp>
-
 #include "UI/EditorDialogs.hpp"
 #include "UI/EditorModelHelper.hpp"
+#include "UI/Panels/ContentBrowserCells.hpp"
 #include <PandaEditorKit/Widgets/Icons.hpp>
 #include <PandaEditorKit/Widgets/Typography.hpp>
 #include "UI/Widgets/SplitView.hpp"
@@ -62,15 +58,6 @@ namespace {
         return folder ? name : Panda::AssetHandlerEditor::splitName(name).first;
     }
 
-    // The look of a kind is its entry in the editor registry (EditorExtensions::assetKinds), for
-    // the kinds of the core and of the modules alike; a file of no kind is a gray generic file.
-    Color colorForType(const std::string &type, bool folder) {
-        if (folder) { return Color(0xC9A45FFF); }
-        if (const AssetKindUi *ui = editorExtensions().assetKinds.find(type)) { return ui->color; }
-        return Color(0x8A8A8AFF);
-    }
-
-    constexpr float PREVIEW_SIDE = 62.f;   // side of the square preview slot in a grid cell
     constexpr float TOOLBAR_HEIGHT = 34.f;
     constexpr float SEARCH_WIDTH = 200.f;  // the search field of the icons (the list gives it the row)
     constexpr float TOOL_BUTTON = 26.f;
@@ -83,21 +70,6 @@ namespace {
     constexpr float LIST_ROW_MAX = 72.f;
     constexpr float LIST_PICTURES_FROM = 30.f; // rows this tall show the picture of an asset
     constexpr float LIST_ROW_STEPS[] = {24.f, 32.f, 44.f, 56.f, 72.f}; // Zoom In / Zoom Out
-
-    const char *iconForType(const std::string &type, bool folder) {
-        if (folder) { return Ic::Folder; }
-        if (const AssetKindUi *ui = editorExtensions().assetKinds.find(type); ui && !ui->icon.empty()) {
-            return ui->icon.c_str();
-        }
-        return Ic::FileGeneric;
-    }
-
-    // The icon of a file: of its asset as the editor shows it everywhere (EditorHost::assetIcon:
-    // a world says what it is in the project), else of its kind.
-    const char *iconForFile(Panda::AssetId asset, const std::string &type) {
-        const char *icon = asset != Panda::AssetId(0) ? editorHost().assetIcon(asset) : nullptr;
-        return icon != nullptr ? icon : iconForType(type, false);
-    }
 
     bool isInside(const Panda::path_t &path, const Panda::path_t &folder) {
         const auto mismatch = std::mismatch(folder.begin(), folder.end(), path.begin(), path.end());
@@ -113,225 +85,6 @@ namespace {
         label->setCollapsed(true);
         return label;
     }
-
-    class FolderCell final : public Panel {
-    public:
-        FolderCell() {
-            setBackgroundColor(Color(0x00000000));
-            layout().setFlexDirection(FlexDirection::Row);
-            layout().setAlignItems(Align::Center);
-            layout().setGap(7.f);
-            addSubview(makeIcon(Ic::Folder, Ic::RowSize, Color(0xC9A45FFF)));
-            m_label = std::make_shared<Label>("");
-            m_label->setFont(Typo::Body);
-            addSubview(m_label);
-        }
-        void setText(const std::string &text) {
-            m_label->setText(text);
-        }
-
-    private:
-        std::shared_ptr<Label> m_label;
-    };
-
-    class AssetCell final : public Panel {
-    public:
-        AssetCell() {
-            setBackgroundColor(Color(0x00000000));
-            layout().setFlexDirection(FlexDirection::Column);
-            layout().setAlignItems(Align::Center);
-            layout().setJustifyContent(Justify::Start); // the previews of a row stand on one line
-            layout().setGap(5.f);
-            layout().setPadding(Edge::Horizontal, 4.f);
-            layout().setPadding(Edge::Top, 4.f);
-
-            m_preview = std::make_shared<Panel>();
-            m_preview->layout().setSize({PREVIEW_SIDE, PREVIEW_SIDE}); // square: thumbnails are letterboxed
-            m_preview->layout().setJustifyContent(Justify::Center);
-            m_preview->layout().setAlignItems(Align::Center);
-            m_preview->layer().setCornerRadius(Radius::md);
-            m_preview->layer().setBorderWidth(1.f);
-            m_icon = std::make_shared<ImageView>();
-            m_icon->setContentMode(ImageContentMode::ScaleAspectFit);
-            m_icon->setUserInteractionEnabled(false);
-            m_preview->addSubview(m_icon);
-            addSubview(m_preview);
-
-            m_label = std::make_shared<Label>("");
-            m_label->setFont(Typo::Item);
-            m_label->setTextRole(TextRole::Secondary);
-            m_label->setTextAlignment(TextAlignment::Center);
-            m_label->setNumberOfLines(2);
-            m_label->setClipsToBounds(true);
-            m_label->layout().setWidth(Length::percent(100.f));
-            addSubview(m_label);
-        }
-        // thumbnail (a thumbnail from an FBO, flipped) replaces the type icon when the handle is valid;
-        // an unregistered file gets a gray generic icon and a muted caption.
-        // broken — the asset's files are incomplete or unreadable (the Output panel says what is
-        // wrong): the frame of the preview turns red.
-        void bind(const std::string &name, const std::string &type, const char *icon, bool folder, bool registered,
-                  TextureHandle thumbnail, bool broken = false) {
-            const bool typed = folder || registered;
-            if (thumbnail.isValid()) {
-                m_icon->setImage(thumbnail);
-                m_icon->setFlippedVertical(Foundation::ACTIVE_GRAPHICS_TRAITS.originBottomLeft);
-                m_icon->setTintColor(Color(0xFFFFFFFF));
-                // The thumbnail is already square (fitted with margins) — it takes the whole slot.
-                m_icon->layout().setSize({PREVIEW_SIDE, PREVIEW_SIDE});
-            } else {
-                m_icon->setImage(icons().get(typed ? icon : Ic::FileGeneric));
-                m_icon->setFlippedVertical(false);
-                m_icon->setTintColor(typed ? ThemeColor(colorForType(type, folder)) : ThemeColor::textDim);
-                m_icon->layout().setSize(folder ? Size(52.f, 52.f) : Size(46.f, 46.f));
-            }
-            m_preview->setBackgroundColor(folder ? ThemeColor(Color(0x00000000)) : ThemeColor::input);
-            m_preview->layer().setBorderColor(
-                folder   ? ThemeColor(Color(0x00000000))
-                : broken ? ThemeColor::danger
-                         : ThemeColor::borderMed
-            );
-            m_label->setText(name);
-            m_label->setTextRole(typed ? TextRole::Secondary : TextRole::Muted);
-        }
-
-    private:
-        std::shared_ptr<Panel> m_preview;
-        std::shared_ptr<ImageView> m_icon;
-        std::shared_ptr<Label> m_label;
-    };
-
-    class Crumb final : public Control {
-    public:
-        Crumb(const std::string &text, Panda::path_t folder, bool current, std::function<void()> onClick)
-            : m_folder(std::move(folder))
-            , m_current(current)
-            , m_onClick(std::move(onClick)) {
-            setCursor(Cursor::PointingHand);
-            setBackgroundColor(Color(0x00000000));
-            layout().setFlexDirection(FlexDirection::Row);
-            layout().setAlignItems(Align::Center);
-            layout().setPadding(Edge::Horizontal, 3.f);
-            // A path longer than its row gives way from the head: the folders above shorten to a
-            // few letters ("Ass… › Show… › Materials"), the folder shown keeps its whole name.
-            layout().setFlexShrink(current ? 0.f : 1.f);
-            layout().setMinWidth(Length::points(current ? 0.f : 26.f));
-            m_label = std::make_shared<Label>(text);
-            m_label->setFont(Typo::Body);
-            m_label->setLineBreakMode(LineBreakMode::ByTruncatingTail);
-            m_label->layout().setFlexShrink(1.f);
-            addSubview(m_label);
-            if (!current) { setTooltip(text); } // a shortened name is read here
-            applyStyle();
-        }
-
-    protected:
-        void performPrimaryAction() override {
-            if (m_onClick) { m_onClick(); }
-        }
-        void controlStateChanged(ControlState, ControlState) override {
-            applyStyle();
-        }
-        void themeChanged() override {
-            applyStyle();
-        }
-
-    public:
-        const Panda::path_t &folder() const { // what a drop onto the crumb goes into
-            return m_folder;
-        }
-        // A folder of the path is a button by its name, whether the name is shown whole or not.
-        void describeAccessibility(Accessibility &accessibility) const override {
-            accessibility.role = "button";
-            accessibility.label = m_label->getText();
-            accessibility.selected = m_current;
-            accessibility.atomic = true;
-        }
-
-    private:
-        void applyStyle() {
-            const bool hot = hasState(ControlState::Hovered) || hasState(ControlState::Highlighted);
-            m_label->setTextRole((m_current || hot) ? TextRole::Primary : TextRole::Secondary);
-        }
-        Panda::path_t m_folder;
-        bool m_current;
-        std::shared_ptr<Label> m_label;
-        std::function<void()> m_onClick;
-    };
-
-    // A row of the list: the icon of the kind — or, in a row tall enough, the picture of the
-    // asset —, the name and — for a found entry — its folder.
-    class ListCell final : public Panel {
-    public:
-        ListCell() {
-            setBackgroundColor(Color(0x00000000));
-            layout().setFlexDirection(FlexDirection::Row);
-            layout().setAlignItems(Align::Center);
-            layout().setGap(6.f);
-            // The slot is as wide as it is tall, so the names of a list stand on one line whatever
-            // stands in it.
-            m_slot = std::make_shared<Panel>();
-            m_slot->setBackgroundColor(Color(0x00000000));
-            m_slot->setUserInteractionEnabled(false);
-            m_slot->setClipsToBounds(true);
-            m_slot->layout().setJustifyContent(Justify::Center);
-            m_slot->layout().setAlignItems(Align::Center);
-            m_slot->layout().setFlexShrink(0.f);
-            m_icon = std::make_shared<ImageView>();
-            m_icon->setContentMode(ImageContentMode::ScaleAspectFit);
-            m_icon->setUserInteractionEnabled(false);
-            m_slot->addSubview(m_icon);
-            addSubview(m_slot);
-            m_name = std::make_shared<Label>("");
-            m_name->setFont(Typo::Body);
-            m_name->layout().setFlexShrink(1.f);
-            addSubview(m_name);
-            m_detail = std::make_shared<Label>("");
-            m_detail->setFont(Typo::Caption);
-            m_detail->setTextRole(TextRole::Dim);
-            m_detail->layout().setFlexShrink(4.f); // the folder gives way first
-            addSubview(m_detail);
-        }
-        // registered — a file the engine knows (an unknown one is muted, as in the grid); broken —
-        // its files are incomplete or unreadable (the Output panel says what is wrong). rowHeight —
-        // of the list now; thumbnail — the picture of the asset, when the row is tall enough to
-        // show one and the asset has it.
-        void bind(const std::string &name, const char *icon, ThemeColor tint, bool registered, bool broken,
-                  const std::string &detail, float rowHeight, TextureHandle thumbnail) {
-            const float slot = std::max(Ic::RowSize + 2.f, rowHeight - 6.f);
-            m_slot->layout().setSize({slot, slot});
-            if (thumbnail.isValid()) {
-                m_icon->setImage(thumbnail);
-                m_icon->setFlippedVertical(Foundation::ACTIVE_GRAPHICS_TRAITS.originBottomLeft);
-                m_icon->setTintColor(Color(0xFFFFFFFF));
-                m_icon->layout().setSize({slot, slot});
-                m_slot->layer().setCornerRadius(Radius::sm);
-            } else {
-                // The sign of a kind grows with the row, not as far as a picture would: it says
-                // what the file is, it does not show it.
-                const float sign = std::min(slot, Ic::RowSize + 2.f + (slot - Ic::RowSize - 2.f) * 0.5f);
-                m_icon->setImage(icons().get(icon));
-                m_icon->setFlippedVertical(false);
-                m_icon->setTintColor(tint);
-                m_icon->layout().setSize({sign, sign});
-                m_slot->layer().setCornerRadius(0.f);
-            }
-            m_name->setText(name);
-            if (broken) {
-                m_name->setTextColor(ThemeColor::danger);
-            } else {
-                m_name->setTextRole(registered ? TextRole::Primary : TextRole::Muted);
-            }
-            m_detail->setText(detail);
-            m_detail->setCollapsed(detail.empty());
-        }
-
-    private:
-        std::shared_ptr<Panel> m_slot;
-        std::shared_ptr<ImageView> m_icon;
-        std::shared_ptr<Label> m_name;
-        std::shared_ptr<Label> m_detail;
-    };
 
 } // namespace
 
@@ -362,7 +115,7 @@ void ContentBrowserView::addSubviews() {
     m_tree = std::make_shared<TreeView>();
     configureFolderTree();
     m_grid = std::make_shared<CollectionView>(
-        std::make_shared<GridCollectionLayout>(Size(PREVIEW_SIDE + 22.f, 108.f), 4.f, 6.f)
+        std::make_shared<GridCollectionLayout>(Size(AssetCell::PREVIEW_SIDE + 22.f, 108.f), 4.f, 6.f)
     );
     configureGrid();
     m_gridNothing = makeNothingFound();

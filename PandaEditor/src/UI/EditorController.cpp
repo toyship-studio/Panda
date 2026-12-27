@@ -2,7 +2,6 @@
 
 #include "App/EditorLayer.hpp"
 
-
 #include "Preview/AssetPreviews.hpp"
 #include "UI/Documents/CoreAssetEditors.hpp"
 #include "UI/Documents/CoreComponentInspectors.hpp"
@@ -515,7 +514,8 @@ void EditorController::settingsFileReloaded(Panda::SettingsScope scope) {
 void EditorController::worldContextChanged() {
     m_lastUndoDocument = nullptr; // the undo target pointed into the previous context
     viewportDidRequestStopEditing(); // a viewport session edits what the previous world showed: the tool lets go
-    clearSelectionHistory();
+    m_selectionHistory.clear();
+    showSelectionHistory();
 }
 
 void EditorController::worldWillDeactivate() {
@@ -589,7 +589,10 @@ void EditorController::selectionChanged() {
     // The form is built again for other entities only: a file selected in the browser leaves it as
     // it is — where it is scrolled, the field with the caret.
     if (ids != m_inspectorEntities || m_panelsWorld != m_inspectorWorld) { refreshInspector(); }
-    if (!ids.empty()) { recordSelectionStep(ids); }
+    if (!ids.empty()) {
+        m_selectionHistory.record(ids);
+        showSelectionHistory();
+    }
     // The assets selected anywhere (a click in the browser, an import, a new asset) are the ones
     // the Content Browser highlights where it shows them.
     if (m_contentView->selectedAssets() != selection().assets()) { m_contentView->showSelectedAssets(selection().assets()); }
@@ -611,48 +614,16 @@ void EditorController::selectAssets(const std::vector<Panda::AssetId> &ids) {
 
 /* ----------------------------- Selection history ---------------------------- */
 
-void EditorController::recordSelectionStep(const std::vector<Panda::UUID> &entities) {
-    if (m_navigatingSelection) { return; } // Back / Forward do not record themselves again
-    std::vector<Panda::UUID> step = entities;
-    std::sort(step.begin(), step.end());
-    if (m_selectionCursor >= 0 && m_selectionHistory[static_cast<size_t>(m_selectionCursor)] == step) { return; }
-    constexpr size_t HISTORY_CAP = 50;
-    m_selectionHistory.resize(static_cast<size_t>(m_selectionCursor + 1)); // a new selection cuts the forward branch off
-    m_selectionHistory.push_back(std::move(step));
-    if (m_selectionHistory.size() > HISTORY_CAP) { m_selectionHistory.erase(m_selectionHistory.begin()); }
-    m_selectionCursor = static_cast<int>(m_selectionHistory.size()) - 1;
-    showSelectionHistory();
-}
-
 void EditorController::navigateSelection(int step) {
-    // The entries whose entities are all gone are passed over.
-    for (int cursor = m_selectionCursor + step; cursor >= 0 && cursor < static_cast<int>(m_selectionHistory.size());
-         cursor += step) {
-        std::vector<Panda::UUID> alive;
-        for (Panda::UUID id : m_selectionHistory[static_cast<size_t>(cursor)]) {
-            if (m_panelsWorld && m_panelsWorld->isValid(id)) { alive.push_back(id); }
-        }
-        if (alive.empty()) { continue; }
-        m_selectionCursor = cursor;
-        m_navigatingSelection = true;
-        selectEntities(alive);
-        m_navigatingSelection = false;
-        showSelectionHistory();
-        return;
-    }
-}
-
-void EditorController::clearSelectionHistory() {
-    m_selectionHistory.clear();
-    m_selectionCursor = -1;
-    showSelectionHistory();
+    const std::vector<Panda::UUID> entities =
+        m_selectionHistory.move(step, [this](Panda::UUID id) { return m_panelsWorld && m_panelsWorld->isValid(id); });
+    if (!entities.empty()) { selectEntities(entities); }
 }
 
 void EditorController::showSelectionHistory() {
-    if (!m_toolbarView) { return; }
-    m_toolbarView->setCanNavigate(
-        m_selectionCursor > 0, m_selectionCursor + 1 < static_cast<int>(m_selectionHistory.size())
-    );
+    if (m_toolbarView) {
+        m_toolbarView->setCanNavigate(m_selectionHistory.canGoBack(), m_selectionHistory.canGoForward());
+    }
 }
 
 void EditorController::transformShown() {
@@ -1261,361 +1232,6 @@ void EditorController::toolbarDidNavigateBack() {
 
 void EditorController::toolbarDidNavigateForward() {
     navigateSelection(+1);
-}
-
-/* ----------------------------- Commands ---------------------------------- */
-
-namespace {
-
-    bool isInside(const View *view, const View *ancestor) {
-        for (; view != nullptr; view = view->getSuperview()) {
-            if (view == ancestor) { return true; }
-        }
-        return false;
-    }
-
-} // namespace
-
-// The keys of the entity commands belong to the places that show the world — the Scene surface
-// and the Hierarchy — and only while one of them has the keyboard. With the focus elsewhere (the
-// Content Browser, the inspector, a settings page) or nowhere, the same keys mean something else
-// or nothing: Backspace there must not delete what is selected in the world.
-bool EditorController::worldHasKeyboard() const {
-    Context *context = m_root ? m_root->getContext() : nullptr;
-    const View *focused = context ? context->getFocusedView() : nullptr;
-    if (focused == nullptr) { return false; }
-    return (m_viewportView && m_viewportView->sceneHasFocus()) || isInside(focused, m_hierarchyView.get());
-}
-
-void EditorController::registerCommands() {
-    // The workspace is the open project's: without one its commands do not apply.
-    auto command = [this](const char *id, const char *group, const char *label, std::function<bool()> run,
-                          CommandScope scope = CommandScope::Editor) {
-        m_commands.add(
-            id, group, label, [this, run = std::move(run)] { return m_app.project().hasOpenedProject() && run(); }, scope
-        );
-    };
-    // A command that applies whenever a project is open.
-    auto action = [&command](const char *id, const char *group, const char *label, std::function<void()> run) {
-        command(id, group, label, [run = std::move(run)] {
-            run();
-            return true;
-        });
-    };
-    // An entity command: its key works only where the world has the keyboard.
-    auto entityCommand = [&command](const char *id, const char *label, std::function<bool()> run) {
-        command(id, "Entity", label, std::move(run), CommandScope::World);
-    };
-    m_commands.setWorldScopeTest([this] { return worldHasKeyboard(); });
-
-    action("file.save", "File", "Save", [this] { saveActiveDocument(); });
-    action("edit.undo", "Edit", "Undo", [this] { undo(); });
-    action("edit.redo", "Edit", "Redo", [this] { redo(); });
-    action("settings.open", "Settings", "Open Settings", [this] { openSettings(Panda::SettingsScope::Editor); });
-    action("settings.openProject", "Settings", "Open Project Settings", [this] {
-        openSettings(Panda::SettingsScope::Project);
-    });
-    action("keymap.open", "Settings", "Open Keymap", [this] { openKeymap(); });
-    action("palette.show", "Editor", "Command Palette", [this] { showCommandPalette(); });
-    action("goto.show", "Editor", "Go to Asset or Entity", [this] { showGoTo(); });
-    action("file.import", "File", "Import Files", [this] {
-        if (m_assetActions) { m_assetActions->contentDidRequestImportDialog(m_contentView->currentDirectory()); }
-    });
-    // Find is of the panel the keyboard is in: the Content Browser takes it while it has the focus
-    // (registered first, on the same key), the Hierarchy otherwise.
-    command("contentBrowser.search", "Editor", "Find in Content Browser", [this] {
-        if (!m_contentView->hasKeyboard()) { return false; }
-        m_contentView->focusSearch();
-        return true;
-    });
-    // The keys of the entities mean the files while the keyboard is in the Content Browser: the
-    // same chords, registered first.
-    command("contentBrowser.delete", "Assets", "Delete", [this] {
-        return m_contentView->hasKeyboard() && m_contentView->requestDeleteSelection();
-    });
-    command("contentBrowser.rename", "Assets", "Rename", [this] {
-        return m_contentView->hasKeyboard() && m_contentView->requestRenameSelection();
-    });
-    command("contentBrowser.duplicate", "Assets", "Duplicate", [this] {
-        return m_contentView->hasKeyboard() && m_contentView->requestDuplicateSelection();
-    });
-    // The rows of its list, larger and smaller: tall rows show the pictures of the assets.
-    command("contentBrowser.zoomIn", "Assets", "Larger Rows of the List", [this] {
-        return m_contentView->hasKeyboard() && m_contentView->zoomList(+1);
-    });
-    command("contentBrowser.zoomOut", "Assets", "Smaller Rows of the List", [this] {
-        return m_contentView->hasKeyboard() && m_contentView->zoomList(-1);
-    });
-    command("hierarchy.search", "Editor", "Find in Hierarchy", [this] {
-        if (!showPanel("hierarchy")) { return false; }
-        m_hierarchyView->focusSearch();
-        return true;
-    });
-    command("tab.close", "Window", "Close Tab", [this] { return closeFocusedTab(); });
-    command("dock.toggleFullscreen", "Window", "Toggle Fullscreen of the Panel",
-            [this] { return maximizeFocusedDock(); });
-    // The parts of the window, shown and hidden: the files, the tree and the inspector of the world
-    // tab, the output under the center, the documents at the right of it.
-    action("window.toggleFiles", "Window", "Toggle Files", [this] { m_dockManager->toggle(Dock::Left); m_dockManager->refreshStrip(); });
-    action("window.toggleHierarchy", "Window", "Toggle Hierarchy", [this] { setTreeVisible(!m_worldView->isTreeVisible()); });
-    action("window.toggleInspector", "Window", "Toggle Inspector", [this] { setInspectorVisible(!m_worldView->isInspectorVisible()); });
-    action("window.toggleBottomPanel", "Window", "Toggle Bottom Panel", [this] {
-        m_dockManager->toggle(Dock::Bottom);
-        m_dockManager->refreshStrip();
-    });
-    action("window.toggleRightPanel", "Window", "Toggle Right Panel", [this] {
-        m_dockManager->toggle(Dock::Right);
-        m_dockManager->refreshStrip();
-    });
-    // The middle of the world tab: the switch of the toolbar, by name.
-    action("window.world", "Window", "World", [this] { showWorldView(); });
-    action("window.game", "Window", "Game", [this] { openGameView(); });
-    action("window.plugins", "Window", "Plugins", [this] { openPlugins(); });
-    action("help.uiGallery", "Help", "UI Gallery", [this] { openUiGallery(); });
-    action("camera.focusSelection", "View", "Focus Selection", [this] { m_app.focusSelection(); });
-    action("camera.reset", "View", "Reset Camera", [this] { m_app.resetCamera(); });
-    action("camera.toggleOrbit", "View", "Toggle Orbit Camera", [this] {
-        m_app.setCameraOrbiting(!m_app.isCameraOrbiting());
-    });
-
-    entityCommand("entity.delete", "Delete", [this] {
-        const std::vector<Panda::UUID> ids = m_entityActions->targetIds();
-        if (ids.empty()) { return false; }
-        m_entityActions->hierarchyDidRequestDelete(ids);
-        return true;
-    });
-    entityCommand("entity.duplicate", "Duplicate", [this] {
-        const std::vector<Panda::UUID> ids = m_entityActions->targetIds();
-        if (ids.empty()) { return false; }
-        m_entityActions->hierarchyDidRequestDuplicate(ids);
-        return true;
-    });
-    entityCommand("entity.copy", "Copy", [this] {
-        const std::vector<Panda::UUID> ids = m_entityActions->targetIds();
-        if (ids.empty()) { return false; }
-        m_entityActions->hierarchyDidRequestCopy(ids);
-        return true;
-    });
-    entityCommand("entity.cut", "Cut", [this] {
-        const std::vector<Panda::UUID> ids = m_entityActions->targetIds();
-        if (ids.empty()) { return false; }
-        m_entityActions->hierarchyDidRequestCopy(ids); // the text goes to the clipboard, the entities go
-        m_entityActions->hierarchyDidRequestDelete(ids);
-        return true;
-    });
-    entityCommand("entity.paste", "Paste", [this] {
-        if (!m_panelsWorld) { return false; }
-        m_entityActions->hierarchyDidRequestPaste();
-        return true;
-    });
-    entityCommand("entity.rename", "Rename", [this] {
-        Panda::Entity entity = m_entityActions->primaryTarget();
-        if (!entity.isValid()) { return false; }
-        m_entityActions->hierarchyDidRequestRename(entity.getId());
-        return true;
-    });
-    entityCommand("entity.selectAll", "Select All", [this] {
-        if (!m_panelsWorld) { return false; }
-        std::vector<Panda::UUID> ids;
-        // The entities of the tree of the world: in Play also what the game made beside it.
-        const Panda::Entity root = m_entityActions->documentRoot();
-        for (auto handle : m_panelsWorld->getAllEntitiesWith<Panda::IdComponent>()) {
-            Panda::Entity entity = m_panelsWorld->entity(handle);
-            if (!m_panelsWorld->isValidEntt(handle)) { continue; }
-            if (root.isValid() && !(entity == root) && !Panda::Entity(root).isAncestorOf(entity)) { continue; }
-            ids.push_back(entity.getId());
-        }
-        if (ids.empty()) { return false; }
-        selectEntities(ids);
-        return true;
-    });
-    entityCommand("entity.deselect", "Deselect All", [this] {
-        if (!selection().hasEntities()) { return false; }
-        selectEntities({});
-        return true;
-    });
-
-    // Worlds placed in worlds (context/instances.md): what the menus of the Hierarchy and of the
-    // entity form do, by name — for the palette, a key and an agent. They act on the selection:
-    // the first selected entity, and for Revert and Apply the whole instance it is a part of.
-    command("world.saveSelection", "World", "Save Selection as World", [this] {
-        Panda::Entity entity = m_entityActions->primaryTarget();
-        if (!entity.isValid()) { return false; }
-        m_entityActions->saveAsWorld(entity.getId());
-        return true;
-    });
-    command("instance.unpack", "Instance", "Unpack Instance", [this] {
-        const std::vector<Panda::UUID> ids = m_entityActions->targetIds();
-        if (ids.empty()) { return false; }
-        m_entityActions->unpackInstances(ids);
-        return true;
-    });
-    command("instance.openWorld", "Instance", "Open World of Selection", [this] {
-        Panda::Entity entity = m_entityActions->primaryTarget();
-        if (!Panda::Instances::instanceRoot(entity).isValid()) { return false; }
-        m_entityActions->openWorldOf(entity.getId());
-        return true;
-    });
-    // The instance of the selection: the one it is a part of, or the one it was added to.
-    const auto selectedInstance = [this] {
-        Panda::Entity primary = m_entityActions->primaryTarget();
-        Panda::Entity root = Panda::Instances::instanceRoot(primary);
-        return root.isValid() ? root : Panda::Instances::additionOf(primary).instance;
-    };
-    command("instance.revert", "Instance", "Revert Instance", [this, selectedInstance] {
-        Panda::Entity root = selectedInstance();
-        if (!root.isValid()) { return false; }
-        m_entityActions->revertInstance(root.getId(), {});
-        return true;
-    });
-    command("instance.apply", "Instance", "Apply Instance to Its World", [this, selectedInstance] {
-        Panda::Entity root = selectedInstance();
-        if (!root.isValid()) { return false; }
-        m_entityActions->applyInstance(root.getId(), {}, /*forced*/ false);
-        return true;
-    });
-    command("instance.applyForced", "Instance", "Apply Instance to Its World, Forced", [this, selectedInstance] {
-        Panda::Entity root = selectedInstance();
-        if (!root.isValid()) { return false; }
-        m_entityActions->applyInstance(root.getId(), {}, /*forced*/ true);
-        return true;
-    });
-    // The worlds selected in the Content Browser, as instances in the world on screen.
-    command("world.place", "World", "Place Selected Worlds", [this] {
-        Panda::AssetHandlerEditor *handler = Panda::AssetHandlerEditor::current();
-        std::vector<Panda::AssetId> worlds;
-        for (Panda::AssetId asset : selection().assets()) {
-            if (handler != nullptr && handler->getInfo(asset).type == Panda::AssetType::WORLD) { worlds.push_back(asset); }
-        }
-        if (worlds.empty() || m_panelsWorld == nullptr) { return false; }
-        m_entityActions->placeWorlds(worlds);
-        return true;
-    });
-
-    // The tools of the gizmo: the keys the viewport has always had, now with any panel in focus.
-    static const char *const TOOLS[] = {"Move Tool", "Rotate Tool", "Scale Tool"};
-    static const char *const TOOL_IDS[] = {"gizmo.move", "gizmo.rotate", "gizmo.scale"};
-    for (int mode = 0; mode < 3; ++mode) {
-        command(TOOL_IDS[mode], "Tools", TOOLS[mode], [this, mode] {
-            if (!m_viewportView) { return false; }
-            m_viewportView->setGizmoMode(mode);
-            return true;
-        });
-    }
-
-    action("world.play", "World", "Play", [this] { toolbarDidTapPlay(); });
-    action("world.playWorld", "World", "Play This World", [this] { toolbarDidPickPlay(false); });
-    action("world.playStartWorld", "World", "Play from Start World", [this] { toolbarDidPickPlay(true); });
-    action("world.stop", "World", "Stop", [this] { toolbarDidTapStop(); });
-
-    static const std::pair<const char *, const char *> PANELS[] = {
-        {"hierarchy", "Hierarchy"}, {"inspector", "Inspector"}, {"contentBrowser", "Content Browser"},
-        {"output", "Output"},       {"cmake", "CMake"},         {"statistics", "Statistics"},
-        {"profiler", "Profiler"},
-    };
-    for (const auto &[panelId, title] : PANELS) {
-        const std::string panel = panelId;
-        command(("panel." + panel).c_str(), "Window", (std::string("Show ") + title).c_str(), [this, panel] {
-            return showPanel(panel);
-        });
-    }
-}
-
-// The command palette: every command of the editor by name with the keys that run it, and the
-// lists of the menu bar (File → New, the recent projects). Enter or a click runs.
-void EditorController::showCommandPalette() {
-    Context *context = m_root ? m_root->getContext() : nullptr;
-    if (context == nullptr) { return; }
-    std::vector<PickerItem> items;
-    // What choosing a row does, by the index of the row.
-    auto actions = std::make_shared<std::vector<std::function<void()>>>();
-    for (const Commands::Command &command : m_commands.all()) {
-        if (command.id == "palette.show") { continue; }
-        items.push_back({command.label, command.group, {}, m_commands.keys(command.id)});
-        const std::string id = command.id;
-        actions->push_back([this, id] {
-            if (!m_commands.run(id)) {
-                LOG_INFO_EDITOR("The command does not apply now: nothing to act on");
-            }
-        });
-    }
-    {
-        for (const Panda::MenuCommandInfo &command : m_app.menuBar().dynamicItems()) {
-            items.push_back({command.title, command.menu, {}, {}});
-            const uint32_t id = command.id;
-            actions->push_back([this, id] {
-                m_app.menuBar().run(id);
-            });
-        }
-    }
-    showPalette(context, "Run a command…", std::move(items), [actions](int index) {
-        if (index >= 0 && index < static_cast<int>(actions->size())) { (*actions)[static_cast<size_t>(index)](); }
-    });
-}
-
-// Go to (⌘P): every entity of the world the panels show and every asset of the project by
-// name. An entity becomes the selection, an asset opens in its document and is shown where it lives.
-void EditorController::showGoTo() {
-    Context *context = m_root ? m_root->getContext() : nullptr;
-    if (context == nullptr) { return; }
-    std::vector<PickerItem> items;
-    auto actions = std::make_shared<std::vector<std::function<void()>>>();
-    if (m_panelsWorld) {
-        std::vector<Panda::Entity> entities;
-        m_panelsWorld->getAllEntitiesWith<Panda::IdComponent>().each([&](Panda::IdComponent &id) {
-            Panda::Entity entity = m_panelsWorld->getById(id.id);
-            if (entity.isValid()) { entities.push_back(entity); }
-        });
-        std::sort(entities.begin(), entities.end(), [](Panda::Entity &a, Panda::Entity &b) { return a.getName() < b.getName(); });
-        for (Panda::Entity entity : entities) {
-            Panda::Entity parent = entity.getParent();
-            items.push_back({entity.getName(), parent.isValid() ? "in " + parent.getName() : "entity", entityIconName(entity), {}});
-            const Panda::UUID id = entity.getId();
-            actions->push_back([this, id] { selectEntity(id); });
-        }
-    }
-    std::vector<uint32_t> assetIds;
-    std::vector<PickerItem> assetItems = projectAssetItems(assetIds);
-    for (size_t index = 0; index < assetItems.size(); index++) {
-        items.push_back(std::move(assetItems[index]));
-        const Panda::AssetId id = Panda::AssetId(assetIds[index]);
-        actions->push_back([this, id] { openAsset(id); });
-    }
-    showPalette(context, "Go to an asset or an entity…", std::move(items), [actions](int index) {
-        if (index >= 0 && index < static_cast<int>(actions->size())) { (*actions)[static_cast<size_t>(index)](); }
-    });
-}
-
-// The tab the keyboard is in closes — the selected tab of the dock that has the focus, or of
-// the center when nothing has it — the way its close button closes it. The second window (the
-// Settings, the Export), while it has the keyboard, is what closes.
-bool EditorController::closeFocusedTab() {
-    if (m_settings->isFocused()) {
-        m_settings->requestClose();
-        return true;
-    }
-    if (m_export->isFocused()) {
-        m_export->requestClose();
-        return true;
-    }
-    if (!m_dockManager) { return false; }
-    Context *context = m_root ? m_root->getContext() : nullptr;
-    View *focused = context ? context->getFocusedView() : nullptr;
-    Dock dock = Dock::Center;
-    if (focused != nullptr) { m_dockManager->dockContaining(focused, dock); }
-    const std::string id = m_dockManager->selectedPanelId(dock);
-    return !id.empty() && m_dockManager->closePanel(id);
-}
-
-bool EditorController::maximizeFocusedDock() {
-    Context *context = m_root ? m_root->getContext() : nullptr;
-    View *focused = context ? context->getFocusedView() : nullptr;
-    if (!focused) { return false; }
-    if (context->focusedTextInput() != nullptr) { return false; }
-    Dock dock;
-    if (!m_dockManager->dockContaining(focused, dock)) { return false; }
-    m_dockManager->maximize(dock);
-    return true;
 }
 
 /* ------------------------------ Statistics ------------------------------- */

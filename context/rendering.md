@@ -420,7 +420,7 @@ D3D11: HLSL → [expand] → HLSL' is the cooked shader; D3DCompile at runtime (
   Shaders hold no copies of these functions. The impostor billboard keeps its own
   `billboardSunVisibility` (the chord of self-shadowing) on top of the shared ones.
 - Project shaders use the same includes (`#include "panda/lighting.hlsli"`); the SDK page is
-  `PandaSDK/docs/shaders.md`.
+  `PandaSDK/docs/reference/shaders.md`.
 
 ### The engine blocks: the source of the layout
 
@@ -580,7 +580,7 @@ as well (`context/particles.md`, §3).
   `"inherited": true`, and the parent, which the references of the export follow (a parent goes
   into the game with its child).
 - **The import** of a glTF takes the parent its material names (`extras.panda.parent`,
-  `PandaSDK/docs/assets.md`): a new material holds as its own the roles of the glTF spec and the
+  `PandaSDK/docs/reference/gltf.md`): a new material holds as its own the roles of the glTF spec and the
   fields the file sets, and takes the rest; a material made before keeps its overrides, and one
   made before without a parent takes the parent as if it were named in the tab.
 
@@ -689,7 +689,7 @@ Before anything else (each changes what every scene looks like or costs):
    of the occlusion and let both run with a smaller budget. One of the two, not both.
 3. **Skinned meshes and animation.** There is no skeleton: a character cannot move. Import of
    skins and clips from glTF, a pose at run time, skinning in the vertex stage of the scene and
-   of the depth passes (`context/roadmap.md`, item 10). The largest hole, and not a rendering
+   of the depth passes (`context/roadmap.md`, "Skeletal animation"). The largest hole, and not a rendering
    one alone.
 
 Done from this list: the fog (`FogRenderer`: a height fog lit by the world and shaded by the

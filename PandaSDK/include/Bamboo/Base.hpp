@@ -28,7 +28,7 @@ namespace Internal {
 
 // A reference to something the engine holds: an asset of the project, or a mesh or a texture the
 // script created. A script is given one — by a field set in the inspector, by a call of the API —
-// and does not make one from a number: a game carries the assets its worlds name (docs/export.md),
+// and does not make one from a number: a game carries the assets its worlds name (docs/reference/export.md),
 // and a number written in code names nothing the cook of the game can see. The id is there to
 // tell handles apart, for a log and for a save file; a saved id becomes a handle again by looking
 // for it among the handles the script was given (a list field).

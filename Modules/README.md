@@ -1,6 +1,6 @@
 # Modules
 
-The large engine systems that are not part of the core: physics, terrain, particles. Every
+The large engine systems that are not part of the core: physics, audio, particles, terrain. Every
 folder here with a `module.json` and a `CMakeLists.txt` is a module; `cmake/modules.cmake` finds
 them at configure time, gives each an option `PANDA_MODULE_<FOLDER>` (on by default,
 `PANDA_MODULES=OFF` switches all of them off) and orders them by the `dependencies` of their
@@ -9,7 +9,7 @@ manifests. Adding a module is adding a folder.
 Modules are static libraries. `panda_package()` builds the engine, editor and SDK parts of a
 module into static libraries that are linked into the editor, the smoke test, the SDK and every
 exported game that enables the module. Nothing is loaded or unloaded while the editor runs: a
-project switches modules on and off in its settings (the `modules` section of
+project switches modules on and off in its settings (`disabledModules` of
 `.Panda/project.json`), and the change takes effect after the editor restarts; the export links
 exactly the set of the project. The core knows no module by name: a module is a set of
 contributions to the registries of the engine (`Panda::Extensions`) and of the editor

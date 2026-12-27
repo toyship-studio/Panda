@@ -42,7 +42,7 @@ in another world, its own root) or deeper — never beside the root.
   with several is read with a root made for them, and the editor reports it). The positions of
   children are in the parent's local space.
 - Optional components (camera, light, meshes, physics...) are just keys next to the others; the
-  full list and the exact fields: PandaSDK `docs/world-format.md` and
+  full list and the exact fields: PandaSDK `docs/reference/components.md` and
   `Panda/include/Panda/Serialization/ComponentDtos.hpp`. For an unfamiliar component, build it
   once in the editor, save the world and use the JSON as a sample.
 - References to assets (mesh, texture, world) are ids from the assets' `.pmeta` sidecars
@@ -74,4 +74,4 @@ level. A world places another with one entry:
   whose `parent` is an entity of an instance is an addition to that instance alone.
 - Do not copy the entities of a placed world into this one: the editor expands the entry when it
   reads the file. A world is never placed in itself, nor in a world it holds. Details: PandaSDK
-  `docs/world-format.md` ("Worlds placed in worlds") and `docs/instances.md`.
+  `docs/reference/placed-worlds.md`.

@@ -18,7 +18,7 @@
 
 int main(int argc, const char **argv) {
     // The last lines of the log stay in memory from the first one: the MCP server of a project
-    // answers with them (App/EditorMcp), also about what happened before it started.
+    // answers with them (Mcp/EditorMcp), also about what happened before it started.
     Foundation::LogHistory::enable();
     // Nobody is at the screen (--unattended): the editor does not take the keyboard from the
     // application the user works in, and the mouse and the keyboard of the machine are not its

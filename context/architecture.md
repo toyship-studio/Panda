@@ -511,7 +511,7 @@ Three operations are written once over them, in `DocumentActions`, whatever the 
   file the edits were made over). The session holds the lock of its folder (`Fern::FileLock`,
   which the system lets go however the process ends). Copies are written when Play starts and
   before a script build is loaded — the moments new game code runs — and at the pauses of the
-  work (`EditorLayer::updateBackups`): the serialization is on the main thread and grows with the
+  work (`BackupSchedule`): the serialization is on the main thread and grows with the
   world (20 000 entities: 1.8 s in a debug build), so it waits for a pause of the input, and what
   the last copy cost sets how long — ten seconds apart at least, a hundredth of the time at most,
   a pause three times the copy; a cheap copy also comes within a minute to a user who never
@@ -909,8 +909,8 @@ the switch is that world as the editor shows it. In the code the two are `Viewpo
   takes the camera round a pivot, which keeps its place in the frame (a thing that is not in
   the middle does not jump into it), and the wheel goes a part of the way to the pivot per
   notch — a camera that looks at a thing from every side. The pivot is the middle of the box
-  around the selection (`EditorLayer::selectionBounds`, what Focus Selection frames) while that
-  middle is in the frame — found when a gesture begins and again when the selection changes or
+  around the selection (`selectionSphere`, what Focus Selection frames) while that
+  middle is in the frame (`SelectionPivot`) — found when a gesture begins and again when the selection changes or
   moves, not every frame of it. With nothing selected, or a selection the camera does not see
   (chosen in the tree, left behind: the camera would swing round a point nobody looks at), it
   is the point the camera looks at, as far away as the thing it last framed
@@ -1395,7 +1395,8 @@ What follows from the rules:
 ## Scripting, Bamboo and ABI
 
 `Panda` is the engine-side script host, `PandaSDK` is the public API, and `Bamboo` is the SDK
-namespace of user code. The user-facing guide is `PandaSDK/docs/scripting.md`.
+namespace of user code. The user-facing pages are `PandaSDK/docs/start/script.md`
+and `PandaSDK/docs/reference/scripts.md`.
 
 A script project is built separately from the engine, against the SDK. In the editor it is a
 shared library (the script bundle); `ScriptEngine::reload` loads a shadow copy of it, so the
@@ -1855,11 +1856,11 @@ result through the MCP server of the editor (the next section).
   project of 5000 assets, 1000 of them models (release editor): the comparison by content at
   the opening — 0.14 ms a model; by time — 2.4 µs a model in a scan, 11 µs in a
   synchronization without one (the scan has just read the folders).
-- What an agent gets: `PandaSDK/docs/*.md` are copied into the SDK; `.Panda/scripts-manifest.json`
+- What an agent gets: `PandaSDK/docs/` is copied into the SDK; `.Panda/scripts-manifest.json`
   is written on every script bundle load (classes, script fields, field ids, types, `list`); the project
   template `Templates/GameProject` carries `AGENTS.md` (the rules and the file formats for any
   coding agent; `CLAUDE.md` only imports it) and `.claude/skills/*` for Claude Code. The
-  user-facing version is `PandaSDK/docs/zed-and-agents.md`.
+  user-facing version is `PandaSDK/docs/guide/agents.md` and `PandaSDK/docs/reference/text-editor.md`.
 
 ## Editor: the MCP server
 
@@ -1868,7 +1869,7 @@ therefore answers an agent through an MCP server (Model Context Protocol), and t
 only what a file cannot do: to look, to read what the editor said, to make the editor take the
 files, to run the game. There are no tools that edit a world or an asset — that would be a
 second way to do what a text file already does. The user-facing page is
-`PandaSDK/docs/zed-and-agents.md`.
+`PandaSDK/docs/reference/mcp.md`.
 
 - `Panda::Mcp::Server` (`Panda/Mcp/McpServer.hpp`, the core): the protocol over `Fern::Net`. The
   transport is Streamable HTTP in its smallest form — one endpoint `/mcp`, a POST with one
@@ -1881,7 +1882,8 @@ second way to do what a text file already does. The user-facing page is
   the arguments a tool gets, the answer — is a `Rain::Value`; the input schema of a tool is JSON
   Schema text, read once when the tool is added. The class knows nothing of the editor: a game
   runtime can host one the same way.
-- `EditorMcp` (`PandaEditor/src/App/EditorMcp`): the tools of the editor — `status`, `logs`,
+- `EditorMcp` (`PandaEditor/src/Mcp`; a group of tools is a file of `Tools`, what a gesture over
+  the window is made of is in `Window`): the tools of the editor — `status`, `logs`,
   `screenshot`, `reload`, `focus`, `save`, `play`, `stop`, `build`, `export`, `camera`, `open_world`,
   `open_project`, `create_project`, `show`, `command`, `ui`, `pointer`, `key`, `game_input`,
   `restart`, `quit`.
@@ -1934,7 +1936,7 @@ second way to do what a text file already does. The user-facing page is
   UI test sees"): what every control is, the id it was given, the label it shows, the value it
   holds, its frame in the coordinates of a `window` screenshot. A `path` names elements, and
   `pointer` and `key` take the same path as `target` in place of a point. The place of a
-  gesture is then found anew every frame until it is good (`EditorMcp::resolveTarget`): the
+  gesture is then found anew every frame until it is good (`McpTools::Target`): the
   path names exactly one element, the element is enabled, a row a tree has not made yet is
   asked for, the scroll views around it bring it into sight, it stands in the same place two
   frames in a row (a section that opens moves what is in it), and the press reaches it

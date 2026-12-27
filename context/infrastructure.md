@@ -31,10 +31,10 @@ The contract is `panda-portal/docs/api.md`. The engine uses these parts of it:
   `GET /api/v1/packages/updates?ids=&engine=` the update check of installed plugins,
   `GET /api/v1/packages/{id}/versions/{version}/download?from=editor` the counted download of an
   archive.
-- `POST /api/v1/packages` publishes a plugin with a publish token from the account; the editor
-  sends the zipped plugin folder. The archive rules (one root folder, `plugin.json`, `data/`
-  only, no executables) are listed in `api.md` and checked by `tools/validate-plugin.mjs` of the
-  portal.
+- `POST /api/v1/packages` publishes a plugin, the zipped folder, with a publish token from the
+  account; the plugin template does it on a version tag, the editor has no command for it yet. The
+  archive rules (one root folder, `plugin.json`, `data/` only, no executables) are listed in
+  `api.md` and checked by `tools/validate-plugin.mjs` of the portal.
 - `POST /api/v1/feedback` takes problem and crash reports with attachments;
   `POST /api/v1/telemetry/events` takes opt-in daily aggregates.
 - The release workflow talks to `POST /api/v1/releases`, `PUT .../assets/{os}/{arch}` and
@@ -262,7 +262,7 @@ Workflows in the engine repository:
     certificates of the system (`AWS_CA_BUNDLE`): the list built into aws cli v2 lacks GlobalSign
     Root CA - R6, which signs the certificate of the storage, and the upload fails with
     "self-signed certificate in certificate chain".
-- `docs.yml` (push to `main` that touches `PandaSDK/docs/` or the book config): builds the
+- `docs.yml` (push to `main` that touches `PandaSDK/docs/`, its theme or the book config): builds the
   documentation site with mdBook (always, so a broken page fails the run) and uploads it to the
   object storage (below) when the storage secrets are set.
 - Runners: standard GitHub-hosted runners (`macos-15` on Apple Silicon, `windows-2022`,
@@ -334,19 +334,26 @@ The documentation is a static site built from the engine repository, the way Zed
 `zed.dev/docs` with mdBook. The content lives only in the repository; on our side there are only
 the built files in the object storage, like the builds.
 
-- Source: `PandaSDK/docs/*.md`, the same pages that ship inside the SDK. The mdBook
+- Source: `PandaSDK/docs/`, the same pages that ship inside the SDK. The mdBook
   configuration and the summary live next to them in the engine repository
   (`PandaSDK/book.toml` with `src = "docs"` and the output in `bin/docs`,
-  `PandaSDK/docs/SUMMARY.md`); the theme is still to come.
+  `PandaSDK/docs/SUMMARY.md`).
+- A page answers one question and is taken in at a glance: a sentence, then a picture, a few lines
+  of code or a small table, then links. What does not fit is another page. **Start** goes from an
+  empty folder to an exported game, **Guide** has a page for each thing a game needs, **Reference**
+  has every key, field and file.
 - Build: `docs.yml` runs `mdbook build` on every push to `main` that touches the documentation
   and uploads the output to `site/docs/preview/`. With the `stable` channel the release
   workflow also publishes `site/docs/<version>/` and `site/docs/stable/` by tag, so the
   documentation follows the release channels like the builds.
 - Serving: nginx of the portal serves `pandaengine.dev/docs/` from the storage prefix. The
   portal only links to it; the React application contains no documentation code.
-- Theme: the mdBook theme follows the portal: the same header, fonts and colors. Search,
-  navigation and the dark theme come from mdBook. Pages are ready HTML, so search engines and
-  link previews see the documentation without any work on our side.
+- Theme: `PandaSDK/theme` follows the portal: its header, fonts and colors, and the choice of the
+  light or the dark one is shared with it. The search is mdBook's. What the theme reads in a page
+  besides Markdown: `<div class="langs">` around blocks of code in several languages (one is shown,
+  the choice is remembered), `<div class="cards">`, and `<figure class="tour">`, a picture with
+  numbers on it. Pages are ready HTML, so search engines and link previews see the documentation
+  without any work on our side.
 - Later: a Bamboo API reference generated from the SDK headers, published on the same site and
   shown as help inside the editor from the same source (the Godot way).
 

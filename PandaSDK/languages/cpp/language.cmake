@@ -1,5 +1,5 @@
 # A game project written in C++ (panda_add_scripts and panda_target_scripts of the SDK call this;
-# docs/scripting.md).
+# docs/reference/scripts.md).
 #
 # The sources are Scripts/<Name>/src/**: the classes derive from Bamboo::Script, publish their
 # fields with PANDA_FIELD and name themselves with REGISTER_SCRIPT. The script library of a

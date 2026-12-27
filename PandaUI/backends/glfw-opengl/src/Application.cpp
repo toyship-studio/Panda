@@ -438,6 +438,8 @@ Application::Picture Application::capture(WindowHandle handle) {
             std::memcpy(picture.rgba.data() + static_cast<size_t>(y) * row,
                         bottomUp.data() + static_cast<size_t>(picture.height - 1 - y) * row, row);
         }
+        // Nothing is seen through a window: what the blending left in the alpha is not of the picture.
+        for (size_t alpha = 3; alpha < picture.rgba.size(); alpha += 4) { picture.rgba[alpha] = 255; }
     }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glDeleteFramebuffers(1, &framebuffer);

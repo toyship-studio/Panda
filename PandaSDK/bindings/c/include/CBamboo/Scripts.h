@@ -2,7 +2,7 @@
 // classes. A class is its name, the fields it publishes and a table of functions: the library
 // makes an instance for an entity that has the script, writes the fields the world holds for it,
 // and calls the methods of BBScriptMethods (CBamboo.h) with the instance. What a field and a
-// class are is said once, for every language, in docs/scripting.md.
+// class are is said once, for every language, in docs/reference/scripts.md and fields.md.
 //
 // A language writes this table from what its own classes say (a module of Swift, a crate of
 // Rust, the macros of PandaScript.h for C). A library of scripts registers its classes in one

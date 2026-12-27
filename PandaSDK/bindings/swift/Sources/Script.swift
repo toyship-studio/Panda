@@ -1,7 +1,7 @@
 // The scripts of a game written in Swift: the class a script derives from, the fields it
 // publishes, and how the engine is told of both — what Script, PANDA_FIELD and REGISTER_SCRIPT
-// are for a project in C++ (docs/scripting.md says what a script and a field are; that holds
-// here word for word).
+// are for a project in C++ (docs/reference/scripts.md and fields.md say what a script and
+// a field are; that holds here word for word).
 //
 //     import Bamboo
 //

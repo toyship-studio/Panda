@@ -39,7 +39,7 @@ public:
     enum class SaveChangesChoice { Save, DontSave, Cancel };
     static SaveChangesChoice showSaveChangesDialog(const char *title, const char *message);
     // Nobody is at the screen: an agent drives the editor (a tool of the MCP server runs,
-    // App/EditorMcp). While the scope lives a native blocking dialog is not shown: the
+    // Mcp/EditorMcp). While the scope lives a native blocking dialog is not shown: the
     // save-changes question answers as the scope says, a file dialog answers "cancelled", and
     // the scope remembers what was asked — the tool says it in its answer.
     class Unattended final {
@@ -94,7 +94,7 @@ public:
     // `--project <path>`: the instance opens this project instead of the one of the last session
     // (a restart of the editor, an agent or a script that starts the editor for a project).
     static constexpr const char *PROJECT_ARGUMENT = "--project";
-    // `--mcp <port>`: the MCP server of the editor (App/EditorMcp) listens on this port from the
+    // `--mcp <port>`: the MCP server of the editor (Mcp/EditorMcp) listens on this port from the
     // start, whatever is open — the start screen included. For work on the editor itself; a
     // project turns its own server on in its settings.
     static constexpr const char *MCP_ARGUMENT = "--mcp";

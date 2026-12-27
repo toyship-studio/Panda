@@ -1,5 +1,6 @@
 #pragma once
 
+#include "App/BackupSchedule.hpp"
 #include "App/DiskWatch.hpp"
 #include "App/DocumentActions.hpp"
 #include "App/EditorAppearance.hpp"
@@ -18,6 +19,7 @@
 #include "UI/Panels/UpdateIndicator.hpp"
 #include "UI/Panels/ViewportView.hpp" // Editor::ScenePointer
 #include "Viewport/EditorViewports.hpp"
+#include "Viewport/SelectionPivot.hpp"
 
 #include <Panda/Application/Layer.hpp>
 #include <Panda/Extensions/Settings.hpp>
@@ -33,7 +35,7 @@ class EditorController; // coordinator of the PandaUI editor
 
 namespace Panda {
 
-class EditorMcp; // the MCP server of the editor (App/EditorMcp.hpp)
+class EditorMcp; // the MCP server of the editor (Mcp/EditorMcp.hpp)
 
 // How this instance of the editor was started (the command line, App/Main.cpp).
 struct EditorLaunch final {
@@ -281,8 +283,6 @@ private:
     // whose unsaved changes the game does not show.
     void noteUnsavedPlacedWorlds(const WorldFile *played);
     bool lookFromMainCamera(World &world); // the editor camera stands where the main camera of the world does
-    bool selectionBounds(glm::vec3 &center, float &radius); // the sphere around the selected entities
-    std::optional<glm::vec3> orbitPivot();                  // the middle of the selection, while it is in the frame
     // A Build of the scripts succeeded: the editor loads the new library — at once, or when the
     // game stops (a playing game runs the code of the loaded one).
     void scriptsWereBuilt();
@@ -302,9 +302,6 @@ private:
     // title elsewhere — Fern::Window::setModifiedState).
     void syncWindowIdentity(double deltaTime);
     void updatePace(double deltaTime); // at rest when nobody looks and nothing goes on (Application::setRestInterval)
-    // The unsaved edits are copied aside at a pause of the input (FileDocuments::backUp), and the
-    // copies a crashed session left behind are offered back once the project shows.
-    void updateBackups(double deltaTime);
     void showStartScreen();
     void showEditorChrome();
     // Editor parts of the project modules (context/plugins.md, stage 2): registered once both an
@@ -342,16 +339,12 @@ private:
     bool m_waitShown = false;                // …and the strip says so
     bool m_playAfterBuildAsks = false;       // its failure asks whether to play the last build
     PlayFrom m_playAfterBuildFrom = PlayFrom::World; // …and where that game starts
-    // The pivot of the gesture that takes the camera round the selection (orbitPivot).
-    std::optional<glm::vec3> m_pivot;
-    uint64_t m_pivotSelection = 0;  // Selection::version it was found at
-    uint64_t m_pivotTransforms = 0; // …and Selection::transformVersion
-    float m_pivotHold = 0.f;        // seconds the gesture is still the same one without a turn
     Editor::ScenePointer m_scenePointer; // the pointer over the Scene surface this frame (the gizmo, the tools)
     // Every file the editor holds in memory: the settings of the editor and of the project, the
     // open worlds, the asset documents (Project/Documents/FileDocuments.hpp). Before the loader:
     // the loader opens and closes them with the project and outlives none of them.
     FileDocuments m_documents;
+    BackupSchedule m_backups; // when their unsaved edits are copied aside
     ProjectLoader m_loader;
     DocumentActions m_documentActions;
     DiskWatch m_diskWatch;
@@ -375,6 +368,7 @@ private:
     // The Scene and Game viewports: the targets, the editor camera, the gizmo and the selection, the
     // grid and the helpers, the postprocessing; which one renders this frame (Viewport/EditorViewports.hpp).
     EditorViewports m_viewports;
+    SelectionPivot m_selectionPivot; // what the camera goes round
 
     // The editor chrome is built entirely on PandaUI. The coordinator is `Editor::EditorController`, panels
     // read the engine directly.
@@ -387,10 +381,6 @@ private:
     std::unique_ptr<EditorMcp> m_mcp;
     uint64_t m_mcpRequests = 0; // what the server had taken at the last frame
     double m_quietSeconds = 0.0; // since something went on (updatePace)
-    double m_inputPause = 0.0;   // seconds since the last input of the user (updateBackups)
-    double m_backupWait = 0.0;   // seconds since the last backup
-    double m_backupCost = 0.0;   // seconds the last backup that wrote something took
-    bool m_backupsAsked = false; // the left backups of the open project were offered
     UIRootMode m_uiRootMode = UIRootMode::None;
     PandaUI::TextureHandle m_sceneTexture; // the output of the Scene surface wrapped for its PandaUI panel
     Miren::TextureHandle m_sceneNative;    // last wrapped native handle — re-wrap only if it changes

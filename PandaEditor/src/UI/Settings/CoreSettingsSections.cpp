@@ -634,7 +634,7 @@ namespace {
     }
 
     // The MCP server of the editor for this project: an AI agent in the project folder looks at
-    // the editor and drives it through it (App/EditorMcp). Follows the section at once.
+    // the editor and drives it through it (Mcp/EditorMcp). Follows the section at once.
     void buildProjectMcp(CollapsibleSection &section, Panda::TypeContext &store) {
         auto data = fieldCopy<&Panda::ProjectSettings::mcp>(store);
         auto emit = writeField<&Panda::ProjectSettings::mcp>(SettingsScope::Project, data);

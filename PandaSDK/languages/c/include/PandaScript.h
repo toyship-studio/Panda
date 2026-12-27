@@ -1,6 +1,6 @@
 // The scripts of a game written in C: how a script and its fields are described — what
-// Bamboo::Script, PANDA_FIELD and REGISTER_SCRIPT are for a project in C++ (docs/scripting.md
-// says what a script and a field are; that holds here word for word).
+// Bamboo::Script, PANDA_FIELD and REGISTER_SCRIPT are for a project in C++ (docs/reference/scripts.md
+// and fields.md say what a script and a field are; that holds here word for word).
 //
 //     #include <PandaScript.h>
 //

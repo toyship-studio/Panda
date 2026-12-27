@@ -5,7 +5,7 @@ street in a city, a tree in a forest. A placed world (an instance) follows its f
 file changes, every instance gets, except what the instance itself changed. Other engines call
 such a part a prefab (Unity) or a scene instanced in a scene (Godot); here there is one kind of
 file, the world, and no second format for parts. The user-facing page is
-`PandaSDK/docs/instances.md`; the file format is in `PandaSDK/docs/world-format.md`.
+`PandaSDK/docs/reference/placed-worlds.md`, the file format included.
 
 ## One root
 
@@ -101,7 +101,7 @@ that place the same world under the same root id agree on the ids of its parts. 
 that is taken (the chance is that of two random 32-bit ids) is mixed again with the number of
 the attempt (`freeDerivedEntityId`); the instances of a file are expanded in the order of their
 ids and the entities of a placed world in the order of theirs, so the outcome depends on the
-ids alone. `PandaSDK/docs/world-format.md` gives the formula, for a tool that writes a
+ids alone. `PandaSDK/docs/reference/placed-worlds.md` gives the formula, for a tool that writes a
 reference into an instance.
 
 A reference between two entities of one world (a wheel that names its chassis) is written in

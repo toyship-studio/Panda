@@ -1,0 +1,734 @@
+/* The look of the book: the design language of pandaengine.dev (its tokens, fonts and hairlines).
+   A page is taken in at a glance: a title, a sentence, one picture or one piece of code, a few
+   lines. */
+
+:root {
+    color-scheme: light;
+    --bg: #f6f5f1;
+    --surface: #fffefb;
+    --surface-2: #efede7;
+    --ink: #15171a;
+    --ink-2: #4a4f55;
+    --muted: #7a7f86;
+    --line: #dcd9d1;
+    --line-strong: #b9b5ab;
+    --accent: #1f7a45;
+    --accent-soft: #dcefe3;
+    --accent-ink: #ffffff;
+    --top: 56px;
+    --side: 256px;
+    --mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --text: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --display: "Figtree Variable", Figtree, var(--text);
+}
+
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #121416;
+    --surface: #1a1d20;
+    --surface-2: #22262a;
+    --ink: #ecebe6;
+    --ink-2: #b8b6ae;
+    --muted: #8a8d93;
+    --line: #2c3136;
+    --line-strong: #3d434a;
+    --accent: #4fbf7f;
+    --accent-soft: #163a27;
+    --accent-ink: #0d1a12;
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+html {
+    scroll-padding-top: calc(var(--top) + 16px);
+    -webkit-text-size-adjust: 100%;
+}
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.55 var(--text);
+    -webkit-font-smoothing: antialiased;
+}
+
+a {
+    color: inherit;
+    text-decoration: none;
+}
+
+button {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+}
+
+:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
+::selection {
+    background: var(--accent-soft);
+}
+
+.hidden,
+[hidden] {
+    display: none !important;
+}
+
+.space {
+    flex: 1;
+}
+
+svg {
+    display: block;
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.eyebrow,
+.part-title {
+    margin: 0;
+    font: 500 11px/1.4 var(--mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+/* The header, the one of the site. */
+.top {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: var(--top);
+    padding: 0 20px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg);
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font: 800 22px/1 var(--display);
+    letter-spacing: -0.025em;
+}
+
+.brand img {
+    border-radius: 7px;
+}
+
+.book {
+    margin-left: 14px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    background: var(--surface-2);
+    font-size: 14px;
+}
+
+.icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 6px;
+    color: var(--ink-2);
+}
+
+.icon:hover {
+    background: var(--surface-2);
+    color: var(--ink);
+}
+
+.menu,
+:root[data-theme="light"] .sun,
+:root[data-theme="dark"] .moon {
+    display: none;
+}
+
+.search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    margin-right: 6px;
+    padding: 0 8px 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 14px;
+}
+
+.search:hover {
+    border-color: var(--line-strong);
+}
+
+.search kbd {
+    margin-left: 24px;
+}
+
+#search-wrapper {
+    position: fixed;
+    top: calc(var(--top) + 8px);
+    right: 20px;
+    z-index: 4;
+    width: min(560px, calc(100vw - 40px));
+    max-height: calc(100vh - var(--top) - 24px);
+    overflow-y: auto;
+    padding: 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: var(--surface);
+}
+
+#searchbar {
+    width: 100%;
+    height: 38px;
+    padding: 0 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    background: var(--bg);
+    color: inherit;
+    font: inherit;
+}
+
+#searchresults-header {
+    margin: 12px 2px 4px;
+    font-size: 13px;
+    color: var(--muted);
+}
+
+#searchresults {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+#searchresults li {
+    padding: 8px 10px;
+    border-radius: 6px;
+}
+
+#searchresults li.focus,
+#searchresults li:hover {
+    background: var(--surface-2);
+}
+
+#searchresults a {
+    font-weight: 600;
+}
+
+#searchresults .teaser {
+    display: block;
+    font-size: 13px;
+    color: var(--ink-2);
+}
+
+#searchresults em {
+    font-style: normal;
+    font-weight: 600;
+    color: var(--ink);
+}
+
+mark {
+    background: var(--accent-soft);
+    color: inherit;
+}
+
+mark.fade-out {
+    background: none;
+    transition: background 150ms;
+}
+
+/* The contents. */
+#contents {
+    position: fixed;
+    top: var(--top);
+    bottom: 0;
+    left: 0;
+    z-index: 2;
+    width: var(--side);
+    overflow-y: auto;
+    padding: 24px 12px 32px 20px;
+    border-right: 1px solid var(--line);
+    background: var(--bg);
+    font-size: 14px;
+}
+
+#contents ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+#contents .part-title {
+    padding: 22px 8px 6px;
+}
+
+#contents .chapter-item {
+    display: flex;
+    align-items: center;
+}
+
+#contents .chapter-item > a[href],
+#contents .chapter-item > div {
+    flex: 1;
+    padding: 4px 8px;
+    border-radius: 6px;
+    color: var(--ink-2);
+}
+
+#contents .group > div {
+    cursor: pointer;
+}
+
+#contents .chapter-item > a[href]:hover,
+#contents .group > div:hover {
+    color: var(--ink);
+}
+
+#contents .chapter-item > a.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+}
+
+#contents .toggle {
+    padding: 4px 8px;
+    font-size: 10px;
+    color: var(--muted);
+    cursor: pointer;
+}
+
+#contents .expanded > .toggle div {
+    transform: rotate(90deg);
+}
+
+#contents .section {
+    padding-left: 14px;
+}
+
+#contents .chapter-item:not(.expanded) + li > .section {
+    display: none;
+}
+
+/* The page. */
+#content {
+    max-width: 808px;
+    margin: 0 auto;
+    padding: 36px 24px 0;
+    transform: translateX(calc(var(--side) / 2));
+}
+
+main {
+    padding-bottom: 28px;
+}
+
+main h1,
+main h2,
+main h3 {
+    font-family: var(--display);
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    line-height: 1.1;
+}
+
+main h1 {
+    margin: 10px 0 12px;
+    font-size: 40px;
+}
+
+main h2 {
+    margin: 40px 0 12px;
+    font-size: 24px;
+}
+
+main h3 {
+    margin: 28px 0 8px;
+    font-size: 18px;
+}
+
+main h1 + p {
+    margin-bottom: 22px;
+    font-size: 19px;
+    line-height: 1.45;
+    color: var(--ink-2);
+}
+
+main p,
+main ul,
+main ol,
+main pre,
+main figure,
+main > img,
+main .table-wrapper,
+main .langs,
+main .cards {
+    margin: 0 0 16px;
+}
+
+main ul,
+main ol {
+    padding-left: 22px;
+}
+
+main li + li {
+    margin-top: 6px;
+}
+
+main p a,
+main li a,
+main td a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent);
+    text-underline-offset: 3px;
+}
+
+main p a:hover,
+main li a:hover,
+main td a:hover {
+    text-decoration-color: currentColor;
+}
+
+main img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+}
+
+/* A picture of a whole window fills the line; one that gives its width is shown at that size. */
+main img:not([width]) {
+    width: 100%;
+}
+
+code,
+kbd {
+    font-family: var(--mono);
+    font-variant-ligatures: none;
+}
+
+:not(pre) > code,
+kbd {
+    padding: 1px 5px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--surface-2);
+    font-size: 0.86em;
+}
+
+kbd {
+    background: var(--surface);
+    border-bottom-width: 2px;
+    white-space: nowrap;
+}
+
+pre {
+    position: relative;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+}
+
+pre code {
+    display: block;
+    overflow-x: auto;
+    padding: 14px 16px;
+    font-size: 13.5px;
+    line-height: 1.55;
+}
+
+.copy {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    padding: 3px 8px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--bg);
+    font-size: 12px;
+    color: var(--ink-2);
+    opacity: 0;
+}
+
+pre:hover .copy,
+.copy:focus-visible {
+    opacity: 1;
+}
+
+.hljs-comment,
+.hljs-quote,
+.hljs-meta {
+    color: var(--muted);
+}
+
+.hljs-keyword,
+.hljs-literal,
+.hljs-type,
+.hljs-built_in,
+.hljs-title,
+.hljs-attr {
+    font-weight: 600;
+}
+
+.hljs-string,
+.hljs-meta-string {
+    color: var(--accent);
+}
+
+.hljs-number {
+    color: var(--ink-2);
+}
+
+.table-wrapper {
+    overflow-x: auto;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 15px;
+}
+
+th,
+td {
+    padding: 8px 12px 8px 0;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+}
+
+th {
+    font: 500 11px/1.4 var(--mono);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+/* A table without a heading: its first column names, the second one says. */
+thead:has(th:empty):not(:has(th:not(:empty))) {
+    display: none;
+}
+
+td:first-child {
+    white-space: nowrap;
+}
+
+/* Cards: a paragraph of the markdown is a card, a link as a whole. */
+.cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 12px;
+}
+
+.cards p {
+    display: contents;
+}
+
+.cards a {
+    display: block;
+    padding: 16px 18px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--ink-2) !important;
+    font-size: 15px;
+    text-decoration: none !important;
+}
+
+.cards a:hover {
+    border-color: var(--line-strong);
+}
+
+.cards strong {
+    display: block;
+    font: 800 19px/1.3 var(--display);
+    letter-spacing: -0.02em;
+    color: var(--ink);
+}
+
+/* One script in five languages: the tabs are made by book.js. */
+.langs > pre {
+    margin: 0;
+}
+
+.js .langs:not(.ready) > pre ~ pre {
+    display: none;
+}
+
+.langs.ready > pre {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+}
+
+.tabs {
+    display: flex;
+    gap: 2px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-bottom: 0;
+    border-radius: 6px 6px 0 0;
+    background: var(--surface-2);
+}
+
+.tabs button {
+    padding: 3px 12px;
+    border-radius: 4px;
+    font-size: 13px;
+    color: var(--ink-2);
+}
+
+.tabs button[aria-pressed="true"] {
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 600;
+}
+
+/* A picture with numbers on it; the list after it says what they are. */
+.tour {
+    position: relative;
+}
+
+.tour b,
+.tour + ol > li::before {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font: 600 12px/1 var(--mono);
+}
+
+.tour b {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 0 3px var(--bg);
+}
+
+.tour + ol {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 8px 24px;
+    padding: 0;
+    list-style: none;
+    counter-reset: tour;
+}
+
+.tour + ol > li {
+    counter-increment: tour;
+    margin: 0;
+    padding-left: 34px;
+    position: relative;
+}
+
+.tour + ol > li::before {
+    content: counter(tour);
+    position: absolute;
+    left: 0;
+}
+
+/* The pages next to this one, after the text. */
+.turn {
+    display: flex;
+    gap: 16px;
+    margin-top: 12px;
+    border-top: 1px solid var(--line);
+    font-size: 15px;
+}
+
+.turn a {
+    padding: 16px 0 40px;
+    color: var(--ink-2);
+}
+
+.turn a[rel="next"] {
+    font-weight: 600;
+    color: var(--accent);
+}
+
+.turn a:hover {
+    color: var(--ink);
+}
+
+@media (max-width: 1080px) {
+    .menu {
+        display: inline-flex;
+        margin-left: -10px;
+    }
+
+    #contents {
+        visibility: hidden;
+        width: min(300px, 86vw);
+    }
+
+    .menu-open #contents {
+        visibility: visible;
+    }
+
+    #content {
+        transform: none;
+    }
+}
+
+@media (max-width: 640px) {
+    .top {
+        padding: 0 14px;
+    }
+
+    .search {
+        border-color: transparent;
+        background: none;
+        margin: 0;
+    }
+
+    .search span,
+    .search kbd {
+        display: none;
+    }
+
+    #content {
+        padding: 24px 18px 0;
+    }
+
+    main h1 {
+        font-size: 32px;
+    }
+
+    main h1 + p {
+        font-size: 17px;
+    }
+
+    td:first-child {
+        white-space: normal;
+    }
+}
+
+@media (hover: none) {
+    .copy {
+        opacity: 1;
+    }
+}

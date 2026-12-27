@@ -1,10 +1,10 @@
 #include "EditorLayer.hpp"
-#include "App/EditorMcp.hpp"
+#include "Mcp/EditorMcp.hpp"
 #include "UI/Settings/CoreSettingsSections.hpp"
 
 #include "Project/Loader/AssetHandlerEditor.hpp"
 #include "Project/Modules/ProjectModules.hpp"
-#include "Project/System/ProjectLanguages.hpp"
+#include "Project/System/ExternalEditor.hpp"
 #include "Project/System/SystemColorSampler.hpp"
 #include "Project/System/SystemTools.hpp"
 #include "UI/EditorDialogs.hpp"
@@ -37,8 +37,6 @@
 #include <PandaEditorKit/Selection.hpp>
 
 #include <algorithm>
-#include <chrono>
-#include <cmath>
 #include <filesystem>
 #include <unordered_set>
 #include <utility>
@@ -50,10 +48,6 @@ namespace {
     // The window of an unattended editor (--unattended), in points: it fits the screen of a laptop.
     constexpr float UNATTENDED_WINDOW_WIDTH = 1280.f;
     constexpr float UNATTENDED_WINDOW_HEIGHT = 800.f;
-
-    // A gesture that takes the camera round its pivot is one gesture while its turns come closer
-    // to each other than this, in seconds (a swipe of a trackpad does not turn on every frame).
-    constexpr float PIVOT_HOLD = 0.25f;
 
     // The input of the window: EditorLayer::onEvent gives every such event either to the game or
     // to the editor chrome, and nothing else of it reaches Panda::Input.
@@ -91,6 +85,7 @@ namespace {
 EditorLayer::EditorLayer(Fern::Window *window, EditorLaunch launch)
     : m_play(window, m_viewports)
     , m_documents(this)
+    , m_backups(m_documents)
     , m_loader(m_documents, this)
     , m_documentActions(*this)
     , m_diskWatch(*this)
@@ -98,6 +93,7 @@ EditorLayer::EditorLayer(Fern::Window *window, EditorLaunch launch)
     , m_window(window)
     , m_menuBar(window, this, m_commands)
     , m_viewports()
+    , m_selectionPivot(m_viewports)
     , m_appearance(m_editorUI, m_pluginStore, m_documents) {
     m_launch = std::move(launch);
     if (m_launch.unattended) { m_unattended = std::make_unique<SystemTools::Unattended>(); }
@@ -292,7 +288,7 @@ void EditorLayer::onUpdate(double deltaTime) {
         const Editor::SceneNavigation sceneNavigation = m_editorController->takeSceneNavigation();
         m_scenePointer = m_editorController->takeScenePointer();
         CameraController::Navigation navigation;
-        m_pivotHold = std::max(m_pivotHold - static_cast<float>(deltaTime), 0.f);
+        m_selectionPivot.update(deltaTime);
         if (m_viewports.isSceneLive()) {
             navigation.forward = sceneNavigation.forward;
             navigation.backward = sceneNavigation.backward;
@@ -304,7 +300,9 @@ void EditorLayer::onUpdate(double deltaTime) {
             navigation.orbit = glm::vec2(sceneNavigation.orbit.x, sceneNavigation.orbit.y);
             navigation.zoom = sceneNavigation.zoom;
             // The camera goes round the middle of the selection: asked on the frames it does.
-            if (m_viewports.cameraController().usesPivot(navigation)) { navigation.pivot = orbitPivot(); }
+            if (m_viewports.cameraController().usesPivot(navigation)) {
+                navigation.pivot = m_selectionPivot.find(world);
+            }
         } else {
             m_scenePointer = Editor::ScenePointer{};
         }
@@ -338,49 +336,7 @@ void EditorLayer::onUpdate(double deltaTime) {
     }
     m_editorUI.update(deltaTime); // PandaUI chrome on top of the scene
     updatePace(deltaTime);
-    updateBackups(deltaTime);
-}
-
-// A copy of the unsaved edits is a serialization of each changed world on this thread (a world
-// cannot be read elsewhere while it is edited), and its cost grows with the world: 20 000 entities
-// take 1.8 s in a debug build. So it waits for a pause of the input — never falling into a gesture —
-// and what the last copy cost decides how long: at least ten seconds apart and at most a hundredth
-// of the time, the pause three times as long as the copy. A cheap one (under 50 ms, a frame or
-// three) comes within a minute even to a user who never pauses; an expensive one waits for the
-// pause however long. Nothing is written when nothing changed (FileDocuments::backUp). Play and a
-// script build loaded make one at once, whatever it costs: the game code runs in this process, and
-// a crash of it takes the editor along.
-void EditorLayer::updateBackups(double deltaTime) {
-    constexpr double EVERY = 10.0;
-    constexpr double PAUSE = 2.0;
-    constexpr double LATEST = 60.0;
-    constexpr double CHEAP = 0.05;
-    if (!m_loader.hasOpenedProject()) { return; }
-    if (!m_backupsAsked && m_editorController && !m_editorUI.context().modals().isPresenting()) {
-        m_backupsAsked = true;
-        const std::vector<std::string> left = m_documents.leftBackups();
-        if (!left.empty()) {
-            Editor::showRestoreDialog(
-                &m_editorUI.context(), left,
-                [this, count = left.size()] {
-                    m_documents.restoreLeftBackups();
-                    LOG_INFO_EDITOR("Restored the unsaved changes of %zu %s.", count, count == 1 ? "document" : "documents");
-                },
-                [this] { m_documents.discardLeftBackups(); }
-            );
-        }
-    }
-    m_inputPause += deltaTime;
-    m_backupWait += deltaTime;
-    const double every = std::max(EVERY, m_backupCost * 100.0);
-    const double pause = std::max(PAUSE, m_backupCost * 3.0);
-    const bool forced = m_backupCost < CHEAP && m_backupWait >= LATEST;
-    if (m_backupWait < every || (m_inputPause < pause && !forced)) { return; }
-    m_backupWait = 0.0;
-    const auto begun = std::chrono::steady_clock::now();
-    if (m_documents.backUp() > 0) {
-        m_backupCost = std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count();
-    }
+    if (m_loader.hasOpenedProject()) { m_backups.update(deltaTime, m_editorUI.context()); }
 }
 
 // The editor rests when nobody looks at it and nothing goes on: behind another application (an
@@ -567,7 +523,7 @@ void EditorLayer::onEvent(Fern::Event *event) {
     // collects the camera navigation and the pointer of the gizmo and of the tools; none of it
     // reaches Panda::Input.
     if (isInputEvent(event)) {
-        m_inputPause = 0.0;
+        m_backups.inputHappened();
         const auto overGame = [this](double x, double y) {
             return m_editorController->isGameUnderPointer(PandaUI::Point(static_cast<float>(x), static_cast<float>(y)));
         };
@@ -1007,64 +963,9 @@ bool EditorLayer::isCameraOrbiting() {
 
 // The camera flies to where the selection fits the frame.
 void EditorLayer::focusSelection() {
-    glm::vec3 center;
-    float radius;
-    if (!selectionBounds(center, radius)) { return; }
-    m_viewports.cameraController().frame(center, radius, m_viewports.editorCamera().getFieldOfView());
-}
-
-// Asked on the frames the camera goes round its pivot: the middle of the selection while the
-// camera sees it. A selection out of the frame — chosen in the tree, left behind — is not a
-// pivot: the camera would swing round a point nobody looks at. Found when a gesture begins — the
-// camera did not go round for a moment — and again when the selection is another one or its
-// entities moved: the frames of one gesture do not walk the meshes again, and a gesture keeps
-// the pivot it began with.
-std::optional<glm::vec3> EditorLayer::orbitPivot() {
-    const Editor::Selection &selection = Editor::selection();
-    if (!selection.hasEntities()) { return std::nullopt; }
-    const bool sameGesture = m_pivotHold > 0.f && selection.version() == m_pivotSelection &&
-                             selection.transformVersion() == m_pivotTransforms;
-    m_pivotHold = PIVOT_HOLD;
-    if (!sameGesture) {
-        m_pivotSelection = selection.version();
-        m_pivotTransforms = selection.transformVersion();
-        m_pivot.reset();
-        glm::vec3 center;
-        float radius;
-        if (selectionBounds(center, radius)) {
-            const glm::vec4 clip = m_viewports.editorCamera().getProjection() *
-                                   m_viewports.cameraController().getViewMatrix() * glm::vec4(center, 1.f);
-            if (clip.w > 0.f && std::abs(clip.x) <= clip.w && std::abs(clip.y) <= clip.w) { m_pivot = center; }
-        }
-    }
-    return m_pivot;
-}
-
-// The sphere around the selection: the box around the meshes of the selected entities and of
-// everything under them (a model is selected by its root), or a meter around an entity that
-// draws nothing (a light, an empty). false — nothing is selected.
-bool EditorLayer::selectionBounds(glm::vec3 &center, float &radius) {
-    if (!Editor::selection().hasEntities()) { return false; }
-    World &world = *shownWorld();
-    std::unordered_set<UUID> ids;
-    std::vector<UUID> pending;
-    for (UUID id : Editor::selection().entityIds()) { pending.push_back(id); }
-    while (!pending.empty()) {
-        const UUID id = pending.back();
-        pending.pop_back();
-        Entity entity = world.getById(id);
-        // An entity under two selected ones (a parent and its child are both selected) is walked once.
-        if (!entity.isValid() || !ids.insert(id).second) { continue; }
-        for (UUID child : entity.getChildEntities()) { pending.push_back(child); }
-    }
-    center = Editor::selection().medianPosition();
-    radius = 1.f;
-    glm::vec3 boundsMin, boundsMax;
-    if (m_viewports.worldView().meshBounds(boundsMin, boundsMax, &ids)) {
-        center = (boundsMin + boundsMax) * 0.5f;
-        radius = std::max(glm::length(boundsMax - boundsMin) * 0.5f, 0.1f);
-    }
-    return true;
+    const std::optional<SelectionSphere> sphere = selectionSphere(*shownWorld(), m_viewports);
+    if (!sphere) { return; }
+    m_viewports.cameraController().frame(sphere->center, sphere->radius, m_viewports.editorCamera().getFieldOfView());
 }
 
 /* ------------------------------ The settings ------------------------------ */
@@ -1119,7 +1020,7 @@ void EditorLayer::documentsDidWriteSettings(SettingsScope scope) {
 /* ------------------------------ The project and the window ------------------------------ */
 
 void EditorLayer::loaderDidLoadProject(const std::string &name, const path_t &path) {
-    m_backupsAsked = false; // what its last session left behind is offered once the project shows
+    m_backups.projectOpened();
     // Game saves, when launched from the editor, live next to the project (the folder is made
     // when a script asks for it).
     GameContext::setPersistentDataPath(path / ".Panda" / "SaveData");
@@ -1474,7 +1375,7 @@ void EditorLayer::showSettingsFile(SettingsScope scope) {
 }
 
 // The keymap file in the external editor. A file that was never written gets an empty object, so
-// there is something to open; what a row holds is in PandaSDK/docs/editor.md.
+// there is something to open; what a row holds is in PandaSDK/docs/reference/keys.md.
 void EditorLayer::showKeymapFile() {
     const path_t &path = m_commands.keymapPath();
     if (path.empty()) {
@@ -1504,52 +1405,7 @@ void EditorLayer::showAbout() {
 }
 
 void EditorLayer::openInExternalEditor(const std::filesystem::path &path, int line, int column) {
-    if (path.empty()) { return; }
-    const std::string &command = m_documents.editorSettings().externalTools.editor;
-    // The text form of the file: a text document opens as it is; a binary asset (a texture, a
-    // model) is described by its sidecar. A shader is a pair of files: both open.
-    static const char *TEXT_EXTENSIONS[] = {
-        ".world",
-        ".mat",
-        ".json",
-        ".hlsl",
-        ".hlsli",
-        ".txt",
-        ".md",
-        ".cpp",
-        ".hpp",
-        ".h",
-        ".c",
-        ".cmake",
-        ".gltf",
-        ".pmeta",
-    };
-    const std::string extension = path.extension().string();
-    bool text = false;
-    for (const char *known : TEXT_EXTENSIONS) {
-        if (extension == known) { text = true; }
-    }
-    // The sources of a language the SDK has (.swift, .rs) are text as well.
-    for (const ProjectLanguage &language : ProjectLanguages::all()) {
-        text = text || std::find(language.extensions.begin(), language.extensions.end(), extension) != language.extensions.end();
-    }
-    path_t target = path;
-    if (!text) {
-        path_t sidecar = path;
-        sidecar += ".pmeta";
-        if (std::filesystem::exists(sidecar)) { target = sidecar; }
-    }
-    // A place is of the file that was named: not of the sidecar that stands in for a binary one.
-    const bool placed = target == path;
-    SystemTools::openInEditor(command, target, placed ? line : 0, placed ? column : 0);
-    if (line > 0) { return; } // a place of one file: its pair is not opened next to it
-    const std::string name = path.filename().string();
-    const std::string vertexSuffix = "vert.hlsl";
-    if (name.size() > vertexSuffix.size() && name.compare(name.size() - vertexSuffix.size(), vertexSuffix.size(), vertexSuffix) == 0) {
-        path_t fragment = path;
-        fragment.replace_filename(name.substr(0, name.size() - vertexSuffix.size()) + "frag.hlsl");
-        if (std::filesystem::exists(fragment)) { SystemTools::openInEditor(command, fragment); }
-    }
+    ExternalEditor::open(m_documents.editorSettings().externalTools.editor, path, line, column);
 }
 
 void EditorLayer::revealInFileManager(const std::filesystem::path &path) {

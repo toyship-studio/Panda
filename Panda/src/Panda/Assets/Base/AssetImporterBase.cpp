@@ -397,7 +397,7 @@ makeProjectRelativeTexturePath(const path_t &gltfPath, const path_t &projectPath
     return makeProjectRelativeFilePath(gltfPath, projectPath, image->uri);
 }
 
-// The `panda` object of the extras of a material (PandaSDK/docs/assets.md): the shader template
+// The `panda` object of the extras of a material (PandaSDK/docs/reference/gltf.md): the shader template
 // the material is for, the values of its fields — a number, four numbers, or the uri of a
 // picture next to the glTF — and the uri of the material it takes the others from. Anything else
 // there is left alone.

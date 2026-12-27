@@ -173,7 +173,7 @@ they open again. An evergreen (the default of the template) does not change.
 1. `.gltf` plus an external `.bin` plus PNG, one folder per plant (the engine does not read
    `.glb`). The file is standard glTF — any viewer draws it as cutout PBR — and a material may add,
    in its `extras`, a `panda` object for the engine: the shader it is made for and the fields of
-   that shader (`PandaSDK/docs/assets.md`, "glTF import"). A crown names `59` (Vegetation Crown)
+   that shader (`PandaSDK/docs/reference/gltf.md`). A crown names `59` (Vegetation Crown)
    with `leafMapTexture` — the file of the leaf map next to the glTF — and the look of the
    species: `viewFade`, `canopyNormal`, `translucency`, `seasonal` and, when seasonal, the season
    fields. The look is written once per species: the crown

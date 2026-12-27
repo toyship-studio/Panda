@@ -2,9 +2,8 @@
 
 The scripts of the game are Swift: every `src/**/*.swift`, one module, built with the modules of
 the PandaSDK — `Bamboo` (the game API, scripts and their fields) and `PandaUI` (the interface of
-the game). What a script and a field are, when each method is called and what the inspector
-does with a field: PandaSDK `docs/scripting.md`; how all of it is written in Swift:
-`docs/scripting-swift.md`.
+the game). How all of it is written in Swift: PandaSDK `docs/reference/languages/swift.md`; when each
+method is called and what a field may be: `docs/reference/scripts.md` and `fields.md`.
 
 ```swift
 import Bamboo
@@ -38,8 +37,7 @@ final class MoveScript: Script {
 - The interface of the game is views of `PandaUI`, a library made after UIKit: its classes, their
   names and what they mean are those of UIKit, and a view of one's own is a subclass of `View`.
   The root view is given to the window in `start` and taken back in `shutdown`:
-  `Window.main.rootView = view`. PandaSDK `docs/ui.md`, and "The interface" in
-  `docs/scripting-swift.md`.
+  `Window.main.rootView = view`. PandaSDK `docs/reference/interface.md`.
 - A class that is not a script is plain Swift: the project is a Swift module like any other.
 - A call the engine refuses, like a failed `!` or an index out of range, stops the program —
   the editor, while the game plays in it.

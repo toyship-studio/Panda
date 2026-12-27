@@ -11,8 +11,8 @@ language.
 The place of this in the product is the author's decision: `vision.md` names C++ as the language
 of game logic. Nothing here changes what a project in C++ is or how it is built.
 
-What a user reads is `PandaSDK/docs/scripting.md` ("The language of a project") and
-`scripting-c.md`, `scripting-swift.md`, `scripting-rust.md`, `scripting-zig.md`.
+What a user reads is `PandaSDK/docs/reference/languages/`: `index.md`, `c.md`, `swift.md`, `rust.md`,
+`zig.md`. The code of the pages of Start and Guide stands in every language.
 
 ## Where it lives
 

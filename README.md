@@ -30,7 +30,7 @@ APIs and file formats change without backward compatibility.
 - **Text first**: worlds, materials and settings are JSON, builds are plain CMake, and the
   editor takes what changes on disk. A new project ships tasks for the
   [Zed editor](https://zed.dev), which the editor itself is inspired by, and an `AGENTS.md` for
-  coding agents (`PandaSDK/docs/zed-and-agents.md`).
+  coding agents ([With an agent](PandaSDK/docs/guide/agents.md)).
 
 macOS, Windows and Linux are the desktop platforms, for the editor and for exported games; on macOS
 both need version 14 or newer on Apple Silicon. iOS is an export target; Android is planned.
@@ -130,8 +130,8 @@ scripts\run_panda_editor.ps1
 ## Documentation
 
 - [`context/`](context/README.md): how the engine is built inside, subsystem by subsystem.
-- [`PandaSDK/docs/`](PandaSDK/docs/sdk-overview.md): the SDK, scripting, assets, the world file
-  format and [writing a module](PandaSDK/docs/modules/index.md).
+- [`PandaSDK/docs/`](PandaSDK/docs/index.md): how a game is made, in short pages, and a reference of
+  every key, field and file. The same pages are [pandaengine.dev/docs](https://pandaengine.dev/docs/).
 
 ## Third-party libraries
 

@@ -68,7 +68,7 @@ struct AssetInfo : public Rain::Codable {
         // document, written on Save.
         UUID materialAssetId = 0;
         // What the file says for the engine beyond glTF — the `panda` object in the extras of
-        // the material (PandaSDK/docs/assets.md): the built-in shader template the material is
+        // the material (PandaSDK/docs/reference/gltf.md): the built-in shader template the material is
         // for, the values of the fields that template has, and the material it takes the others
         // from. Read from the file at every import; not a part of the mesh document.
         struct PandaField {

@@ -114,19 +114,16 @@ Large directions that are still ahead. Finished work is one line with a pointer 
     tree, properties and a frozen preview) is planned but not started.
 11. **Editor scene UX, next steps**: better hierarchy, the workflow of placed worlds, scene
     operations.
-    The command palette exists (⇧⌘P: the commands of the editor and the items of the menus);
-    theme selection and "go to an asset or an entity" are its next lists. Copy
+    The command palette exists (⇧⌘P: the commands of the editor and the items of the menus; ⌘P:
+    the assets and the entities); theme selection is its next list. Copy
     and paste of components in the inspector — also the way to carry values tuned in Play over
     to the world being edited (Play edits are discarded on Stop, and Save in Play does not save
     them). Undecided: auto save on a timeout (the doubt is terrain, whose `.terrain` file is
     rewritten as a whole); if done, a timeout in Settings plus a debounce.
-12. **Editor structure**: `EditorLayer` is wide rather than long (it implements several output
-    protocols at once); the viewports moved out into `EditorViewports`, the rest of the split by
-    axis of change is analyzed but not done.
-13. **Vulkan**: not implemented; on Apple use MoltenVK to check performance; do not block
+12. **Vulkan**: not implemented; on Apple use MoltenVK to check performance; do not block
     export or mobile on it (the GLES path exists).
-14. **Android**: do not name mobile logic iOS-specific; the GLES path suits Android too.
-15. **Other languages** (`context/bindings.md`): a project is written in C++, C, Swift, Rust or
+13. **Android**: do not name mobile logic iOS-specific; the GLES path suits Android too.
+14. **Other languages** (`context/bindings.md`): a project is written in C++, C, Swift, Rust or
     Zig — scripts, fields, the whole game API and the interface, a view of one's own, Play and
     an exported game; run on macOS, on Linux and on the iOS simulator — when the SDK is
     packaged for the language. Ahead, each a decision first: Windows, which was never run; the
@@ -134,11 +131,11 @@ Large directions that are still ahead. Finished work is one line with a pointer 
     names of the language in place of the C form; a language as a package a released SDK is
     given; whether a release is packaged with the languages; and what `vision.md` says of the
     language of game logic.
-16. **Dev tools** (independent of each other): debug drawing (the engine has none: command
+15. **Dev tools** (independent of each other): debug drawing (the engine has none: command
     buffers rendered under a dev flag, wanted in the script ABI), compound undo
     (`BeginCompound` / `EndCompound` in `CommandHistory`: multi-selection and "add component plus
     defaults" in one Cmd+Z), a dev build of the game separate from `PND_EDITOR`.
-17. **Editor localization**: `tr()` across the editor plus string plugins, once the UI settles.
-18. **Vegetation as a module**: the flora impostors and the vegetation material templates out of
+16. **Editor localization**: `tr()` across the editor plus string plugins, once the UI settles.
+17. **Vegetation as a module**: the flora impostors and the vegetation material templates out of
     the core into `dev.pandaengine.vegetation`, which Terrain and the authoring tools depend on
     (`context/plugins.md`, open items).

@@ -90,7 +90,7 @@ namespace {
             }
             LOG_ERROR_EDITOR(
                 "%s: the block %s is declared by hand. The PANDA_ blocks belong to the engine: include the "
-                "panda/ header of the block instead (PandaSDK docs, shaders.md)",
+                "panda/ header of the block instead (PandaSDK docs, reference/shader-includes.md)",
                 sourceFile.c_str(), line.substr(nameStart, nameEnd - nameStart).c_str()
             );
             found = true;

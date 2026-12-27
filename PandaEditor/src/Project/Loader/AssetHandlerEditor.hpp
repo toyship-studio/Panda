@@ -189,7 +189,7 @@ private:
     void registerPath(AssetId id, const path_t &relativePath); // both maps: id→path and path→id
     // Shader pair: frag is derived from vert by the *vert.hlsl -> *frag.hlsl convention.
     bool ensureShaderSourceFilesExist(AssetId id, const path_t &vertexRelPath, bool logErrors = true);
-    // --- .pmeta sidecars (PandaSDK/docs/assets.md) ---
+    // --- .pmeta sidecars (PandaSDK/docs/reference/assets.md) ---
     void scanProject(); // builds the registry by walking the Assets folder: sidecars + newcomers + orphans
     // Adopts an asset by its sidecar: the meta paths are normalized to the actual location of the file
     // (the pair may have moved), an id conflict (a copy of the pair) gets a fresh id.

@@ -138,7 +138,7 @@ public:
     // Every open world with unsaved edits gets a copy of its text as it is now, aside
     // from its file; one without them has none. Nothing is written for a world that did not change
     // since its last copy: the editor calls this before the game code runs (Play, a script build
-    // loaded) and at the pauses of the work (EditorLayer::updateBackups). Save, Reload and closing a
+    // loaded) and at the pauses of the work (BackupSchedule). Save, Reload and closing a
     // world take its copy away, and so does the end of the session. How many copies were written.
     size_t backUp();
     // The unsaved edits a session of this project left behind (it crashed, or was killed): the

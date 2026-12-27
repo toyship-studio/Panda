@@ -4,7 +4,7 @@ How a project becomes a game: what the cook takes, what it leaves in the project
 the game reads its data from, and how a built game is checked with nobody at the screen. The
 build of the Export project itself (cmake, the targets, the toolchain) is in
 `context/architecture.md`, "Editor: builds of the project"; the user-facing page is
-`PandaSDK/docs/export.md`.
+`PandaSDK/docs/reference/export.md`.
 
 ## What a game is made of
 

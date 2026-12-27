@@ -4,7 +4,7 @@ How the engine is split into modules and how the editor is extended. Code: `Pand
 and `Panda/Packages` (engine registries and module registration), `PandaEditorKit` (editor
 registries), `PandaSDK/cmake/PandaPackage.cmake` (`panda_package()`), `Modules/*` (built-in
 modules), `PandaEditor/src/Project/Modules` and `PandaEditor/src/Project/Plugins`.
-The author-facing guide is the book part `PandaSDK/docs/modules/` (`README.md` is its index).
+The author-facing guide is the book part `PandaSDK/docs/modules/` (`index.md` is its first page).
 
 ## Vocabulary
 
@@ -180,7 +180,8 @@ engine with every module off.
 
 Data format: in `.world` an entity stores one key per component type name (core components use
 the same path; a key without a contribution is preserved as is), and contribution settings are
-top-level keys by name (`"terrain"`, `"flora"`). The contract is `PandaSDK/docs/world-format.md`.
+top-level keys by name (`"terrain"`, `"flora"`). The contract is
+`PandaSDK/docs/reference/world-file.md`.
 
 Static asset ids: every built-in asset has a named id that never changes its meaning — the
 core's are `BuiltinAsset::…` (`StaticResources.hpp`), a module's are constants in its resource

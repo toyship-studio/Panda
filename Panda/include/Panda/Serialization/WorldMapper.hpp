@@ -17,7 +17,7 @@ namespace Panda {
 // the component type registry (Extensions::components): key = type name, the value is written and
 // read by the contribution; a key without a contribution (the module is not loaded) is kept as is
 // (ForeignComponents) and written back — by the JSON coder; the binary one carries only
-// registered data. The format — PandaSDK/docs/world-format.md.
+// registered data. The format — PandaSDK/docs/reference/world-file.md.
 class WorldMapper {
 public:
     static void save(const World &world, Rain::Encoder &encoder, std::ostream &stream);

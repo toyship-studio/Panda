@@ -1,9 +1,9 @@
 # The scripts of ___PROJECTNAME___: Zig
 
 The scripts of the game are Zig (0.17): the sources of `src/`, built by zig (`build.zig` at the
-root of the project) with the module `panda` of the PandaSDK. What a script and a field are,
-when each method is called and what the inspector does with a field: PandaSDK
-`docs/scripting.md`; how all of it is written in Zig: `docs/scripting-zig.md`.
+root of the project) with the module `panda` of the PandaSDK. How all of it is
+written in Zig: PandaSDK `docs/reference/languages/zig.md`; when each method is called and what a
+field may be: `docs/reference/scripts.md` and `fields.md`.
 
 ```zig
 const std = @import("std");
@@ -56,7 +56,7 @@ pub fn update(self: *MoveScript, delta_time: f32) void {
   names and what they mean are those of UIKit, and what is `view.alpha = 0.5` there is
   `c.pandaui_view_set_alpha(view, 0.5)` here. The root view is given to the window in `start` and
   taken back in `shutdown`: `c.pandaui_window_set_root_view(window, view)`. PandaSDK
-  `docs/ui.md`, and "The interface" in `docs/scripting-zig.md`.
+  `docs/reference/interface.md`.
 - `std.log` writes the log of the game: `std.log.info("{d} coins", .{count})`.
 - A panic — a failed `unreachable`, an index out of range, an overflow in a build with safety —
   stops the program: the editor, while the game plays in it.

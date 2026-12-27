@@ -1,4 +1,4 @@
-//! The module `panda` of a game written in Zig (PandaSDK docs/scripting-zig.md).
+//! The module `panda` of a game written in Zig (PandaSDK docs/reference/languages/zig.md).
 //!
 //! A script is a structure. It has the entity it is on, `entity: panda.Entity`; what it
 //! publishes — the fields the inspector shows and a world keeps — is named in `fields`; its

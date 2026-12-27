@@ -2,9 +2,8 @@
 
 The scripts of the game are C (C11): every `src/**/*.c`, built with `<PandaScript.h>` of the
 PandaSDK, which brings the game API (`CBamboo/CBamboo.h`) and the interface of the game
-(`CPandaUI/CPandaUI.h`). What a script and a field are, when each method is called and what the
-inspector does with a field: PandaSDK `docs/scripting.md`; how all of it is written in C:
-`docs/scripting-c.md`.
+(`CPandaUI/CPandaUI.h`). How all of it is written in C: PandaSDK `docs/reference/languages/c.md`;
+when each method is called and what a field may be: `docs/reference/scripts.md` and `fields.md`.
 
 ```c
 #include <PandaScript.h>
@@ -53,7 +52,7 @@ PANDA_SCRIPT(MoveScript) {
 - The interface of the game is views of PandaUI, a library made after UIKit: its classes, their
   names and what they mean are those of UIKit, and what is `view.alpha = 0.5` there is
   `pandaui_view_set_alpha(view, 0.5f)` here. The root view is given to the window in `start` and
-  taken back in `shutdown`: `pandaui_window_set_root_view(window, view)`. PandaSDK `docs/ui.md`,
-  and "The interface" in `docs/scripting-c.md`.
+  taken back in `shutdown`: `pandaui_window_set_root_view(window, view)`. PandaSDK
+  `docs/reference/interface.md`.
 - `.clangd` (the root of the project) points a language server at `cmake-build-debug`, which the
   first build writes. `format.sh` formats the sources by `.clang-format`.

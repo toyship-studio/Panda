@@ -1,6 +1,6 @@
 // The scripts of a game written in Rust: what a script is, the fields it publishes, and how the
 // engine is told of both — what Script, PANDA_FIELD and REGISTER_SCRIPT are for a project in C++
-// (docs/scripting.md says what a script and a field are; that holds here word for word).
+// (docs/reference/scripts.md and fields.md say what a script and a field are; that holds here word for word).
 //
 // The engine takes a class as a table of C (CBamboo/Scripts.h of the SDK): this file writes
 // that table for a structure of Rust. BBScriptClass and BBScriptField below are the structures

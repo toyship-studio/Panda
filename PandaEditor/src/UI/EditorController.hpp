@@ -15,6 +15,7 @@
 #include <PandaEditorKit/Widgets/EditorView.hpp>
 #include "UI/DockManager.hpp"
 #include "UI/EditorTabs.hpp"
+#include "UI/SelectionHistory.hpp"
 #include "UI/Commands.hpp"
 
 #include <PandaEditorKit/Document.hpp>
@@ -293,8 +294,26 @@ public:
 private:
     void buildLayout();
     void registerDocumentTypes(); // the Plugins and UI Gallery tabs in the "+" menu of a dock
+    // The commands of the workspace (EditorControllerCommands.cpp) and what they do.
     void registerCommands();
-    // What the commands of the workspace do.
+    void registerEditorCommands();
+    void registerContentBrowserCommands();
+    void registerWindowCommands();
+    void registerCameraCommands();
+    void registerEntityCommands();
+    void registerInstanceCommands();
+    void registerToolCommands();
+    void registerPlayCommands();
+    void registerPanelCommands();
+    // `run` answers whether the command applied; an action applies whenever a project is open.
+    void addCommand(
+        const std::string &id,
+        const char *group,
+        const std::string &label,
+        std::function<bool()> run,
+        CommandScope scope = CommandScope::Editor
+    );
+    void addAction(const char *id, const char *group, const char *label, std::function<void()> run);
     // Play as the user asks for it: it says what is missing — the scripts of the project, the
     // start world — and builds the scripts that changed first.
     void play(Panda::PlayFrom from);
@@ -305,7 +324,8 @@ private:
     void openUiGallery(); // the UI Gallery tab in the center dock
     void showCommandPalette();
     void showGoTo(); // the palette of the entities of the world and the assets of the project
-    bool worldHasKeyboard() const; // the focus is in the viewport or the Hierarchy (or nowhere)
+    bool worldHasKeyboard() const;
+    std::vector<Panda::UUID> entitiesOfTree(); // what Select All selects
     int liveEntityCount() const; // the entities of the world the panels show, tombstones aside
     bool maximizeFocusedDock();
     bool closeFocusedTab();
@@ -335,16 +355,10 @@ private:
     SidePanels m_worldPanels;               // of the World view, kept while the Game shows
     std::optional<SidePanels> m_gamePanels; // of the Game, kept while the World view shows
     bool m_buildPanelCame = false;          // the CMake panel was brought by the build Play waits for
-    // The history of the entity selections of the world in front: Back and Forward of the toolbar
-    // select again what was selected (the entities that are gone are skipped). Another world,
-    // another history.
-    void recordSelectionStep(const std::vector<Panda::UUID> &entities);
+    // Back and Forward of the toolbar select again what was selected in the world in front.
     void navigateSelection(int step);
-    void clearSelectionHistory();
-    void showSelectionHistory(); // the Back and Forward buttons of the toolbar follow
-    std::vector<std::vector<Panda::UUID>> m_selectionHistory;
-    int m_selectionCursor = -1;         // the entry of the current selection; -1 — none
-    bool m_navigatingSelection = false; // a selection made by Back / Forward is not recorded again
+    void showSelectionHistory(); // the two buttons follow
+    SelectionHistory m_selectionHistory;
 
     // The host of the editor parts (Editor::editorHost()) is this coordinator. The first member: it is set
     // BEFORE the panels are built, otherwise an AssetWell with a thumbnail (Settings → Environment Map)

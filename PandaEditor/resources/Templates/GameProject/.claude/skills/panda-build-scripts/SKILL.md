@@ -12,7 +12,7 @@ they are built into a dynamic library that the editor loads.
 
 1. Edit the code (the script skeleton and its fields in ___LANGUAGE_TITLE___:
    `Scripts/___PROJECTNAME___/AGENTS.md`; what a script and a field are: PandaSDK
-   `docs/scripting.md`).
+   `docs/reference/scripts.md`, `fields.md`).
 2. Build. With the editor running, call its `build` tool (its MCP server): it builds the
    scripts the way the CMake panel does, answers with the output of cmake — the compiler errors
    are there — and the editor loads the library when the build succeeded. After a source file

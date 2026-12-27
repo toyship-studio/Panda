@@ -2,8 +2,8 @@
 
 The scripts of the game are C++ classes in `src/`, built with the headers of the PandaSDK:
 `Bamboo/*` (the game API, scripts and their fields) and `PandaUI/*` (the interface of the game).
-What a script and a field are, when each method is called and what the inspector does with a
-field: PandaSDK `docs/scripting.md`.
+When each method is called and what a field may be: PandaSDK `docs/reference/scripts.md` and
+`docs/reference/fields.md`.
 
 ```cpp
 #include <Bamboo/Script.hpp>
@@ -43,6 +43,7 @@ REGISTER_SCRIPT(MoveScript)
 - The interface of the game is views of PandaUI, a library made after UIKit: its classes, their
   names and what they mean are those of UIKit. The root view is given to the window in `start`
   and taken back in `shutdown`: `PandaUI::Window::main().setRootView(view)`. A screen, a view of
-  one's own and how the look is changed: PandaSDK `docs/ui.md`.
+  one's own and how the look is changed: PandaSDK `docs/reference/interface.md`, `own-view.md` and
+  `look.md` next to it.
 - `.clangd` (the root of the project) points a language server at `cmake-build-debug`, which the
   first build writes. `format.sh` formats the sources by `.clang-format`.
