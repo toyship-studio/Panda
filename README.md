@@ -45,8 +45,8 @@ both need version 14 or newer on Apple Silicon. iOS is an export target; Android
 | `Rain` | field reflection and serialization (JSON, binary) |
 | `PandaAsync` | worker pool, priority queues, main-thread completions |
 | `PandaUI` | retained-mode UI library for games and tools; `PandaUI/examples/gallery` shows every element |
-| `Panda` | the engine: world, assets, renderer, physics, script host |
-| `Modules` | engine modules: `Terrain`, `Particles` |
+| `Panda` | the engine: worlds, assets, the renderer, the script host |
+| `Modules` | engine modules: `Audio`, `Particles`, `Physics`, `Terrain` |
 | `PandaEditorKit` | editor extension API for the editor parts of modules |
 | `PandaEditor` | the editor |
 | `PandaRuntime` | the runtime of exported games |

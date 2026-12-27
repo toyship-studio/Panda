@@ -27,7 +27,7 @@ public:
     virtual bool tabsSaveAsset(Panda::AssetId id) = 0;
 };
 
-// The tabs of documents (the document model, context/architecture.md): a tab is a view of one
+// The tabs of documents (context/editor-documents.md, "Tabs"): a tab is a view of one
 // document. An asset opens in a tab of its own — a double click in the Content Browser, Open of
 // its menu, a double click on a well that names it — with the dirty dot, Save, Revert and the undo
 // stack of that asset; the documents of the registry (the Plugins tab, the documents of modules)

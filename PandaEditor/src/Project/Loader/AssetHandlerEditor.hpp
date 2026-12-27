@@ -88,10 +88,10 @@ public:
     // become assets, the ids of existing ones are stable (they live in the sidecars) — loaded
     // assets and tabs are not broken.
     void rescanProject();
-    // Editor state of an asset outside the registry (context/architecture.md):
-    // the file as the editor last read or wrote it (load/save) and whether it is open in a tab. The in-memory dirty state lives in the document model
-    // (documents()) and is aggregated into the editorMeta() snapshot — a single answer point
-    // per asset.
+    // Editor state of an asset outside the registry (context/editor-documents.md, "Assets on
+    // disk"): the file as the editor last read or wrote it (load/save) and whether it is open in a
+    // tab. The in-memory dirty state lives in the document (documents()) and is aggregated into the
+    // editorMeta() snapshot — a single answer point per asset.
     struct AssetEditorMeta {
         DiskStamp disk;
         bool openedInTab = false;

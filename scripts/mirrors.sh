@@ -2,7 +2,7 @@
 set -eu
 
 # The read-only mirrors of the libraries that are useful on their own (context/infrastructure.md,
-# decision 12): toyship-studio/<Folder> holds the history of one folder of this repository.
+# "Mirrors"): toyship-studio/<Folder> holds the history of one folder of this repository.
 #
 #     sh scripts/mirrors.sh build [Library ...]
 #     MIRROR_TOKEN=<token> sh scripts/mirrors.sh publish [Library ...]

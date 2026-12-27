@@ -1,6 +1,6 @@
 #pragma once
 
-// Services of the local network (context/networking.md, section 5a): a program announces that it
+// Services of the local network (context/networking.md): a program announces that it
 // listens on a port — a game that hosts a world — and another one on the same network finds it,
 // with no address typed by hand.
 //

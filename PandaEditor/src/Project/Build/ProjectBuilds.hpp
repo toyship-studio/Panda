@@ -52,7 +52,7 @@ public:
 // The two are shown in two places. The scripts are the inner loop: the CMake panel is given
 // their output as it comes (ScriptsBuildOutput). The export is a task of its own with a window
 // of its own, which asks what it shows when it draws: the run (kind, action, lastResult,
-// lastOutput), its step, the game it made, the report of its cook. See context/architecture.md.
+// lastOutput), its step, the game it made, the report of its cook. See context/editor-builds.md.
 class ProjectBuilds final {
 public:
     // scriptsBuilt — a Build of the scripts succeeded: the library on disk is a new one.

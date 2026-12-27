@@ -28,7 +28,7 @@ class World;
 
 namespace Editor {
 
-// Editor registries (context/plugins.md, stage 2): extension points through which the editor
+// Editor registries (context/plugins.md, "The registries of the editor"): through them the editor
 // core learns about the contributions of the editor parts of modules (registered when a project
 // is opened, according to its set). Contributions are not unloaded. The owner is editorExtensions().
 

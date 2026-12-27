@@ -82,7 +82,7 @@ EditorController::EditorController(Panda::EditorLayer &app)
     , m_export(std::make_unique<ExportWindow>(app))
     , m_commands(app.commands()) {
     s_controller = this;
-    // The core goes through the same registries as the modules (context/plugins.md, decision 2):
+    // The core goes through the same registries as the modules (context/plugins.md, "Decisions"):
     // the settings sections, the asset editors, the component sections and the document types —
     // once per process, before the editor parts of the modules add theirs.
     static bool s_coreRegistered = false;

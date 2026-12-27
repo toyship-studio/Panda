@@ -3,7 +3,7 @@ project(PandaParticles)
 
 set(CMAKE_CXX_STANDARD 20)
 
-# Particles — an engine module (context/plugins.md, stage 5): the first module built from scratch
+# Particles — an engine module (context/plugins.md, context/particles.md), built from scratch
 # on the registries without edits to the core. panda_package() (PandaSDK/cmake/PandaPackage.cmake):
 # STATIC `PandaParticles` (the engine part in engine/: component, system, resources, shaders
 # from engine/resources/particles-shaders)

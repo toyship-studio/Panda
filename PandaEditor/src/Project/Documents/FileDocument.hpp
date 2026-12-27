@@ -9,7 +9,7 @@
 
 namespace Panda {
 
-// A file the editor holds in memory and edits (the document model, context/architecture.md): a
+// A file the editor holds in memory and edits (context/editor-documents.md, "File documents"): a
 // world, the settings of the project and of the editor, an asset. It is the unit of Save, of
 // Reload and of the unsaved-changes questions — those three operations are written once over
 // this interface (EditorLayer), whatever the file is. A tab is a view of one file document; a

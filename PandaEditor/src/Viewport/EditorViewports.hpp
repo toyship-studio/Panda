@@ -15,7 +15,7 @@
 
 namespace Panda {
 
-// The two viewports of the editor (context/architecture.md, "The World view and the Game"):
+// The two viewports of the editor (context/editor-views.md, "One picture a frame"):
 //   Scene — the World view: the current world through the editor camera, with the selection, the
 //           outline, picking, the gizmo, the grid, the helper icons and lines, the tools of the
 //           editor parts;

@@ -23,4 +23,4 @@ cmake -S . -B cmake-build-rules -DPANDA_SDK_LANGUAGES=c
 cmake --build cmake-build-rules --target BambooApiDescription
 ```
 
-The rest of the rules: `PandaUI/bindings/README.md`.
+The rest of the rules: `PandaUI/bindings/api/README.md`.

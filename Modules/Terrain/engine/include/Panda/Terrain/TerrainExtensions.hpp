@@ -19,9 +19,8 @@ namespace Terrain {
 
     // Contributions of the terrain to the engine registries: the terrain component type, the
     // .terrain asset kind (one format for the editor and the runtime) and a world system (the
-    // terrains' frame, crowns for the occlusion volume, static physics bodies). The terrain is an
-    // in-tree plugin (context/plugins.md, stage 0): called by the application at startup, before
-    // the first world.
+    // terrains' frame, crowns for the occlusion volume, static physics bodies). The terrain is a
+    // module (context/plugins.md, context/terrain.md): the host calls this before the first world.
     void registerExtensions(Extensions &extensions);
 
 } // namespace Terrain

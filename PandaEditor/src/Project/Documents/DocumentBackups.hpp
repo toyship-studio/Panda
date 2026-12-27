@@ -19,7 +19,7 @@ struct LeftBackup final {
 };
 
 // The copies of the unsaved edits, so that a crash — of the editor, or of the game code that runs
-// in it — does not take them along (FileDocuments::backUp; context/architecture.md, "Backups").
+// in it — does not take them along (FileDocuments::backUp; context/editor-documents.md, "Backups").
 // They are no files of the project: each session of a project writes into a folder of its own in
 // the user data directory, `Backups/<project>-<hash of its path>/<session>/` — the text of each
 // document (`<key>.world`) and the list of them (`backups.json`) — and holds the

@@ -1,728 +1,217 @@
-# Lighting: sun shadows, ambient occlusion, Occlusion Volume, the sky and its light
+# Lighting
 
-Scene lighting of the engine: cascaded sun shadows with a soft edge near the camera, the
-screen-space ambient occlusion that darkens contacts, the Occlusion Volume that shades vegetation
-mass at any distance, and the sky of the world — a material — with the light it gives. Code:
-`Panda/Renderer/WorldLighting.hpp`, `Panda/Renderer/CascadedShadowMap`,
-`Panda/Renderer/SsaoRenderer`, `Panda/Renderer/SkyMap`, `Panda/Renderer/EnvironmentLighting`,
-`Panda/Renderer/OcclusionVolume`, `Panda/GameLogic/Systems/LightingSystem`, and the shader
-includes in `Panda/resources/default-shaders/include/panda/`. The frame these belong to — one
-forward pipeline, HDR, the tonemap — is in `context/rendering.md`.
+The sun and its shadows, the lamps, the two kinds of ambient occlusion, the fog, the sky and its light.
+Code: `Panda/Renderer`, `GameLogic/Systems/LightingSystem`, the includes in
+`Panda/resources/default-shaders/include/panda/`. The frame they belong to: `rendering.md`. For users:
+`PandaSDK/docs/guide/light.md`.
 
-The user's material and shader are fully replaceable: everything below is a contract of data
-blocks and system textures, not of particular shaders.
+A shader of a project may replace any shader of the engine, so everything here is a contract of blocks
+and system textures: `PANDA_LIGHTS`, `PANDA_SHADOWS`, `PANDA_OCCLUSION`, `PANDA_ENVIRONMENT`,
+`PANDA_SSAO`, `PANDA_SKY`. A block grows at its end; the names are what the shaders of projects use.
 
 ## The unit of light
 
-The intensity of a light is what a white matte surface facing it sends back: a sun of 1 lights
-such a surface to 1, and the ambient and the light of the environment map are in the same unit
-(a sky of radiance 1 lights a white surface to 1). Every lit shader follows it — `default_lit`,
-the terrain and the vegetation multiply the albedo by the intensity and N·L. The physical model
-of `default_pbr` wants the light that ARRIVES, of which a matte surface sends back 1/π: it
-multiplies the intensity by π (`radiance = color × intensity × π`, diffuse `albedo / π`), so the
-same sun lights a PBR mesh and the terrain under it alike. Nothing is clamped before the
-tonemap: a sun a few times stronger than the sky is the usual daylight, and the camera's
-`exposure` brings the frame to the display.
-
-The color of a sun is what its component has: the engine does not change it with the height of
-the sun. A world whose sky colors its sun by the air it passes through sets that color itself, a
-script beside its sky ("The sky").
+- **The intensity of a light is what a white matte surface facing it sends back.** A sun of 1 lights it
+  to 1, and so does a sky of radiance 1.
+- `default_lit`, the terrain and the vegetation multiply the albedo by the intensity. `default_pbr`
+  works with the light that arrives, so it multiplies by π first: the mesh and the ground under it are
+  lit alike.
+- Nothing is clamped before the tonemap. `exposure` of the camera brings the frame to the display.
+- The color of a sun is what its component has. The engine does not redden it at sunset; a script beside
+  the sky may.
 
 ## The sky share of a vertex
 
-The `light` attribute of a vertex (`Vertex::light`; scripts build meshes with it through
-`Bamboo::MeshAPI`) is the share of the sky the vertex sees: a corner between walls, the floor of a
-room under a roof. `default_pbr` and `default_lit` multiply only the light of the sky by it — the
-flat ambient and the environment (`ambient × light + sun + lamps`); the sun and the lamps reach the
-surface as they are, since they have their own shadows, so a sunbeam through a window is not
-dimmed with the room. An imported mesh has 1 everywhere. A voxel game bakes its sky light and the
-occlusion of corners into it.
+`Vertex::light` is the share of the sky a vertex sees: a corner, the floor of a room. It dims the light
+of the sky only. The sun and the lamps have shadows of their own, so a sunbeam in a dark room stays
+bright. An imported mesh has 1 everywhere; a voxel game bakes it.
 
 ## Lamps
 
-A lamp is a light at a point (`PointLightComponent`); with a cone it is a spot. There is one
-component and one path through the frame for both — a spot is not a second kind of light.
-
-- `intensity` is the light at 1 m (in the unit above: what a white matte surface there sends
-  back). It falls with the square of the distance — not closer than 10 cm, a lamp has a size —
-  and a window `(1 − (d / radius)⁴)²` brings it smoothly to zero at `radius`: the radius bounds
-  the cost, it does not shape the light.
-- `coneAngle` (the full angle, degrees; 0 — the lamp shines all around) and `coneSoftness` (the
-  share of the cone over which the light fades to its edge) make a spot. It shines along the −Z
-  of its entity, as the sun does.
-- The frame takes the `RENDERER_MAX_POINT_LIGHTS` (8) lamps nearest to the camera, counted from
-  their reach (`LightingSystem`, `collectLights`); `PANDA_LIGHTS` carries them:
-  `pointLightPositionsRange`, `pointLightColorsIntensity`, `pointLightDirections`,
-  `pointLightCones` (x — the cosine of the half-angle, −2 without a cone; y — the reciprocal of
-  the width of the fade).
-- A shader does not read the arrays: `localLightCount()` and `localLight(index, worldPos, out
-  direction)` of `panda/lights.hlsli` are the lamps of the frame with their falloff and cones
-  (`panda/lighting.hlsli` gives the same names without the feature: no lamps). The seven lit
-  shaders of the engine and of the terrain module loop over them and differ only in what a
-  surface does with the light.
+- One component and one path for all: `PointLightComponent` with a cone is a spot. It shines along −Z of
+  its entity, as the sun does.
+- `intensity` is the light at one meter and falls with the square of the distance. `radius` bounds the
+  cost and does not shape the light.
+- A frame takes the 8 lamps nearest to the camera (`RENDERER_MAX_POINT_LIGHTS`).
+- A shader never reads the arrays. `lampLight(index, worldPos, normal, out direction)` of
+  `panda/lighting.hlsli` is a lamp with its falloff, cone and shadow; vegetation takes `localLight`,
+  without the shadow.
 
 ### Lamp shadows
 
-A lamp casts shadows when its `castShadows` is on (off by default: a spot costs one more pass
-over the world every frame, a point light six) and the project has the `shadows` feature.
-`Panda/Renderer/LampShadowMap`, owned by `LightingSystem`.
+Off by default: a spot costs one more pass over the world, a point light six.
 
-- One depth atlas for all lamps, `lampShadowMap` (DEPTH32F with compare, like the atlas of the
-  sun): `LAMP_SHADOW_MAX_TILES` (8) square tiles in a row, `lampTileSize` (512) of the `shadows`
-  section of the project texels each. A spot takes one tile — its cone, with a margin, seen from the lamp; a point light
-  six — the faces of a cube around it, 96° wide so that the filter of a point on the edge of a
-  face stays inside the tile. The lamps come nearest to the camera first; a lamp whose tiles do
-  not fit casts no shadow this frame. With no such lamp the atlas is released.
-- The depth passes are the passes of the sun's cascades: `WorldView::render` walks the tiles
-  after the cascades (`LampShadowMap::addTileView`: a view per tile, the first one clears the
-  atlas), the same depth shaders. The
-  pancake of those shaders (casters before the near plane pressed onto it) is for the
-  orthographic eye of the sun only — `w == 1` there; through the perspective of a lamp a caster
-  behind the lamp must be clipped, and the test keeps it so.
-- `PANDA_SHADOWS` carries `lampShadowMatrices[8]` (world → (u, v, depth)·w of the atlas),
-  `lampShadowLamps[8]` — per lamp of `PANDA_LIGHTS`: its first tile, the number of its tiles (0 —
-  no shadow), the size of a texel per meter of distance, the near plane — and `lampShadowParams`
-  (the texel of the atlas, the normal offset and the depth bias in texels — the world's shadow
-  biases).
-- `sampleLampShadow(index, worldPos, normal)` of `panda/shadows.hlsli`: the face of a point light
-  by the axis the point lies along; the receiver steps off its surface by a texel of the lamp AT
-  ITS DISTANCE (a lamp is a perspective: its texel grows with the distance); the depth bias is in
-  the units of the perspective depth there (`far · near / ((far − near) · z²)` per meter); four
-  compare taps around the point, each 2×2 by the hardware — a small tent without noise.
-- A lit shader calls `lampLight(index, worldPos, normal, out direction)` of
-  `panda/lighting.hlsli`: `localLight` times the shadow, 1 without the feature. `default_pbr`,
-  `default_lit` and the terrain shaders do; grass and foliage take `localLight` — no lamp shadows
-  on vegetation.
-- Limits: the edge of a lamp shadow has a fixed width in texels (no contact hardening); blended
-  surfaces and the flora billboards cast none; eight tiles are one point light and two spots, or
-  eight spots.
+- One atlas of 8 tiles for all lamps (`LampShadowMap`). A lamp whose tiles do not fit casts no shadow in
+  this frame; the nearest come first.
+- The depth passes are those of the sun with the same shaders. **The pancake of those shaders is for the
+  sun only** (`w == 1`): in the perspective of a lamp, a caster behind the lamp must be clipped.
+- The offset of the receiver grows with the distance, as the texel of a lamp does.
+- The faces of a point light are 96° wide, so the filter at the edge of a face stays in its tile.
+- Blended surfaces and the billboards of trees cast none.
 
-## Sun shadows (CSM)
+## Sun shadows
 
-Contact cascaded shadows near the camera. Beyond the shadow distance the light and shade of a
-forest comes from the Occlusion Volume.
+`CascadedShadowMap`: slices of the camera frustum by distance, each inscribed in a sphere and snapped to
+a texel, so edges do not shimmer. The shadow sun is the first enabled directional light that casts
+shadows. Past the shadow distance the shade of a forest comes from the Occlusion Volume.
 
-### Contract
+- **The settings are in two places.** What the maps cost is the project's (`ShadowSettings`). Whether a
+  sun casts shadows, how dark and how soft, is the component's.
+- The views of the cascades are made before the scene, but the world is walked for them after it: the
+  scene pass moves what follows the camera, and the shadows must see the same state.
+- The first cascade clears the atlas even with nothing to draw, or shadows would outlive their casters.
+- **Casters are culled by what the camera sees, swept toward the sun** (`cascadeCasterPlanes`). The tile
+  of a cascade is mostly beside the view, and a caster there is drawn for nobody. Terrain and trees cull
+  by the matrix alone.
+- Bias and offset are measured in texels of the cascade, so they do not depend on the scale of a scene.
+- A shader asks for the shadow under a `[branch]`, only where the surface faces the sun: the lookup is
+  the cost of a pixel.
+- Front faces are not culled in the depth pass: single-sided meshes would lose their shadow.
 
-- Light data: `Panda/Renderer/WorldLighting.hpp` (`WorldLightingData` and nested types) is the
-  CPU side. The shaders see the scene blocks of the shader features (`context/shader-features.md`,
-  `ShaderBlocks.hpp`): `PANDA_LIGHTS` (ambient, the sun `sunDirectionIntensity` / `sunColor`,
-  `lightCounts`, the lamps), `PANDA_SHADOWS` (`shadowMatrices[4]`, `shadowSplits`,
-  `shadowParams`, `shadowTexelWorld`, `shadowDepthScale`, `shadowBias`), `PANDA_OCCLUSION`,
-  `PANDA_ENVIRONMENT`; the camera is `PANDA_VIEW`. A block grows at its end only; the names are
-  the contract of every project shader.
-- System textures of the features: `shadowMap` and `lampShadowMap` (comparison, depth),
-  `occlusionVolume` (Texture3D), `environmentMap` and `environmentLighting`, `ssaoMap`, declared
-  by the generated block includes. `SceneBlocks::bind(view)` gives the
-  blocks and textures of every feature to the view of the pass, for every draw into it (the scene
-  view, previews, impostor baking) — there are no per-shader flags, a backend ignores a name the program
-  does not declare. Without an atlas the fallbacks `shadowFallbackTexture` (depth: the MSL slot is
-  `depth2d`) and `occlusionFallbackTexture` are bound. A project with the `shadows` feature off
-  draws no cascades and compiles no shadow code into its shaders; `LightingSystem` forces the
-  setting off, and the block that still arrives says "no shadows".
+The soft edge:
 
-### Implementation (`Panda/Renderer/CascadedShadowMap`, owned by `LightingSystem`)
+- The sun is a disc of `softness` degrees. The edge of a shadow is sharp at the contact and widens with
+  the distance to the caster, in meters, the same in every cascade.
+- The taps are turned by a hash of the world position: grain in place of bands. There is no temporal
+  accumulation.
+- **Every tap is compared with the depth the receiver has there**, from the plane of its normal.
+  Otherwise a wide filter shades a slope with itself.
+- Vegetation takes one tap (`PANDA_SHADOW_SINGLE_TAP`): softness does not read on leaves, and the budget
+  of a meadow is spent.
+- Grass looks its shadow up at the root. A crown looks where the way to the sun leaves the tree; its own
+  leaves shade one another as a volume (`vegetation.md`, "The crown as a volume").
 
-- Slices of the camera frustum by distance (λ = 0.6 between uniform and logarithmic), one sphere
-  per slice, the radius quantized in steps of 1/64, the projection snapped to a texel. The light
-  uses `glm::orthoZO` on all backends plus a pancake `z = max(z, 0)` in the depth vertex shaders.
-  The depth atlas is DEPTH32F with compare, cascade tiles along U, a runtime asset plus an FBO;
-  a cascade is a view of the frame over its tile (`addCascadeView`), made before the scene
-  view. Settings:
-  `WorldGraphicsSettings::shadows` (= `CascadedShadowMap::Settings`, stored in `.world`, edited in
-  Settings → SHADOWS). The shadow sun is the first enabled directional light with `castShadows`.
-- Traversal: the views of the cascades are made before the scene view (the passes of a frame
-  run in the order their views were made), while the world is walked for them AFTER the scene
-  traversal of the same frame (`WorldView::render`): the scene pass moves what follows the
-  camera, the depth passes traverse the same state. The world is walked in
-  `RenderingMode::SHADOW_DEPTH`: culling by the cascade frustum, terrain and flora LOD by the
-  camera, terrain uses `collect()` without mutations, sprites, blended geometry and the sky are
-  skipped. The view of cascade 0 clears the depth of the atlas, and Miren enters a view that
-  clears also when nothing was drawn into it — no ghost shadows after the casters are gone.
-- Who casts into a cascade. The tile of a cascade is the square around the sphere of its slice
-  (steady while the camera turns), and most of that square lies beside what the camera sees: a
-  caster there is drawn for nobody. `CascadedShadowMap::cascadeCasterPlanes` are the planes
-  around what can cast: the pyramid of the camera up to the far edge of the cascade (from the
-  camera itself, not from the near edge of the slice — the shader takes a cascade by distance,
-  crossfades into it early and falls through to it from a tile a point missed), swept toward
-  the sun. The sweep of a convex body is bounded by its faces turned away from the light and by
-  its outline as the light sees it — the convex hull of its corners on the plane across the
-  light —, pushed out by the reach of a lookup (the widest filter, the normal offset).
-  `WorldView::renderShadowPass` narrows the `RenderSystem::Frustum` of the pass by them, so the
-  mesh list of a world is culled by both; a world system that culls by the matrix alone
-  (terrain, flora) stays with the square. In a world whose casters are spread around the
-  camera this halves the draws of the depth passes.
-- Depth shaders (`StaticResources`, `createShadowDepth`): `shadow_depth[_instanced|_terrain].vert`
-  plus `shadow_depth[_masked].frag`. Masked (alphaMode == 1): the renderer takes the alpha
-  threshold and multiplier from the material fields by the naming convention of the lit template
-  and passes the UBO `SHADOW_MASK`; the shader reads only `baseColorTexture`. Transparent geometry
-  (alphaMode == 2) casts no shadow. Casters are culled as in the scene (front-face culling was
-  rejected: single-sided meshes lost their shadow). Rasterizer bias is slope only. Flora
-  billboards cast with their own depth variant (a quad facing the light, the mask is the alpha of
-  the color atlas).
-- Receivers use the includes in `default-shaders/include/panda/` (see `context/rendering.md`):
-  `shadows.hlsli` gives `sampleShadow(pos, normal, out csmWeight)` and `lighting.hlsli` gives
-  `sunVisibility(pos, normal, T)` (shadows plus the volume transmittance; open without the
-  features). There is ONE implementation for all the lit shaders. A shader asks for it under a
-  `[branch]`, only where the surface shows the sun (N·L > 0): the lookup is the cost of the
-  shadows in a pixel, and a surface turned away from the sun multiplies it by zero. The cascade is chosen by distance from the camera
-  (concentric, so it does not swim when the camera turns), the next cascade is blended in over the
-  last 20% of the range, the normal offset × sinθ and the depth bias are measured IN TEXELS of the
-  cascade, and the footprint is clamped to the tile. Filter (the atlas is LINEAR with compare, so
-  every tap is 2×2): lit, pbr and terrain take the soft shadow (next item), or with a
-  softness of 0 a 3×3 tent PCF on 4 bilinear taps;
-  vegetation (`veg_crown`, `veg_grass`, `grass`, `flora_billboard`) defines
-  `PANDA_SHADOW_SINGLE_TAP` before the include and takes one tap (softness is not readable on
-  foliage). Beyond the CSM distance `lerp(1, shadow, csmWeight)` leaves the sun open (the volume
-  transmittance takes over); point lights are not attenuated.
-- **The soft edge** (`Settings::softness`, the angular radius of the sun in degrees, 1.5 by
-  default; `shadowSoftness` of `PANDA_SHADOWS`: x — its tangent, y — the widest penumbra radius,
-  0.3 m). The sun is a disc: the edge of a shadow widens with the distance between the caster and
-  the receiver — sharp at a contact, soft far from it (PCSS). `softCascade` in
-  `panda/shadows.hlsli`: 12 taps of a Vogel disc read the raw depth of the atlas
-  (`shadowMap.Load`) as far around the point as the widest penumbra reaches and average the
-  casters; the penumbra radius is `caster distance × tan(softness)`, never under 1.25 texels of
-  the cascade (the old tent width), and 16 compare taps of the same disc filter that wide. No
-  caster found — lit, without the filter. The disc turns from pixel to pixel by a hash of the
-  world position (grain instead of bands; there is no temporal accumulation to hide more). The
-  radius is in METERS, so the softness is the same in every cascade until the texels of a far
-  one are wider than the penumbra.
-- **Receiver plane bias.** A wide filter on a slope would compare taps aside of the point with
-  the depth of the point itself and shade the slope with its own surface. Every tap is compared
-  with the depth the receiver has THERE: the receiver is a plane, its slope in the cascade comes
-  from the geometric normal (`tileNormal = shadowMatrix × normal`; depth per uv =
-  −(depth per meter / uv per meter)² · n.uv / n.depth), capped for a surface edge-on to the sun.
-  The blocker search uses the same plane.
-- Sample points: grass samples the shadow at the ROOT of the tuft (`rootPos`); `veg_crown` and
-  `flora_billboard` where the way from the leaf to the sun leaves the crown of the tree — the
-  shadow map holds the neighbors and the land for a crown, its own leaves shade one another as a
-  volume ("The crown as a volume" in `context/vegetation.md`). A crown that is no volume
-  (`crownDensity` 0, a mesh without a box) samples at the fragment point.
+Traps:
 
-### Pitfalls
-
-- Clamp-to-border is a device capability on Metal (Apple GPU family 7 and later, the Mac family of
-  Intel and AMD): without it the backend clamps to the edge, and the shadow map beyond its atlas
-  reads the edge depth instead of "lit". The paravirtual GPU of the CI runners is such a device:
-  it reports the Mac family of its host, so `supportsFamily` cannot tell, and the backend
-  recognizes it by name ("Paravirtual"); the Metal validation layer there stops the process on a
-  descriptor with a border color, so the backend sets one only with the border mode
-  (`MetalResources.mm`, `supportsBorderColor` / `acquireSampler`).
-- `inverse(viewProj)` with far = 20000 is badly conditioned in float32: the cascade sphere
-  breathed and shadows trembled in motion. The camera frustum is built from the SIDE planes of
-  the matrix (`extractCameraRays`, rows 0/1/3); the orthographic case goes through the inverse.
-  Never derive frustum data from a viewProj with a large far through `inverse`.
-- `MTL_SHADER_VALIDATION` breaks Apple GL-over-Metal; `scripts/miren_run_smoke.sh` sets it for
-  the Metal build only.
-- `depthScale` accounts for `homogeneousDepth` (GL has half as many depth units per meter).
-- The shadows of a frame are made of two places (`LightingSystem::update` assembles
-  `CascadedShadowMap::Settings`): the maps and the offsets are the project's (`ShadowSettings`,
-  the `shadows` section of `.Panda/project.json`: `cascadeCount`, `tileSize`, `distance`,
-  `lampTileSize`, `slopeBias`, `normalOffset`, `receiverBias` — what a frame may cost), whether
-  they are cast and how dark and soft they are is the main sun's (`DirectionalLightComponent`:
-  `castShadows`, `shadowStrength`, `shadowSoftness`).
-
-### Verification
-
-`Miren/Smoke` (depth-only pass, `SampleCmp`, 3D texture) and `Panda/Smoke` (a cube shadow, atlas
-clear without casters, an orthographic camera, edge stability during look-around and movement
-with the editor projection, threshold 1 cm); `scripts/*_run_smoke.*`.
+- **Never take the frustum from the inverse of a view-projection with a far plane of kilometers.** In
+  float32 it breathes, and shadows tremble in motion. `extractCameraRays` uses the side planes.
+- Clamping to a border is a capability on Metal. Without it a lookup past the atlas reads the edge. The
+  paravirtual GPU of the CI runners reports the family of its host, so it is recognized by name.
+- `MTL_SHADER_VALIDATION` breaks OpenGL over Metal: set it for the Metal build only.
 
 ## Occlusion Volume
 
-A volume of occlusion by soft occluders (today: tree crowns). Receivers are all lit surfaces.
-The word "canopy" survives only in crown properties (`TreeLayer::canopyDensity`,
-`Species::canopyDensity`, the `veg_crown` material field `canopyNormal`).
+How a mass of leaves darkens the light in it and under it, near and far. It is not global illumination:
+no color, no direction. "Canopy" is the word for the density of a crown only.
 
-### What it does
+- A 3D texture holds, per cell, the share of the sky that is open (R) and the light of the sun that gets
+  through (G and B). The first multiplies the ambient of every lit surface. The second is small next to
+  the shadow map, and past it is the only shade a forest has.
+- The occluders are ellipsoids of density. A world system gives them by `collectOccluders` and
+  `occluderVersion`; today only the trees of a terrain do.
+- The volume is a window of chunks around the camera, baked in background jobs. Chunks are tied to the
+  world and laid in the texture by their index modulo the window, with a border of one cell, so the
+  hardware filters across a joint.
+- **The way to the sun steps in whole cells by the slice of the world.** Neighboring chunks then sum the
+  same chains and meet exactly. Bilinear steps were tried: they left seams.
+- **A surface is sampled some way out along its normal** (`surfaceOffset`): a cell is larger than the
+  shell of a crown, and sunlit leaves would darken with the inner ones. A billboard takes the same offset
+  as the mesh, or the change between them shows as a step.
+- The sky has to give a fifth to a tenth of the light of the sun. At a thirtieth there is nothing to
+  occlude.
 
-A density volume of soft occluders yields two values at every world point; both attenuations
-follow Beer–Lambert over density:
+### Temporal stability
 
-- **R: sky visibility** (0..1), the share of the sky not covered by occluders. It multiplies the
-  ambient of all lit surfaces: the inside and the bottom of a crown are darker than its shell,
-  ground and grass under the canopy darken, neighbors shade each other, a distant forest reads as
-  a mass with depth.
-- **G: sun transmittance** (0..1), exp(−∫density along the ray to the sun). Inside the CSM
-  distance it is a small addition to the shadow (Sun Near); beyond it, it is the ONLY light and
-  shade of the forest (Sun Far). A shadow is not a precondition: where there is no CSM, G works.
+Nothing may pop:
 
-This is not GI: there is no colored bounce and no directionality (bent normal). Contact occlusion
-(crevices, the trunk meeting the ground) would come from a separate screen-space GTAO; the OV is
-occlusion by mass at the scale of meters and tens of meters, in world space, with occluders off
-screen and at any distance.
-
-### Data: chunks in one 3D texture
-
-- The chunk grid is tied to the world: a chunk is 64 × 64 cells × 48 slices (`CHUNK_CELLS`,
-  `SLICES`), chunk index = floor(xz / (64 · cell)). A resident window of `windowChunks²` (2..8)
-  surrounds the focus, which is the camera (a standalone preview may focus the origin with a window
-of 2 × 2). The window
-  is symmetric in position: its edge moves when the focus crosses the middle of a chunk, so the
-  nearest edge is always at least (N/2 − 0.5) chunks away. That is the guaranteed residency radius
-  (`fadeRadius`: 448 m at N = 8 and a 2 m cell).
-- One RGBA8 3D texture of (N·66) × 48 × (N·66): R is sky visibility, G and B are two buffers of
-  sun transmittance (a cross-fade when the sun rebake happens), A is free. Slot = chunk index mod
-  N (toroidal, no indirection). A slot tile is 66 = 64 cells plus a one-cell border on each side,
-  so hardware trilinear sampling is seamless at chunk joints. A finished chunk is uploaded with
-  `updateTextureRegion3D` as one box. Every chunk has its own volume bottom (`originY`: the ground
-  under the crowns of the chunk minus one cell; when height is short the tree tops win; snapped to
-  the cell grid). Memory at N = 8: 54 MB (window 6: 30 MB).
-- Data contract: `OcclusionVolumeData` (`WorldLighting.hpp`): volume, cellSize, chunkCells,
-  tileSize, slices, windowMin, windowChunks, strengths, the slot table `OcclusionChunk[64]` (chunk
-  index, originY, reveal weight 0..1), focus (xz), fadeRadius, transmittanceBlend (the weight of
-  channel B). It travels in `WorldLightingData::occlusion`.
-
-### Module `Panda/Renderer/OcclusionVolume`
-
-- `Occluder` is an ellipsoid of revolution (center, half-axes xz / y) × density 0..1.
-  `Settings`: enabled, aoStrength 0.8, sunStrengthNear 0.3, sunStrengthFar 0.8, cellSize 2,
-  windowChunks 8, extinction 0.7 (attenuation per unit of density per meter; calibrated on a
-  birch at 0.5: the sky from the crown center is about 0.45, at the base about 0.2),
-  surfaceOffset 2 m (the sample is shifted from the surface along the normal; smaller values
-  bring the shading closer to the crown boundary), contrast 1 (a power of sky visibility: above 1
-  darkens the interior and leaves open areas alone). Strengths, offset and contrast apply live,
-  without a rebake.
-- `update(settings, focus, directionToLight, sourceVersion, collect)` runs once per frame:
-  publishes finished bakes (a box into the texture), schedules chunk bakes (up to `MAX_JOBS` = 2
-  in flight, nearest to the focus first), drives the ramps on the application clock
-  (`Application::getTime`), and fills `data()`. Triggers per chunk: entered the window / source
-  version changed / slot not ready → a full bake; a change of cell, window or extinction resets
-  the window and recreates the texture.
-- **Temporal stability.** A full bake does NOT blank the slot: the previous tile is read until
-  publication, and the chunk, version and originY change together with the tile in one frame (the
-  tree brush changes the picture only where the edit is). A chunk that enters a slot for the first
-  time is revealed by a weight ramp (`OcclusionChunk::weight`, `FADE_SECONDS` = 0.5 s; the shader
-  does `lerp(open, occlusion, w)`). Sun: the slot keeps a cache of crowns, visibility and the
-  transmittance of the current channel. A sun rotation of `SUN_STEP_DEGREES` = 15° from the sun of
-  the current channel starts a **sun pass** (`SunPass`): transmittance-only bakes for all ready
-  slots (copies of the caches; in-flight places come after full bakes). The results accumulate
-  and, once all are ready, are published into the FREE channel in batches of `PUBLISH_PER_FRAME`
-  = 16 tiles (an 8 × 8 window takes 4 frames; the old channel is read until the switch). Then the
-  channel switches and the cross-fade weight `transmittanceBlend` runs for 0.5 s. A full bake
-  during a pass or a cross-fade computes transmittance for the suns of both channels (the travel
-  is the worse of the two); when the channels are equal, once. A slot fully rebaked after the pass
-  snapshot does not take the pass result (it already has both channels).
-- **Chunk bake** (`ChunkBake`, a PandaAsync job "occlusion-chunk"; synchronous when headless):
-  occluders are collected with a margin of `COLLECT_MARGIN` = 54 cells; the computation field is
-  travel + 2, travel = min(max(canopy height in cells, shadow length = canopy · |sun.xz| / sun.y),
-  48). Density is ellipsoids (1 − r²), clamped to 4. Visibility is 9 lattice sweeps from top to
-  bottom over the padded region, V = mean exp(−k·S); the chunk with its border is cut into the
-  tile. Transmittance is a sweep toward the sun with INTEGER shifts by the world slice index
-  (Bresenham): the cell chains of a ray are the same world lines for neighbors and for different
-  volume bottoms; the ray is cut by the travel through an exact subtraction of the sum from the
-  point of the chain `up` slices above, so chunk joints match bit for bit. Shadows longer than 48
-  cells are lost; that is the ceiling. A bilinear shift with subtraction was rejected: diffusion
-  drove the difference to zero and produced 0/255 at joints.
-- Cost (one thread): a chunk at 4 m takes 11–13 ms (high sun) and 33 ms (sun at 11°); at 2 m,
-  12–14 and 33 ms. An 8 × 8 window fills in about 0.8 s in the background on two workers; a window
-  shift by one chunk is a row of 8; a 15° sun step is a pass of 64 transmittance-only bakes.
-
-### Shaders
-
-- `PANDA_OCCLUSION` (the `occlusion` shader feature, `OcclusionUbo::from`, `ShaderBlocks.hpp`):
-  `occlusionGrid` (cell, 64, 66, 48), `occlusionWindow` (min chunk xy, N, enabled),
-  `occlusionParams` (ao, near, far, contrast), `occlusionTexel` (1 / volume size, offset),
-  `float4 occlusionChunks[64]` (chunk index, originY, reveal weight), `occlusionFocus` (xy is
-  the focus, z is fadeRadius, w is the weight of transmittance channel B). The texture
-  `Texture3D occlusionVolume` with `occlusionVolumeSampler` is the system texture of the feature;
-  without a volume `StaticResources::occlusionFallbackTexture` (1×1×1 RGBA8, 255) is bound. The
-  reflection mapper keeps the system textures of the features out of the material fields
-  (`ShaderFeatures::isFeatureTexture`).
-- `volumeOcclusion(worldPos) → float2 (V, T)` lives in the include `panda/occlusion.hlsli` (one
-  implementation; receivers are default_lit / pbr, terrain, grass, veg_grass,
-  veg_crown and flora_billboard through `panda/lighting.hlsli` — `sceneOcclusion`,
-  `ambientOcclusion`, `occlusionSurfaceOffset`, which are open without the feature): chunk by
-  position → window → slot →
-  the `occlusionChunks` record (an index mismatch or weight 0 means open) → texel (cell + border +
-  slot · 66), slice from originY, one `SampleLevel`; T = `lerp(G, B, occlusionFocus.w)`; the
-  result is multiplied by the reveal weight and by a falloff to open by distance from the FOCUS
-  (16 cells before fadeRadius). The falloff is continuous as the camera moves, while the window
-  moves in whole-chunk steps.
-- Application: ambient × lerp(1, V^contrast, ao); the sun, inside `sunVisibility`, through
-  csmWeight: × lerp(1, T, lerp(far, near, csmWeight)). **The sample point is moved outward from
-  the surface** (like the cone start in DFAO / VXAO) by Surface Offset (`occlusionTexel.w`):
-  `veg_crown` along the normal of the crown volume (the vertex normal), the billboard along the
-  normal of the crown ball (a cylinder at the trunk), lit / pbr by half of the offset along
-  the surface normal, ground, grass and the billboard root without an offset (under the canopy
-  they should be inside the mass). Without the offset a cell (2–4 m) is larger than the crown
-  shell and its own density dimmed sunlit leaves together with the shaded ones.
-- The sun of a crown and of its billboard reads the volume a second time, where the way to the
-  sun leaves the crown: the transmittance there is of the neighbors alone, the crown's own leaves
-  are counted by its volume ("The crown as a volume" in `context/vegetation.md`).
-
-### Occluder sources and receivers
-
-- Receivers are everything that is lit: lit / pbr meshes, terrain, grass, crowns, billboards,
-  user shaders that declare `occlusionVolume`.
-- There is one source today: terrain trees (the tree points of the terrain, `FloraPoints`, of
-  `TreeLayer` layers).
-  Occluders are collected from the world systems (the `worldSystems` registry contributions);
-  the terrain module provides `TerrainAsset::collectOccluders` (world AABB → local) →
-  `TerrainFlora::collectOccluders`: an ellipsoid is the crown of the layer's model — `FloraCrown`,
-  the box of its foliage, the shape the crown shader and the billboard light the tree by — turned
-  and scaled with the point × terrain scale, × the layer's `canopyDensity`. Crowns are cached by 256 m cells in terrain local space
-  (`m_occluderCache`; the stamp is the flora content version plus a hash of the crown settings of
-  the layers), because the field of every chunk overlaps its neighbors dozens of times. The
-  version is `occluderVersion` (flora version + `m_treesVersion` + layer densities and meshes).
-  The tree brush bumps the version ONCE PER STROKE (`commitTreeEdits`), not per tick; otherwise
-  the rebake of the volume window would restart every frame.
-- Extension: another world system that implements `collectOccluders` and `occluderVersion`. A
-  natural candidate is an occluder component on an entity (an ellipsoid from the mesh bounds plus
-  a density).
-- A standalone preview (a tree authoring tool) owns its own `OcclusionVolume`: the occluders are
-  the crown ellipsoid of the previewed mesh × its canopy density (the tree and the grove copies),
-  the cell is 1 m (2 m for the grove), the window is 2 × 2 around the origin, sunStrengthFar is
-  0.6 (without CSM the transmittance carries all self-shadowing).
-
-### Settings
-
-`WorldGraphicsSettings::occlusion` (`OcclusionVolume::Settings`); in `.world` the keys are
-occlusionEnabled / AoStrength / SunNear / SunFar / CellSize / WindowChunks / Extinction /
-SurfaceOffset / Contrast; in the editor, Settings → OCCLUSION VOLUME. A terrain tree layer has
-"Canopy Density" (the page of the layer in the terrain tab); a tree export carries the canopy density of its
-species.
-
-Light balance: the OV needs a sky share of roughly 1/5 to 1/10 of the sun. At 1/30 there is no sky
-light to occlude and only the transmittance addition inside the CSM distance stays visible.
+- A new bake replaces a tile in one frame, and the old one is read until then.
+- A chunk new to the window comes in by weight.
+- A turn of the sun by 15° bakes the light of the sun again for the whole window into the free channel,
+  then the two are blended.
+- The falloff at the edge is measured from the camera, since the window moves by whole chunks.
+- A brush on trees bumps the version once per stroke, not per tick.
 
 ### Limits
 
-1. A tree edit with the brush rebakes the WHOLE volume window (one version per terrain, bumped
-   once per stroke). A regional stamp is needed: rebake only the touched chunks.
-2. Beyond the window (1 km from the camera at 4 m and N = 8) there is no occlusion, only the
-   falloff to open. The plan is a far 2D canopy map on the terrain (a 32 m column: height plus
-   density) for billboards and ground out to 8 km.
-3. Shadows longer than 48 cells (low sun) are cut by the travel. The vertical span of a chunk is
-   48 slices (192 m at 4 m); taller relief is clipped in favor of the tree tops.
-4. Optional: tint the ambient by sky visibility (a fake green bounce), a bent normal, a
-   visibility threshold for a sharper "only in the depth" look.
-5. The falloff from the focus uses only the guaranteed radius (N/2 − 0.5 chunks): chunks beyond
-   it are baked but faded out. That is the price of continuity when the window moves in
-   whole-chunk steps.
-
-### Pitfalls
-
-- The ids of the built-in assets are named constants (`BuiltinAsset`), not a count in the order
-  of creation: a volume placeholder once inserted in the middle of `initStaticResources` shifted
-  every id after it and broke project materials.
-- A billboard must sample the volume with the same offset as the mesh (along the normal),
-  otherwise the joint between the zones reads as a step.
-- Sun transmittance across chunks uses integer ray shifts only (see the chunk bake).
+1. An edit of one tree bakes the whole window. A stamp per region is needed.
+2. Nothing is occluded past the window. The plan is a flat map of the canopy: `atmosphere.md`.
+3. A shadow longer than 48 cells is cut; so is relief higher than 48 slices.
 
 ## Screen-space ambient occlusion
 
-The share of its surroundings a point sees past the geometry next to it: the darkening of
-contacts and creases no shadow map gives. Shader feature `ssao`; `Panda/Renderer/SsaoRenderer`,
-`ssao.frag`, `ssao_blur.frag`, `panda/ssao.hlsli`.
+The dark line where things touch (`SsaoRenderer`, shader feature `ssao`), an integral of horizons (GTAO).
 
-- **It belongs to the ambient light**, not to the picture: a lit shader multiplies its ambient
-  (flat and environment, diffuse and specular) by it and leaves the sun alone. A multiply over
-  the finished frame would dim sunlit surfaces and emissive ones too.
-- **No second pass over the geometry.** A lit shader needs the occlusion while it shades, before
-  the depth of its own frame exists. The usual answer is a depth prepass: the world drawn twice,
-  and a depth variant of every vertex shader (wind, terrain layouts, user shaders) that must
-  match the color pass. Here the occlusion is computed from the depth of the frame that has just
-  been drawn and read by the NEXT frame of the same view: `PostprocessingPipeline` runs
-  `SsaoRenderer` over the depth of the scene (two passes: the integral and its blur),
-  `WorldView::develop` hands the result to the lighting of the view
-  (`LightingSystem::setScreenOcclusion`), which puts it into `WorldLightingData::ssao` and
-  `SceneBlocks` binds `ssaoMap` with `PANDA_SSAO` (`ssaoViewProj` — the view-projection of that
-  frame). `sampleScreenOcclusion(worldPos)` projects the point with it and reads the map. A
-  point the last frame did not show — a disocclusion, a moving object, a cut — is recognized by
-  its view depth, stored in the g channel of the map (the tolerance grows with the slope of the
-  depth on screen), and stays open for one frame. Any shader gets the occlusion with one call
-  and nothing has a depth variant.
-- **The integral** is GTAO (Jimenez et al.): slices through the view direction, in each the
-  depth buffer walked both ways along the screen for the highest horizon, the visible arc
-  integrated with the cosine of the normal. The normal comes from the depth (the neighbor on the
-  same surface on each axis). `ssao_blur.frag` averages 5×5 with a weight by how far a neighbor
-  is from the depth the slope of the surface predicts, and applies the intensity.
-- **The budget belongs to the world.** There is one algorithm and three numbers that say what it
-  may cost (`SsaoSettings`): `slices` (directions around a pixel, 1–8, default 3), `steps` (depth
-  samples along a direction each way, 1–12, default 4) and `fullResolution` (the resolution of
-  the frame instead of half of it). A pixel reads the depth `2 × slices × steps + 5` times; the
-  shader takes the numbers from its block, so a change costs no recompile. The editor names four
-  sets of them — Low 2×3 half, Medium 3×4 half, High 3×4 full, Ultra 6×6 full — as a Quality
-  list over the same fields; the file holds the numbers, not the name. A second occlusion
-  algorithm next to this one would be a second way to do the same thing: the other source of
-  occlusion the engine has is of another kind (the occlusion volume, a baked field).
-- **Bright surfaces bounce light into their creases.** `shadeAmbient` (`panda/brdf.hlsli`)
-  lightens the occlusion of the diffuse light by the albedo — the multi-bounce fit of the GTAO
-  paper (`occlusionWithBounces`): a white corner is lighter than the bare visibility says, a
-  dark one is not. It applies to the whole occlusion of a point (the map of the material, the
-  volume, the screen), since the bounce does not care where the number came from.
-- **Three details that decide the quality:**
-  - At half resolution a pixel of the pass covers 2×2 texels of the depth and its center lies on
-    their corner: the point is the first of the four, addressed by its center
-    (`floor(position) * scale + 0.5`).
-    Reading at the corner let rounding choose the texel, and the neighbor one texel aside was
-    sometimes the same texel — a zero-length edge, a broken normal, bands across the frame.
-  - The distance of a point comes from the depth as `1 / ((1 − d) / near + d / far)`: a sum of
-    positive terms. The inverse projection matrix makes a far point the small difference of two
-    large numbers, and that noise bends the normal of a floor seen at a low angle.
-  - The slices and the steps are turned by a pattern that takes each of 25 values once in every
-    5×5 block, so the 5×5 blur cancels it exactly on a flat surface.
-- Settings: the main camera says whether there is occlusion and how far and how dark it reaches
-  (`CameraComponent::ambientOcclusion`, `ambientOcclusionRadius` 0.6 m,
-  `ambientOcclusionIntensity`; the Camera section of the inspector), the project what it may cost
-  (`AmbientOcclusionSettings`: `slices`, `steps`, `fullResolution`; the `ambientOcclusion`
-  section of `.Panda/project.json`, Project Settings → AMBIENT OCCLUSION);
-  `PostprocessingFrameInputs::setCamera` puts both into the `SsaoSettings` of the frame.
-- Limits: perspective cameras only (an orthographic frame gets none); what is off screen does
-  not occlude; the normal is geometric, so a low-poly curved mesh shows its facets in the
-  occlusion; transparent surfaces take the occlusion of what is behind them.
+- **It belongs to the ambient light, not to the picture.** Multiplied over the finished frame it would
+  dim sunlit and glowing surfaces.
+- **It is read from the last frame**, found by the matrix of that frame, so the world is not drawn twice
+  and no shader needs a variant for depth. A point that frame did not show is recognized by its depth and
+  stays open for one frame.
+- One algorithm and three numbers of cost, the project's (`AmbientOcclusionSettings`). The names Low to
+  Ultra are sets of them in the editor. How far and how dark is the camera's.
+- `shadeAmbient` lightens the occlusion by the albedo: a white corner is lighter than a dark one.
+
+What the quality rests on:
+
+- At half resolution the point is the first of four texels, addressed by its center. Read at the corner,
+  rounding picks a neighbor and bands appear.
+- The distance is `1 / ((1 − d) / near + d / far)`. The inverse of the projection gives noise far away.
+- The directions turn in a pattern of 5×5, so a 5×5 blur cancels it exactly.
+
+Limits: perspective cameras only; low-poly meshes show their facets; a blended surface takes the
+occlusion of what is behind it.
 
 ## Fog
 
-The air between the camera and what it sees: `FogRenderer` (`Panda/Renderer/FogRenderer`,
-`fog.frag`), the `fog` of the main sky of a world (`SkyComponent::fog`, `FogSettings`; the Fog
-rows of the Sky section of the inspector). Not a shader feature: it is one pass of the engine
-over the finished scene, and a world without fog — or without a sky — does not run it.
+One pass over the finished scene, before the exposure and the bloom (`FogRenderer`). Its settings are the
+`fog` of the main sky of the world. Without fog there is no pass.
 
-- **Where.** The first step of `PostprocessingPipeline`, in linear HDR, before the auto
-  exposure and the bloom (the exposure measures the frame with the air in it, a lamp glows
-  through the fog) and before the chain of the project. The pass reads the scene color and
-  depth and writes an RGBA16F target of its own (a view between the scene and the exposure).
-- **How much.** An exponential height fog: the density at the height `h` is
-  `density · 2^(−(h − baseHeight) / heightFalloff)`, so the air along the view ray has a closed
-  form — `d₀ · e^(−k·h₀) · L · (1 − e^(−k·dy·L)) / (k·dy·L)` for a ray of length `L` that
-  starts at the height `h₀` above the base and climbs `dy` per meter (`k = ln 2 /
-  heightFalloff`). No ray march and no noise. `heightFalloff` 0 is a uniform fog;
-  `startDistance` leaves the air near the camera clear; `maxOpacity` below 1 keeps the far
-  things visible. The sky is behind all the air of its direction (`affectSky`): the horizon
-  dissolves, the zenith stays, and the ground meets the sky without a line.
-- **What color.** The fog has no color setting of its own: it scatters the light of the world.
-  From the sky — the sky just over the horizon (5°) in the direction of the view: the narrowest
-  lobe of the baked environment light (tile 0 of `environmentLighting`), so a far thing
-  dissolves into the sky that is behind it, at noon and at sunset alike, and the fog follows
-  whatever the sky is. A ray that goes steeply up or down has no direction along the horizon:
-  it blends to the sky as a whole (the widest lobe, from above). Without the `environment`
-  feature — the flat ambient of the world. From the sun — its color through a
-  Henyey-Greenstein phase (g = 0.6) scaled by `sunScatter`: a glow around the sun; a sky that
-  draws a glow of its own around the sun wants a small `sunScatter`. `tint` multiplies the sky
-  part. The pass gets the light of the frame as every scene view does: `SceneBlocks::bind` on
-  its view (`Renderer3D::sceneBlocks`, through `FogFrame`).
-- **Where the light does not come.** With the `occlusion` feature the fog asks the Occlusion
-  Volume along the ray: 8 places inside the window, the steps growing with the distance, each
-  stretch weighing as much as its fog hides (the closed form gives that for any distance); the
-  sky part is multiplied by the sky visibility of the ray, the sun part by its sun
-  transmittance, and past the window the air is open. The air under a canopy is dark, the
-  meadow behind the trunks is in a lit haze. Without the feature the pass costs what it did.
-- **Limits.** No light shafts: the shade of the fog is the mass of the Occlusion Volume, not the
-  shadow map. The air under a roof is as bright as outside until static meshes are occluders
-  of the volume ("Open items"). Transparent surfaces are fogged as what is behind them (they
-  write no depth). The helpers of the editor drawn into the scene (lamp icons, the grid) are
-  in the fog too. The lamps do not light it. The fog is the air of the world's own making, set
-  by hand; the haze of the planet's air over kilometers is not in it (`context/atmosphere.md`).
+- An exponential height fog in closed form: no march, no noise.
+- **It has no color of its own.** It takes the sky just over the horizon in the direction of the view, so
+  a far thing dissolves into the sky behind it at any hour. The sun adds a glow around itself
+  (`sunScatter`).
+- Under a canopy it is dark: it asks the Occlusion Volume along the ray.
+
+Limits: no shafts of light; a room is as bright as the outside; lamps do not light it; blended surfaces
+are fogged as what is behind them. The haze of kilometers of air is another thing: `atmosphere.md`.
 
 ## The sky
 
-The sky of a world is a material: its shader gives the light that comes from a direction. The
-engine draws it twice, with one program — as the background of a view, and into the environment
-map of the world, which surfaces reflect and whose light is baked for the lit shaders — so the
-light of a world follows its sky, whatever the sky is: a photograph, a gradient that follows the
-sun, the air scattering the light of the sun. The look of a sky is the content of a project (the
-starter project carries a small gradient sky of its own); the engine has the mechanism and one
-sky, a picture.
+**The sky of a world is a material.** Its shader gives the light that comes from a direction, and the
+engine draws it twice: as the background, and into the map surfaces reflect and are lit by. So the light
+follows the sky, whatever the sky is. The look is the content of a project; the engine has one sky, a
+picture.
 
-### Contract
+- `SkyComponent::material` of the main sky names it; 0 is the built-in Sky Picture. A world without a sky
+  has no background, no map and no ambient. The stages of the editor set their own (`setStageSky`).
+- **A sky shader returns two values**: `skyOutput(light, glow)` of `panda/sky.hlsli`. The glow is what
+  only the eye sees, the disc of the sun. It is left out of the map, or the sun would light the world
+  twice.
+- A sky too costly for every pixel computes itself into the map only and shows the map in the view.
+- The map (`SkyMap`, one per view of a world) is drawn again when the material or the light of the sun
+  changed, or the sun moved a twentieth of a degree. Not with the time: a sky that stands costs nothing,
+  and the light of one with drifting clouds keeps what the map last held.
+- The layout of every environment map: the top row is the zenith,
+  `u = atan2(d.z, d.x) / 2π + 0.5`, `v = asin(−d.y) / π + 0.5`.
+- A sample keeps half a texel away from the poles (`environmentPoleClamp`), and its mip comes from the
+  angle of a pixel, not from the derivatives of `uv`: they break at the seam.
 
-- **Setting.** The main sky of the world names the material: `SkyComponent::material`
-  (`AssetRef<Asset>`), the Sky section of the inspector, `skyComponent.material` in `.world`
-  (asset id; 0 — the default sky). What a sky looks like is set by the fields of its material,
-  in the form of the material. A world without a main sky has no sky at all: no background, no
-  environment map, no ambient (`collectLights`, `LightingSystem::update`); a view of the editor
-  that shows a stage gives its frame a sky of its own (`WorldView::setStageSky`: the default
-  sky).
-- **The default sky** is the built-in shader Sky Picture (`BuiltinAsset::SKY_SHADER` = 2,
-  `default-shaders/sky/sky_picture`) with its built-in material (`BuiltinAsset::SKY_MATERIAL` = 3,
-  `StaticResources::defaultSkyMaterial`): an equirectangular `picture` × `exposure`, by default
-  the studio picture (`StaticResources::studioSkyTexture`, a plain daylight gradient: a stage
-  shows an asset, not a time of day). A world under a photograph of the sky has a material of
-  Sky Picture with that picture; its sun is in the picture, and the author aims a directional
-  light at it. The template of Sky Picture names no picture (a template names no texture of the
-  engine: `context/rendering.md`, "Material fields"), so a material of a project without one is
-  a plain white sky and its form says "None".
-- **A sky shader** (`panda/sky.hlsli`): its vertex is `skyVertex`; its fragment finds the
-  direction of the pixel by `skyDirection(input.ray)` and returns `skyOutput(light, glow)`. It is
-  given the block `PANDA_SKY` (`SkyUbo`; not a feature, bound with every draw of a sky):
-  `skySun` — xyz toward the main sun, also when it is off or under the horizon, w = 1 when the
-  world has a main sun; `skySunLight` — rgb its light (color × intensity, linear), w its
-  intensity alone, the color aside; `skyParams.x` — 1 while the map is drawn (`skyDrawsMap()`);
-  besides, the time (`frameTime`) and its own fields. It gives the light — linear, in the unit of
-  light: a sky of radiance 1 lights a white surface to 1 — and a glow: what only the eye sees
-  and the bloom takes, the disc of a sun. The map leaves the glow out: the light of a sun comes
-  to the world from its light component, and a disc in the map would light everything once
-  more. A shader with an output of its own keeps `position` and `ray` first and adds its values
-  after them.
-- **The background**: `Renderer3D::submitSky` draws a cube around the camera into the scene MRT
-  (the glow into the emissive target) with the sky block of the view.
-- **The map** (`SkyMap`, owned by `LightingSystem`: one per view of a world): 1024 × 512 RGBA16F
-  with 8 mips — a third of a degree per texel, what a mirror shows of the sky. The same program
-  draws it over a quad whose corners carry the place of a texel through `ray`; while it is drawn
-  the environment slots hold black (a sky does not see its own map). It is drawn again when the
-  sky has changed — another material, a value of it, its shader, a texture read again
-  (`MaterialAsset::drawStamp`, `Asset::serial`) — when the light of its sun has changed by half
-  a percent, and when the sun has moved a twentieth of a degree. Not with the time: a sky that
-  stands still costs nothing, and one that moves by itself (clouds that drift) moves in the view
-  while its light keeps what the map last held. A sky too costly for every pixel of a frame (one
-  that sums the air along a ray) computes itself into the map only and shows the map in a view
-  (`environmentMap`, with the `environment` feature), drawing there only what must be sharp —
-  the disc of the sun.
-- **Map layout** — the layout of every environment map: equirectangular, the top of the image is
-  the zenith; `u = atan2(d.z, d.x) / 2π + 0.5`, `v = asin(−d.y) / π + 0.5`, where `d` is the
-  world direction. Wrap is REPEAT (the seam is along u). The map wraps along v too, so a sample
-  of the map itself keeps half a texel of its mip away from the poles (`environmentPoleClamp`):
-  the zenith would blend in the row of the nadir.
-- **Without the `environment` feature** there is no map and no light of the sky: the sky is a
-  background only, and the scene is lit by the flat ambient.
-- **Frame data**: `WorldLightingData::skySun` (`SkySunData`: the main sun as a sky sees it) and
-  `environment` (`EnvironmentData`: the map and its light atlas).
-- **The `PANDA_ENVIRONMENT` block** (the `environment` shader feature, `EnvironmentUbo`,
-  `panda/environment.hlsli`): `float4 environmentParams` — x the top mip of the map, y = 1 when
-  the light of the sky is baked; `float4 environmentTiles[6]` — the uv rects of the light atlas
-  (below).
-- **System textures**: `environmentMap` and `environmentLighting`, declared by the block include
-  and bound by `SceneBlocks::bind()`. They do not belong to the material
-  (`ShaderReflectionDataMapper` skips the system textures of the features).
-- Until the atlas is baked — the first frame of a sky, a world without a sky, the feature off —
-  the slots hold a black texture, `environmentParams.y = 0` and the tiles are zero: the
-  functions of the include return black, the scene is lit by the flat ambient alone.
+A picture of the sky may be `.hdr`: it is cooked as RGBA16F.
 
 ### The light of the sky
 
-A lit shader cannot integrate the map per pixel, so the integrals are baked into one small atlas
-(`Panda/Renderer/EnvironmentLighting`, owned by `LightingSystem`; 264 × 312, RGBA16F): tiles of
-the same equirectangular layout, one under another.
+`EnvironmentLighting` bakes the map into a small atlas: five blurs for reflections and one for matte
+surfaces.
 
-- Tiles 0..4: the radiance prefiltered with the GGX lobe of roughness 0.2, 0.4 … 1 (256×128
-  down to 16×8) — what a surface of that roughness reflects. Tile 5: the irradiance over π
-  (32×16) — what a matte surface receives.
-- Every tile has a gutter of 4 texels rendered from the directions past its edges (u wraps by
-  itself, v repeats the pole row), so bilinear filtering is seamless at the seam and the poles.
-- The bake (`environment_bake.frag`, a view of its own made when the light of a frame is asked
-  for, before the passes that read the atlas) is ONE fullscreen pass over the atlas: a pixel
-  finds its tile and integrates 128 samples — the GGX distribution of half vectors with the view
-  along the direction (the split-sum approximation), or the cosine lobe. The map is sampled with
-  filtered importance sampling: the mip of a sample follows its solid angle, so the sun of a
-  photograph smears over the lobe instead of sparkling.
-- When: a frame after the map is drawn — its mips are made after the frame that draws it, and
-  the bake reads them (`SkyMap::lightVersion`) — after a change of the sky or of the light of its
-  sun, and as the sun moves: every half a degree, and with every redraw while the sun is under
-  10°, where the sky changes fast. A sky that stands still bakes nothing; a redraw with a bake is
-  a fraction of a millisecond on a desktop GPU.
-- `environmentDiffuse(normal)` reads tile 5. `environmentSpecular(reflected, roughness)` blends
-  the two tiles around `roughness × 5`; under the first tile it blends from the map itself, whose
-  mip follows the angle a pixel covers (the derivatives of uv break at the seam of atan2) and
-  grows with roughness to meet the blur of the first tile.
-- Every view of a world has its own map and atlas — the world being edited, its playing copy,
-  the stages of the editor's previews: each draws its sky and bakes its light once, and costs
-  nothing more while its sky stands.
-- The reflectance is `panda/brdf.hlsli`: `environmentBrdf` (the analytic fit of the split-sum
-  integral, no lookup texture) inside `shadeAmbient`, which keeps the energy of multiple
-  scattering (a rough metal does not go dark) and occludes the specular part by
-  `specularOcclusion`.
-
-### Consumers
-
-- A sky that shows its map in a view (above) takes the mip from the angle per pixel
-  (`length(ddx/ddy(direction)) × width / 2π`), not from the uv derivatives — atan2 has a
-  discontinuity at the seam — and keeps away from the poles by `environmentPoleClamp`; Sky
-  Picture samples its picture the same way.
-- `default_pbr.frag`: the surroundings of a surface are the flat ambient of the world (a sky of
-  one color: it lights and is reflected alike) plus the map — `irradiance = flat +
-  environmentDiffuse(N)`, `radiance = flat + environmentSpecular(reflect(−V, N), roughness)` —
-  given to `shadeAmbient` with the occlusion of the material, the sky visibility of the
-  Occlusion Volume and the screen-space occlusion. Metals have no diffuse part: with a flat
-  ambient alone they reflect that color.
-- `default_lit.frag`: `ambientLight(normal)` of `panda/lighting.hlsli` (the flat ambient plus
-  `environmentDiffuse`), with both occlusions.
-- The terrain (`terrain.frag`): `ambientLight(normal)` with the sky visibility
-  of the Occlusion Volume.
-- The grass — the blades of a terrain (`grass.frag`) and the grass meshes (`veg_grass.frag`) —
-  is lit as a field: `ambientLight` of the vertical, since a blade stands among its neighbors and
-  its own normal looks sideways.
-- The foliage and its billboards (`veg_crown.frag`, `flora_billboard.frag`):
-  `foliageAmbientLight(normal, translucency)` of `panda/lighting.hlsli` — the light on the face
-  of a leaf plus the share that comes through the blade from the side behind it (the
-  translucency of the material, with the warm hue the sun takes on the same way). The underside
-  of a crown under an open sky is lit by that sky through its leaves; with the flat ambient alone
-  the shade of a forest was one dark color.
-
-### Import
-
-A picture of the sky (the `picture` of a Sky Picture material): `.png` and `.jpg` import like any
-texture (sRGB, LDR). `.hdr` (Radiance) is registered by the editor as a texture with `srgb =
-false`; `AssetImporterBase::load2DTexture` loads it with `stbi_loadf` → half → `RGBA16F` (clamped
-to 65504); cooking stores the format as is; mips are generated on the GPU (`numMips` from the
-`.pmeta`, a full pyramid by default).
+- The bake reads the mips of the map, so it comes a frame after the map. It runs again when the sun has
+  moved half a degree; under 10° with every redraw.
+- The sun of a photograph smears instead of sparkling: the mip of a sample follows its solid angle.
+- Until the first bake, or without the `environment` feature, the functions return black and the flat
+  ambient lights the scene.
+- Grass takes the light of the vertical: a blade stands among others, and its own normal looks sideways.
+  Leaves also take what comes through from behind (`foliageAmbientLight`); without it the shade of a
+  forest is one dark color.
 
 ## Open items
 
-Shadows:
+- **Static meshes as occluders of the volume.** `IsStaticComponent` waits for it. One solid box per
+  static entity, from the bounds of its meshes; the version is a hash of their places. Doors, fences and
+  thin walls are smaller than a cell and cannot be occluders. Comes with the first scene of buildings.
+- The terrain, vegetation and modules do not call `screenOcclusion` yet.
+- Lamp shadows: more tiles, a size per lamp, the soft edge.
+- A sky that asks to be drawn again with the time; the light of a slow GPU baked over several frames.
+- Sky Picture cannot be turned, and its sun does not aim the light of the world.
+- The soft shadow reads the raw depth next to the comparison; it was never run on OpenGL.
 
-- Smooth LOD transitions (trunks darken abruptly at the joint with billboards), cast / receive
-  flags on meshes, a user lit shader template with shadows, point light shadows (they need cube or
-  array attachments in Miren).
-- Cascade transitions (different PCF softness in texels) stay as they are: the price of stability
-  and performance.
-- Shadows beyond the CSM distance (a far map or a static cascade) are NOT planned: the sun moves
-  all the time in the projects.
-
-Lamp shadows: a per-lamp tile size, more tiles (an atlas with rows), the soft edge of the sun
-for lamps.
-
-Soft shadows:
-
-- The raw depth of the atlas is read with `Load` next to the comparison sampler. Verified on
-  Metal; the toolchain gives the GLSL a second sampler for it, which the OpenGL backend has not
-  been run with.
-- The grain of the turned disc is visible in a wide penumbra up close; a temporal accumulation
-  would remove it, there is none.
-
-Screen-space ambient occlusion:
-
-- The terrain, vegetation and module shaders do not call `screenOcclusion` yet: the ground of a
-  terrain takes no contact darkening from what stands on it.
-- Reversed depth would give the pass (and everything else) precision at a distance.
-- An orthographic frame has no occlusion.
-
-The sky:
-
-- Sky Picture has no rotation by azimuth; the sun of a picture is not turned into the
-  directional light of the world (the author aims a directional light at it).
-- A sky that moves with the time (clouds that drift) lights the world by the map it last drew:
-  a redraw at a rate the sky asks for comes with the first such sky.
-- A bake of the light spread over frames, for a sun that moves on a slow GPU
-  (`context/atmosphere.md`).
-
-Occlusion Volume: static meshes as occluders. To be done with the first scene that has buildings
-or rocks. The tag `IsStaticComponent` already exists (an empty entt component set with
-`Entity::addTag`, `isStatic` in `.world`, "Static" in the inspector header with inheritance by
-children) and has no consumers yet. The design:
-
-- A second source: static entities with a mesh. The occluder collection walks
-  `view<IsStaticComponent, TransformComponent>` and builds ONE occluder per entity from
-  ImportedSubmesh / PrimitiveMesh / RuntimeMesh: the common AABB of the meshes of the subtree →
-  an OBB in the world. No cache is needed; there are dozens of statics.
-- The shape is a box with a fixed density: `Occluder::shape` Ellipsoid | Box; in the density
-  computation a cell center inside the OBB adds 1 (the clamp of 4 is shared with crowns). The box
-  is SOLID: density fills the whole volume of a house, not its shell, as the model requires
-  (Beer–Lambert over mass).
-- Version: the occluder version is combined with a hash of (id, world transform, mesh id) of the
-  statics, so moving a static entity or replacing its mesh in edit mode rebakes the window (about
-  0.8 s in the background); in Play statics do not move and nothing is rebaked.
-- Unchanged: shaders, the texture and memory of the volume, settings, the script ABI, the cost of
-  the sample in a frame.
-- Expected result (a house of 8 × 6 × 5 m, cell 2 m, k 0.7, ao 0.7, far 0.8): the middle of a
-  room has V ≈ 0.10, so ambient × 0.37, and beyond the CSM distance T ≈ 0.09, so sun × 0.27;
-  outer walls and the roof sample 1.5 m outside the box and are not darkened by the house itself;
-  the ground at a wall gets a darkening band of 1–2 m along the base.
-- Limits: a 2 m cell does not resolve doors and windows; thin things (a fence, a pole, a single
-  wall under 2 m) alias and must not be static occluders (the model is mass, not surface); a box
-  taller than 96 m is cut by the slices; beyond 512 m from the camera it is outside the window.
-
-Rejected for lighting: a sun coverage mask (clouds and their shadows); a "no sun here" map for
-interiors (if authored darkness is ever needed, use a list of boxes in `PANDA_LIGHTS`, not a
-texture); tent PCF on vegetation (the frame budget for flora is exhausted).
+Rejected: shadows past the shadow distance by a far map (the sun moves all the time); a mask of clouds
+over the sun; a map of "no sun here" for rooms (boxes in `PANDA_LIGHTS`, if ever); a wider filter for
+shadows on vegetation.

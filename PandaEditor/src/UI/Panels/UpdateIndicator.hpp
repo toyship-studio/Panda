@@ -11,7 +11,7 @@ class EditorUpdater;
 
 namespace Editor {
 
-// What the update indicator shows (context/infrastructure.md, section 5): the state of the
+// What the update indicator shows (context/infrastructure.md): the state of the
 // editor updater as one line. The same model drives the indicator of the toolbar and of the start
 // screen; it is made of the state of the updater (updateIndicatorModel) and is hidden after a
 // dismiss.

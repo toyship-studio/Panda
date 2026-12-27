@@ -28,7 +28,7 @@ public:
     virtual void loaderDidReloadScripts() = 0;
 };
 
-// The life of a project in the editor (context/architecture.md, "Project model"): opening,
+// The life of a project in the editor (context/architecture.md, "A project"): opening,
 // creating and closing it, its modules, its script build, its shader features, and the two
 // sessions — `session.json` of the editor in the user data directory (the recent projects, the
 // window, the dock layout) and `.Panda/session.json` of the project (the open worlds). The files

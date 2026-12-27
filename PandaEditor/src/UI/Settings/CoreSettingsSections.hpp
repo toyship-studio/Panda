@@ -27,11 +27,9 @@ struct UpdateProvider {
 void setUpdateProvider(UpdateProvider provider);
 
 // The settings sections of the core, registered in EditorExtensions::settingsSections like the
-// sections of the modules (context/plugins.md, decision 2): the world scope — WORLD (lighting),
-// SHADOWS, OCCLUSION VOLUME, WIND; the editor scope — VIEWPORT, UPDATES; the project scope — WORLD
-// (the start world), RENDERING (the shader features), MODULES, MCP SERVER. Registered before the editor parts of the modules load, so the core
-// sections come first in every scope. The editor scope also gets APPEARANCE (the theme) from the
-// ThemeProvider.
+// sections of the modules (context/plugins.md, "Decisions"): the editor scope and the project
+// scope. Registered before the editor parts of the modules load, so the core sections come first
+// in both. APPEARANCE (the theme) asks the ThemeProvider.
 void registerCoreSettingsSections(EditorExtensions &extensions);
 
 } // namespace Editor

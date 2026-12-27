@@ -466,7 +466,7 @@ namespace {
         ));
     }
 
-    // The editor updater (context/infrastructure.md, section 5): the one switch of Zed's
+    // The editor updater (context/infrastructure.md): the one switch of Zed's
     // `auto_update`; the channel belongs to the build.
     void buildUpdates(CollapsibleSection &section, Panda::TypeContext &store) {
         auto data = fieldCopy<&Panda::EditorSettings::updates>(store);

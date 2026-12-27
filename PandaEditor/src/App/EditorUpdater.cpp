@@ -356,7 +356,7 @@ void EditorUpdater::fail(const std::string &message) {
 void EditorUpdater::fetchManifest(size_t attempt) {
     Fern::Net::Request request;
     if (attempt == 0) {
-        // The portal counts the check and learns how the last download went (section 6).
+        // The portal counts the check and learns how the last download went.
         request.url = std::string(kPortalApi) + "/releases/" + ENGINE_RELEASE_CHANNEL + "/latest?from=editor&current=" +
                       std::to_string(ENGINE_BUILD_NUMBER) + "&os=" + hostOs() + "&arch=" + hostArch();
         if (!m_reportOutcome.empty()) {

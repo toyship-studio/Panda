@@ -2,7 +2,7 @@
 
 #include "PandaEditorKit/EditorExtensions.hpp"
 
-// Entry point of the editor part of a module (context/plugins.md, stage 2): contributions to the
+// Entry point of the editor part of a module (context/plugins.md): contributions to the
 // editor registries (EditorExtensions). Symmetric to PANDA_PACKAGE_ENGINE_ENTRY:
 //
 //   PANDA_PACKAGE_EDITOR_ENTRY(MyModuleEditor::registerExtensions)

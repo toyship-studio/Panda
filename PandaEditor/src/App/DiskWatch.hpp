@@ -9,7 +9,7 @@ namespace Panda {
 
 class EditorLayer;
 
-// The files the editor works on, followed (context/architecture.md, "The document model"): what
+// The files the editor works on, followed (context/editor-documents.md, "The disk watch"): what
 // changes on disk while the editor runs — an edit in another program, an agent, git — the editor
 // takes by itself, without a question (DocumentActions::takeDiskChanges). There is no command
 // for it: the user never asks the editor to read the disk.

@@ -18,7 +18,7 @@
 
 namespace Panda {
 
-// The pictures of assets in the editor (context/architecture.md, "Previews"): the large preview
+// The pictures of assets in the editor (context/editor-views.md, "Previews of assets"): the large preview
 // of an asset form — a little viewport on a material or a model, or the image of a texture —
 // and the thumbnails of the Content Browser and of the asset fields. A material and a model are
 // shown the same way, by a PreviewStage (a little world) drawn by the PreviewRenderer; a

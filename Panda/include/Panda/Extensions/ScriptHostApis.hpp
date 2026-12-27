@@ -8,7 +8,7 @@
 namespace Panda {
 
 // A named table of a contribution's C functions for scripts (context/plugins.md,
-// context/architecture.md): a script module requests it from the host by name and
+// context/scripting.md): a script module requests it from the host by name and
 // version (ScriptHostApi::hostApiTable_Find) — scripting extensions do not touch the layout of
 // ScriptHostApi. The table is a flat C struct of the contribution with a layout version,
 // lives as long as the contribution is registered.

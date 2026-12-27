@@ -1,7 +1,7 @@
 #pragma once
 
-// zip archives of the editor: the plugin packages of the registry (context/infrastructure.md,
-// section 3) and the editor update on Windows (section 5). On miniz (Vendor/miniz). Entry names
+// zip archives of the editor: the plugin packages of the registry and the editor update on
+// Windows (context/infrastructure.md). On miniz (Vendor/miniz). Entry names
 // are UTF-8 with forward slashes; an archive is never allowed to write outside its destination
 // (no absolute names, no "..").
 

@@ -12,7 +12,7 @@ namespace Panda {
 // An editor plugin is a data package (context/plugins.md): a folder with plugin.json and data/.
 // Shared by all projects and carries no code. Sources: built-in — editor resources
 // (Resources/plugins/*), installed — <userdata>/Panda/Plugins/<id> (the plugin store,
-// context/infrastructure.md section 3; a dev plugin is a link to the developer's folder).
+// context/infrastructure.md; a dev plugin is a link to the developer's folder).
 struct PluginManifest final : public Rain::Codable {
     int manifestVersion = 1;
     std::string id;

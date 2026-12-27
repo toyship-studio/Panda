@@ -1,6 +1,6 @@
 #pragma once
 
-// HTTP of the network layer of Fern (context/networking.md, section 3).
+// HTTP of the network layer of Fern (context/networking.md, "HTTP").
 //
 // A Client sends requests on the network stack of the system (NSURLSession, WinHTTP, libcurl) and
 // brings every answer to the main thread through the PandaAsync scheduler it was created with:

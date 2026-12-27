@@ -1,5 +1,5 @@
 #pragma once
-// The plugin store (context/infrastructure.md, section 3): the installed plugins of the editor, the
+// The plugin store (context/infrastructure.md, "Plugins in the editor"): the installed plugins, the
 // catalog of the portal, and the only code that changes the plugin folders. The Plugins tab is a
 // passive view over it: it reads the state every frame (revision() grows with every change) and
 // asks for operations. The network goes through Fern::Net, the file work runs on PandaAsync

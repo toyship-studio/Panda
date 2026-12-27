@@ -13,8 +13,7 @@ class WorldFile;
 // What Save, a reload from disk and everything that drops what is in memory do to the file documents of the
 // editor (FileDocuments): the writes, the reads, and the question to the user where the memory
 // and the disk disagree or edits would be lost. Written once over FileDocument, whatever the
-// document is — a world, an asset, a settings file (context/architecture.md, "The document
-// model").
+// document is — a world, an asset, a settings file (context/editor-documents.md, "Save").
 class DocumentActions final {
 public:
     explicit DocumentActions(EditorLayer &app);

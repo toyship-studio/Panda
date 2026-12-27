@@ -1,7 +1,7 @@
 #pragma once
 
-// The editor updater (context/infrastructure.md, section 5), the Zed model: a check at startup and
-// once an hour against the channel manifest, the download of a newer build with a resume and a
+// The editor updater (context/infrastructure.md, "Editor auto-update"), the Zed model: a check at
+// startup and once an hour against the channel manifest, the download of a newer build with a resume and a
 // SHA-256 check, the install in the background, and a restart into the new version. The UI (the
 // indicator of the toolbar and of the start screen, the Help menu, the About window, the UPDATES
 // settings section) reads the state and asks for the two actions: check and restart.

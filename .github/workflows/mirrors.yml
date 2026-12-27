@@ -1,7 +1,7 @@
 name: Mirrors
 
 # Read-only mirrors of the libraries that are useful on their own (context/infrastructure.md,
-# decision 12). Run by hand: nothing runs on a push. Every library folder is first built alone, as
+# "Mirrors"). Run by hand: nothing runs on a push. Every library folder is first built alone, as
 # its mirror will be built, on the three desktop systems. Only when all of them build is the
 # history of each folder split out with git subtree and pushed to toyship-studio/<Folder> — every
 # mirror from this one commit, so their mains fit each other. The list of the libraries and both

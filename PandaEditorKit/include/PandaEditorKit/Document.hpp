@@ -17,7 +17,7 @@ class CommandHistory;
 
 namespace Editor {
 
-// A document in an editor tab (the document model, context/plugins.md): what the tab chrome
+// A document in an editor tab (context/editor-documents.md, "Tabs"): what the tab chrome
 // needs from its content — the title, the unsaved state, saving, the undo stack and the close
 // question. The world, the entity and asset tabs, the project and editor settings implement it,
 // and the editor parts of modules may add document types (EditorExtensions::documentTypes).

@@ -12,8 +12,8 @@ Both are compiled with the sources of the library written by hand (Sources/): th
 only Swift has.
 
 Reads the description only (bindings/api/extract.py writes it): no header of the library, no
-Clang. What is Swift's own is decided here: the names (README, "Swift"), the labels of the
-arguments, the default values, which callback is a trailing closure, what is a structure of
+Clang. What is Swift's own is decided here (README.md of this folder): the names, the labels of
+the arguments, the default values, which callback is a trailing closure, what is a structure of
 Swift and what a reference. Only the Python standard library is needed.
 """
 

@@ -13,7 +13,7 @@
 
 namespace Editor {
 
-// The settings documents (the document model, context/plugins.md): the sections of a scope in a
+// The settings documents (context/editor-documents.md): the sections of a scope in a
 // tab. The project settings are a document of `.Panda/project.json` — their own undo stack, dirty
 // until saved, the close question; the editor settings apply at once and are saved by every edit —
 // no dirty state and no undo. A world has no settings: what it looks like is components of its

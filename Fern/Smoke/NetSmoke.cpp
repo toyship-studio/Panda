@@ -1,4 +1,4 @@
-// Smoke test of Fern::Net (context/networking.md, decision 11): a loopback HTTP server inside the
+// Smoke test of Fern::Net (context/networking.md, "Decisions"): a loopback HTTP server inside the
 // test, no internet. Checks a request into memory, the HTTP status, a POST body, a download into a
 // file with a broken connection and its resume with a SHA-256 check, an integrity failure,
 // cancellation, the refused insecure address and the client destructor with a request in flight;

@@ -35,7 +35,7 @@ int main(int argc, const char **argv) {
     Panda::AssetHandler *assetHandler = new Panda::AssetHandlerEditor;
     Panda::GameContext::setAssetHandler(assetHandler);
     // Modules are loaded by ProjectLoader when a project is opened — the project decides the set
-    // (context/plugins.md, decision 8); user plugins are stage 2.
+    // (context/plugins.md, "Decisions").
     auto application = new Panda::Application();
     application->setMainWindow(window);
     // The command line. `--new-window`: a second window is a second instance, it starts on the

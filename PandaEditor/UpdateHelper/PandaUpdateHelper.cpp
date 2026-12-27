@@ -1,5 +1,5 @@
 // PandaUpdateHelper (Windows): finishes an editor update after the editor exited
-// (context/infrastructure.md, section 5; App/EditorUpdater.cpp). The running executable cannot be
+// (context/infrastructure.md, "Editor auto-update"; App/EditorUpdater.cpp). A running executable cannot be
 // replaced on Windows, so the editor starts this program from the updates folder and quits; it
 // waits for the process, moves the install folder aside, moves the unpacked new build into place,
 // rolls back when that fails, removes the old folder and starts the new editor when asked.

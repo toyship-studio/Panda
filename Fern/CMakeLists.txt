@@ -194,7 +194,7 @@ endif ()
 # Dependencies - Foundation, and PandaAsync (the completions of the network layer)
 target_link_libraries(Fern PUBLIC Foundation PandaAsync)
 
-# The network stack of the system (context/networking.md, decision 1). Apple: NSURLSession of the
+# The network stack of the system (context/networking.md, "Decisions"). Apple: NSURLSession of the
 # Foundation framework, already linked through Cocoa / Foundation above.
 if (FERN_PLATFORM STREQUAL "Windows")
     target_link_libraries(Fern PUBLIC winhttp ws2_32) # ws2_32: the sockets (Fern/Net/Socket.hpp)

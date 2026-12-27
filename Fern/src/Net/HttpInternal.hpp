@@ -26,7 +26,7 @@ struct ParsedUrl {
 };
 std::optional<ParsedUrl> parseUrl(std::string_view url);
 bool equalsIgnoreCase(std::string_view a, std::string_view b);
-// Error for a redirect target: the policy of decision 5 applied to the new address.
+// Error for a redirect target: secure by default holds for the new address too.
 Error redirectError(const ParsedUrl &from, std::string_view location, bool allowInsecure);
 
 class Backend;

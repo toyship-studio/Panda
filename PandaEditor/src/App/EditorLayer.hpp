@@ -304,7 +304,7 @@ private:
     void updatePace(double deltaTime); // at rest when nobody looks and nothing goes on (Application::setRestInterval)
     void showStartScreen();
     void showEditorChrome();
-    // Editor parts of the project modules (context/plugins.md, stage 2): registered once both an
+    // Editor parts of the project modules (context/plugins.md): registered once both an
     // open project and the coordinator (the parts host) exist; new icon folders go into the
     // library, panels with contribution sections are rebuilt.
     void loadEditorParts();

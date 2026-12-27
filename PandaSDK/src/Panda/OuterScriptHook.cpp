@@ -202,7 +202,7 @@ namespace InternalCalls {
 namespace {
 
     // The network runtime of the bundle rides on the hooks of Bamboo::Async (context/networking.md,
-    // section 7): the sockets report before the completions of the same frame (HTTP answers,
+    // "In scripts"): the sockets report before the completions of the same frame (HTTP answers,
     // resolve), Stop closes everything, and the HTTP client goes before the scheduler it posts to.
     void asyncUpdate(uint32_t maxCompletions, double maxMilliseconds) {
         Bamboo::Net::Internal::update();

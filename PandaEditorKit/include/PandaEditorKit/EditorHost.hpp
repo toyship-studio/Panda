@@ -19,7 +19,7 @@ class CommandHistory;
 
 namespace Editor {
 
-// Editor host for the editor parts of packages (context/plugins.md, stage 2): everything a
+// Editor host for the editor parts of modules (context/plugins.md): everything a
 // form, a tool or a dialog needs from the editor besides the engine (the engine is used directly:
 // World, AssetRef, GameContext registries). Implemented by the editor coordinator; one per process —
 // editorHost(). Asset data edits go as commands into the document stack (the document model):

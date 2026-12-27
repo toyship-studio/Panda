@@ -1,6 +1,6 @@
 #pragma once
 
-// Sockets of the network layer of Fern (context/networking.md, section 5): UDP datagrams, TCP
+// Sockets of the network layer of Fern (context/networking.md, "Sockets"): UDP datagrams, TCP
 // streams and listeners, IPv4 and IPv6, over the sockets of the system (BSD sockets, Winsock 2).
 //
 // A socket never blocks and owns no thread: the owner polls it in its own tick — receive(),

@@ -25,7 +25,7 @@ struct BuiltinModule final {
 };
 const std::vector<BuiltinModule> &builtinModules();
 
-// The module set of the project (context/plugins.md, decision 4): modules are part of the
+// The module set of the project (context/plugins.md, "Decisions"): modules are part of the
 // distribution, enabling is per project. Every module is on unless its id is in
 // "disabledModules" of project.json (ProjectSettings::disabledModules — `disabled` below). A
 // module needs its dependencies (module.json): with a dependency disabled or missing from the

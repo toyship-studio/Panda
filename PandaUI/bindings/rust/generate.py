@@ -12,9 +12,9 @@ library, so the crates of two libraries are linked into one program. Both are mo
 whose other sources are written by hand (crate/): its root and the conveniences only Rust has.
 
 Reads the description only (bindings/api/extract.py writes it): no header of the library, no
-Clang. What is Rust's own is decided here: the names (README, "Rust"), a reference to a view as
-a value that is cloned and dropped, a class as a structure that dereferences to its base, a
-callback as a closure. Only the Python standard library is needed.
+Clang. What is Rust's own is decided here (README.md of this folder): the names, a reference to a
+view as a value that is cloned and dropped, a class as a structure that dereferences to its base,
+a callback as a closure. Only the Python standard library is needed.
 """
 
 import argparse

@@ -11,7 +11,7 @@ namespace Panda {
 
 class FileDocuments;
 
-// A settings scope and its JSON file (the settings model, context/plugins.md): `settings.json`
+// A settings scope and its JSON file (context/editor-documents.md, "File documents"): `settings.json`
 // of the user is the editor scope, `.Panda/project.json` of the project is the project scope. The
 // document owns the store — the sections of the scope by type, the core's and the modules' — and
 // reads and writes it with SettingsMapper.
