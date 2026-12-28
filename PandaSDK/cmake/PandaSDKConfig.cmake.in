@@ -1,10 +1,15 @@
+# An export finds the SDK twice: for the game, and in the CMakeLists.txt of the scripts it includes.
+if(TARGET PandaSDK::PandaSDK)
+    return()
+endif()
+
 include("${CMAKE_CURRENT_LIST_DIR}/PandaRuntimeConfig.cmake")
-include("${CMAKE_CURRENT_LIST_DIR}/PandaPackage.cmake" OPTIONAL) # panda_package() — modules from sources in game export
-# The scripts of a project in another language than C++: panda_add_scripts (PandaScripts.cmake)
-# and, a file per language of the package, how the sources of that language become a part of a
-# target (<sdk>/languages/<language>/language.cmake). Each asks for its compiler when it is
-# called, not here: a project in one language never meets the tools of another.
-include("${CMAKE_CURRENT_LIST_DIR}/PandaScripts.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/PandaPackage.cmake") # panda_package: the modules a game is built with
+include("${CMAKE_CURRENT_LIST_DIR}/PandaGame.cmake")    # panda_add_game: Export/ of a project
+include("${CMAKE_CURRENT_LIST_DIR}/PandaScripts.cmake") # panda_add_scripts: Scripts/ of a project
+# How the sources of each language of the package become a part of a target
+# (<sdk>/languages/<language>/language.cmake). Each asks for its compiler when it is called, not
+# here: a project in one language never meets the tools of another.
 file(GLOB _PANDA_SDK_LANGUAGES "${CMAKE_CURRENT_LIST_DIR}/../../../languages/*/language.cmake")
 foreach(_PANDA_SDK_LANGUAGE IN LISTS _PANDA_SDK_LANGUAGES)
     include("${_PANDA_SDK_LANGUAGE}")

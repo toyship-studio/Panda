@@ -1328,7 +1328,11 @@ void EditorLayer::registerCommands() {
     command("file.newWindow", "File", "New Window", [this] { newWindow(); }, anywhere);
     command("file.openProject", "File", "Open Project", [this] { openProjectRequest(); }, anywhere);
     command("file.saveAll", "File", "Save All", [this] { m_documentActions.saveAll(); });
-    command("file.showScriptProject", "File", "Show Script Project", [this] { m_builds.showFolder(BuildTargetKind::Scripts); });
+    // The folder of the project: a language server finds there what the scripts are built by
+    // (Package.swift, Cargo.toml, build.zig, .clangd).
+    command("file.openProjectInEditor", "File", "Open Project in External Editor", [this] {
+        openInExternalEditor(m_loader.getOpenedProjectPath());
+    });
     command("file.closeProject", "File", "Close Project", [this] { closeProjectRequest(); });
     command("app.exit", "File", "Exit", [this] { closeAppRequest("the command File, Exit"); }, anywhere);
     // The scripts in the configuration the CMake panel shows; the panel has the Export project too.

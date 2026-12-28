@@ -14,7 +14,8 @@ game needs one of those, give it to a field of a script.
 | | |
 |---|---|
 | `Export/build/<platform>-<debug or release>/` | the game |
-| `Export/CMakeLists.txt`, `Export/native/` | its name, icon, identifier: yours to edit |
+| `Export/CMakeLists.txt` | its identifier: yours to edit |
+| `Export/native/`, `Export/EntryPoint/` | its icon and its `main`: yours too |
 | `.Panda/Cooked/Runtime/Assets.pak` | the data, as the GPU takes it: nothing is parsed on the player's machine |
 | `.Panda/Cooked/report.json` | what the data weighs, file by file |
 

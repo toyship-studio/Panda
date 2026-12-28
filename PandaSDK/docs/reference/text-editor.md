@@ -1,13 +1,14 @@
 # Your text editor
 
-**Settings → Editor → External Tools** names it: `zed`, `code`, `cursor`, `subl`, or a command with places
-to fill in.
+**Settings → Editor → External Tools** names it: `zed`, `code`, `cursor`, `subl`, `xed` (Xcode), or a
+command with places to fill in.
 
 ```json
 { "externalTools": { "editor": "clion --line {line} {file}" } }
 ```
 
-A click on an error in Output opens the file at its line.
+A click on an error in Output opens the file at its line. **File → Open Project in External Editor** opens
+the whole project.
 
 ## Changes on disk
 
@@ -23,7 +24,7 @@ After the first build your language server knows the engine:
 | | | |
 |---|---|---|
 | C++, C | clangd | `.clangd` |
-| Swift | SourceKit-LSP | `.sourcekit-lsp/config.json` |
+| Swift | Xcode, SourceKit-LSP | `Package.swift` |
 | Rust | rust-analyzer | `Cargo.toml` |
 | Zig | zls | `build.zig` |
 

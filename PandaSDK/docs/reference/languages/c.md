@@ -209,13 +209,6 @@ static PUView *meterCreate(float value) {
 
 ## Building
 
-```cmake
-cmake_minimum_required(VERSION 3.22)
-project(MyGame)
-
-find_package(PandaSDK CONFIG REQUIRED)
-panda_add_scripts(MyGame LANGUAGE c)
-```
-
 It needs a C compiler and nothing else. New files in `src/` are found by the next build. `.clangd`
-points a language server at the build; `format.sh` formats the sources.
+points a language server at the build; `format.sh` formats the sources. A library is added in
+`Scripts/<ProjectName>/CMakeLists.txt`: [Building scripts](../build.md).

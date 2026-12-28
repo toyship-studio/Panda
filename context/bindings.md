@@ -19,7 +19,7 @@ of the C++ API. For users: `PandaSDK/docs/reference/languages/`.
 | `PandaSDK/bindings` | the game API by the same steps: the rules, the C library `CBamboo`, and what a script is in Swift and Rust, written by hand |
 | `Modules/<Module>/sdk/bindings.json` | the rules of the API of a module |
 | `PandaSDK/languages/<id>` | a language of projects: what the editor reads, how it is built, what a new project gets |
-| `PandaSDK/cmake/PandaScripts.cmake` | the functions a project is built with, the same for all |
+| `PandaSDK/cmake/PandaScripts.cmake` | the function a project adds its scripts by, the same for all (`editor-builds.md`) |
 
 Zig has no generator: it reads the headers of C by itself.
 
@@ -38,11 +38,38 @@ Zig has no generator: it reads the headers of C by itself.
   script class looks in a source, the tool it needs.
 - `language.cmake`: one function that makes the sources a part of a target. It serves the script library and
   the game alike.
-- `template/`: laid over the template of the editor. Nothing of a language is in the template of the editor.
+- `template/`: laid over the template of the editor: the sources, and the manifest the tools of the language
+  look for at the root. What serves every language is in the template of the editor alone, one file for all:
+  `Scripts/<Name>/CMakeLists.txt`, `.gitignore`.
 - **No path of a machine is in a file of a project.** What a language server must see is copied into
   `Scripts/<Name>/sdk/` at configure, only where it differs.
 - Swift modules and Rust crates go into the package as sources: a compiled Swift module fits one version of
   the compiler.
+
+## Packages of a language
+
+- **The manifest is the user's**: `Package.swift`, `Cargo.toml`, `build.zig`. A package is added there and
+  nowhere else, and it is in the editor and in the game.
+- cargo and zig make one static library of everything. SwiftPM leaves beside the library what the packages
+  come with, and what that is, is known only after its build: `languages/swift/Link.cmake` then writes the
+  arguments of the link, `PandaGameFiles.cmake` puts frameworks, dynamic libraries and resources into the
+  game.
+- **SwiftPM is asked at every build**, and no list of sources is kept: it knows what has changed.
+- **Its two build systems write into a package where its resources are**: `native` beside the executable,
+  `swiftbuild` in `Resources/` of an application. So a game for macOS is built by `swiftbuild` and everything
+  else by `native`: a library `swiftbuild` made finds no resource in the editor and stops it, and the tool of
+  a plugin is not built for iOS.
+- **The library is linked whole**, or a conformance or a category nothing names is lost. So is a static
+  library of a package that has any, and no other: `-ObjC` would act on the whole link and pull the windows
+  of Fern into the script library.
+- **`swiftbuild` is told an architecture, not a triple**: of a triple it takes no notice and builds a release
+  for both kinds of a Mac. Its library holds the static libraries of the packages twice, so the library that
+  is linked is made of the objects beside it.
+- **A static library does not say what it needs of the system**: that is named in
+  `Scripts/<Name>/CMakeLists.txt`, the same in every language. On Apple clang and swiftc leave the name in
+  the object, so Swift seldom asks for it there.
+- The scripts of a Swift project are found by a plugin of the package `Panda`, not by cmake: Xcode and
+  `swift build` build the same thing the editor does.
 
 ## When the API grows
 
@@ -100,3 +127,7 @@ Each is a decision to take first:
 3. A language as a part a released SDK is given, without building the engine.
 4. A Zig module with names of its own.
 5. A safe reload and a safe refused call in Swift.
+6. SwiftPM without `native`: Swift 6.4 calls it deprecated at every build and will remove it. A library made
+   by `swiftbuild` looks for the resources of its packages beside itself on Apple and beside the program on
+   Linux, so in the editor they are not found: Linux has no answer yet. Whether 6.4 builds the tool of a
+   plugin for iOS is to be seen.

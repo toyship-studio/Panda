@@ -65,7 +65,7 @@ public:
     // The file manager shows the folder of `path` (with `path` selected where it can select).
     static void revealInFileManager(const path_t &path);
     // The file in a text editor, at a line of it when one is given (from 1; the column too, 0 —
-    // none). `editor` is what the user chose:
+    // none), or a folder. `editor` is what the user chose:
     //  * a command — found in PATH and the usual install folders, or the path of an executable, on
     //    macOS also the name of an application. The editors of the settings list are told the
     //    place the way each takes it (Zed and Sublime Text: `file:line:column`; Visual Studio

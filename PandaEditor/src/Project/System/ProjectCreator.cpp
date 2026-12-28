@@ -7,7 +7,6 @@
 #include <Rain/Rain.hpp>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <sstream>
 #include <vector>
 
@@ -56,9 +55,17 @@ std::string applyReplacements(std::string value, const TextReplacements &replace
     return value;
 }
 
-// A template laid over a folder: its files replace the ones that are there. An ignore list
-// (.gitignore) adds its lines instead: the template of a language names what the tools of the
-// language write, after the list every project has.
+// The identifier of an application of Apple: letters, digits, hyphens and dots.
+std::string bundleIdentifierOf(const std::string &projectName) {
+    std::string identifier = "com.company." + projectName;
+    for (char &c : identifier) {
+        const bool allowed = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.';
+        if (!allowed) { c = '-'; }
+    }
+    return identifier;
+}
+
+// A template laid over a folder: its files replace the ones that are there.
 void copyAndReplace(const path_t &src, const path_t &dest, const TextReplacements &replacements) {
     namespace fs = std::filesystem;
     for (const auto &entry : fs::recursive_directory_iterator(src)) {
@@ -76,12 +83,6 @@ void copyAndReplace(const path_t &src, const path_t &dest, const TextReplacement
             buffer << inFile.rdbuf();
             std::string content = applyReplacements(buffer.str(), replacements);
             inFile.close();
-
-            if (path.filename() == ".gitignore") {
-                std::ifstream present(newPath, std::ios::binary);
-                std::string list((std::istreambuf_iterator<char>(present)), std::istreambuf_iterator<char>());
-                if (!list.empty()) { content = list + (list.back() == '\n' ? "\n" : "\n\n") + content; }
-            }
 
             std::ofstream outFile(newPath, std::ios::binary);
             outFile << content;
@@ -104,7 +105,8 @@ void createZedTasks(const std::string &projectName, const path_t &projectPath) {
     const auto task = [&](std::string label, const char *script, std::string argument, bool newTerminal = false) {
         ZedTask result;
         result.label = std::move(label);
-        result.command = scripts + script;
+        // The words of a command are read by a shell: a name with a space is quoted.
+        result.command = projectName.find(' ') == std::string::npos ? scripts + script : "\"" + scripts + script + "\"";
         if (!argument.empty()) { result.args.push_back(std::move(argument)); }
         result.use_new_terminal = newTerminal;
         return result;
@@ -131,15 +133,6 @@ void createZedTasks(const std::string &projectName, const path_t &projectPath) {
     std::filesystem::create_directories(zedDirectory, created);
     std::string error;
     if (!writeJsonFile(zedDirectory / "tasks.json", tasks, &error)) { LOG_ERROR("The tasks of Zed are not made: %s.", error.c_str()); }
-}
-
-void createRuntimeCookedDirectories(const path_t &projectPath) {
-    const path_t runtimeDataPath = projectPath / ".Panda" / "Cooked" / "Runtime";
-    std::filesystem::create_directories(runtimeDataPath / "Worlds");
-    std::filesystem::create_directories(runtimeDataPath / "Textures");
-    std::filesystem::create_directories(runtimeDataPath / "Shaders" / "cooked");
-    std::filesystem::create_directories(runtimeDataPath / "Materials");
-    std::filesystem::create_directories(runtimeDataPath / "Meshes");
 }
 
 } // namespace
@@ -172,14 +165,13 @@ bool ProjectCreator::createProject(
         {"___PROJECTNAME___", name},
         {"___LANGUAGE___", projectLanguage->id},
         {"___LANGUAGE_TITLE___", projectLanguage->title},
-        {"___BUNDLE_IDENTIFIER___", "com.company." + name},
+        {"___BUNDLE_IDENTIFIER___", bundleIdentifierOf(name)},
         {"___VERSION___", "1.0.0"},
     };
     copyAndReplace(Fern::getStaticResourcesPath() / "Templates" / "GameProject", path, replacements);
     copyAndReplace(languageTemplate, path, replacements);
 
     createZedTasks(name, path);
-    createRuntimeCookedDirectories(path);
     return true;
 }
 

@@ -147,17 +147,33 @@ final class Meter: View {
 
 ## Building
 
-```cmake
-project(MyGame)
-find_package(PandaSDK CONFIG REQUIRED)
-panda_add_scripts(MyGame LANGUAGE swift)
+The project is a Swift package: after the first build Xcode opens its folder, and SourceKit-LSP knows the
+engine.
+
+| File | |
+|---|---|
+| `Package.swift` | the package: add others here |
+| `Package.resolved` | their versions, written by the build: commit it |
+| `Scripts/<ProjectName>/sdk/` | the Swift of the SDK, written by the build: do not edit or commit |
+
+A package is added as in any `Package.swift`, with two lines. Its code, libraries and resources are then in
+the editor and in the game.
+
+```swift
+// in the dependencies of the package
+.package(url: "https://github.com/apple/swift-collections", from: "1.1.0"),
+// in the dependencies of the target
+.product(name: "Collections", package: "swift-collections"),
 ```
 
 - Swift 6.2 or newer: Xcode 26 on a Mac, a toolchain of
   [swift.org](https://www.swift.org/install/) on Linux and Windows. The Windows build has not been run
   on a Windows machine yet.
+- Swift 6.4 says at every build that `--build-system native` is deprecated. The SDK asks for it, and it
+  works: leave the warning alone.
 - An exported game carries the Swift runtime: the player installs nothing.
 - For iOS the compiler holds you to the oldest system the game runs on: a function newer than that is
   refused at export.
-- Packages of the Swift Package Manager are not taken.
-- Code completion (SourceKit-LSP) works after the first build.
+- After a package is taken out, **Clean**: until then its files stay with the scripts.
+- An asset catalog (`.xcassets`) of a package is compiled only for a game on macOS, not in the editor or for
+  iOS: give the pictures as files.

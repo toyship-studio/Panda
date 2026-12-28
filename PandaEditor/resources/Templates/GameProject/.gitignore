@@ -1,14 +1,31 @@
-.DS_Store
-.ShaderCache
-.idea
-bin
-cmake-build-*
+# What the editor makes from the files of the project, and the saves of the game
+.Panda/Cooked
+.Panda/SaveData
+.Panda/ScriptCache
 .Panda/Shaders
 .Panda/Textures
-.Panda/Cooked
-.Panda/ScriptCache
-.Panda/SaveData
 .Panda/session.json
+
+# Builds of the scripts and of the game
 Export/build
-*.pdb
+Scripts/*/bin
+Scripts/*/build
+Scripts/*/out
+Scripts/*/sdk
+cmake-build-*
+CMakeUserPresets.json
+
+# What the tools of Swift, Rust and Zig keep next to their manifests
+/.build
+/.swiftpm
+/target
+/.zig-cache
+/zig-out
+/zig-pkg
+
+# Editors of code, and the system
+.idea
+.vs
+.vscode
+.DS_Store
 *~

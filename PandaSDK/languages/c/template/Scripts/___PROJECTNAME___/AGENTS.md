@@ -54,5 +54,8 @@ PANDA_SCRIPT(MoveScript) {
   `pandaui_view_set_alpha(view, 0.5f)` here. The root view is given to the window in `start` and
   taken back in `shutdown`: `pandaui_window_set_root_view(window, view)`. PandaSDK
   `docs/reference/interface.md`.
+- A library the scripts use is added in the `CMakeLists.txt` of this folder,
+  `target_link_libraries(Scripts PRIVATE <library>)`: the editor and the exported game build the
+  scripts by it. A static one: an export does not copy a dynamic library into the game.
 - `.clangd` (the root of the project) points a language server at `cmake-build-debug`, which the
   first build writes. `format.sh` formats the sources by `.clang-format`.

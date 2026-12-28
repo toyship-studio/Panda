@@ -45,5 +45,8 @@ REGISTER_SCRIPT(MoveScript)
   and taken back in `shutdown`: `PandaUI::Window::main().setRootView(view)`. A screen, a view of
   one's own and how the look is changed: PandaSDK `docs/reference/interface.md`, `own-view.md` and
   `look.md` next to it.
+- A library the scripts use is added in the `CMakeLists.txt` of this folder,
+  `target_link_libraries(Scripts PRIVATE <library>)`: the editor and the exported game build the
+  scripts by it. A static one: an export does not copy a dynamic library into the game.
 - `.clangd` (the root of the project) points a language server at `cmake-build-debug`, which the
   first build writes. `format.sh` formats the sources by `.clang-format`.

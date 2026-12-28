@@ -34,7 +34,7 @@ final class Dial: View {
 }
 ```
 
-The module is `PandaUI.swift` and `Runtime.swift`, both written, and `Sources/Conveniences.swift`, by hand: what
+The module is `PandaUI.swift` and `PandaUIRuntime.swift`, both written, and `Sources/Conveniences.swift`, by hand: what
 only Swift can say (`layout.width = 120`, `UIView.animate` in its spellings, `.white` for a color of the theme).
 It imports `CPandaUI` and nothing else, no Foundation.
 

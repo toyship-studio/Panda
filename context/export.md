@@ -4,7 +4,7 @@ How a project becomes a game. The build itself (cmake, the targets): `editor-bui
 `PandaEditor/src/Project/Export`, `Panda/Runtime`. For users: `PandaSDK/docs/reference/export.md`,
 `PandaSDK/docs/reference/export-check.md`.
 
-A game is its Export project (the entry points, the icons, the link) and the cooked data it copies in,
+A game is its Export project (the entry point, the icon) and the cooked data it copies in,
 `.Panda/Cooked/Runtime`:
 
 - `project.bin`: the start world, the name, the shader features and the settings a game reads;

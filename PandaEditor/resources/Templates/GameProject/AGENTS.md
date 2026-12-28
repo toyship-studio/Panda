@@ -13,8 +13,8 @@ once when an agent asks (`reload`), and shows an agent the result through its MC
   together they are the asset registry. Only what lies in `Assets/` is an asset.
 - `Scripts/___PROJECTNAME___/src/` — the scripts of the game, built into a library the editor
   loads. They are ___LANGUAGE_TITLE___: a project is written in one language, the `"language"` of
-  `.Panda/project.json`. How a script and its fields are written in it:
-  `Scripts/___PROJECTNAME___/AGENTS.md`.
+  `.Panda/project.json`. How a script and its fields are written in it, and where a library is
+  added: `Scripts/___PROJECTNAME___/AGENTS.md`.
 - `Scripts/___PROJECTNAME___/scripts/` — shell scripts for the builds (see "Building scripts").
 - `.Panda/` — `project.json` (the project settings: text, edit it like any other file) and
   service data the editor writes (`scripts-manifest.json`, the caches, cooked data). Its
@@ -22,7 +22,8 @@ once when an agent asks (`reload`), and shows an agent the result through its MC
   and the game are called by it, so a new name is given to all of them at once. The folder of
   the project may be called anything.
 - `.mcp.json` — where an MCP client finds the editor of this project (see "The running editor").
-- `Export/` — the build setup of the standalone game.
+- `Export/` — the build of the standalone game: its entry point, its icon, its identifier. It
+  takes the scripts by their own `CMakeLists.txt`.
 - `.zed/tasks.json` — tasks for the Zed editor (configure, build, open the export projects,
   format).
 

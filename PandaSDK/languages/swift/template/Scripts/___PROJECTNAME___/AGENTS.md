@@ -41,7 +41,8 @@ final class MoveScript: Script {
 - A class that is not a script is plain Swift: the project is a Swift module like any other.
 - A call the engine refuses, like a failed `!` or an index out of range, stops the program —
   the editor, while the game plays in it.
-- `.sourcekit-lsp/config.json` (the root of the project) tells a Swift language server how the
-  sources are compiled: the build of the scripts writes it down
-  (`cmake-build-debug/swift/compile_commands.json`), so build once before an editor is asked
-  about the API.
+- `Package.swift` (the root of the project) is what the scripts are built by, and what Xcode or
+  an editor with a Swift language server opens the project by. A package the scripts use is added
+  there: its code, its libraries and its resources are in the editor and in the exported game.
+- `sdk/` next to `src/` is the engine as a Swift package, copied there by the build: it is not
+  edited and not committed. Build once before an editor is asked about the API.

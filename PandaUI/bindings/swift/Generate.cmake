@@ -9,10 +9,11 @@
 #       [SOURCES <file.swift>...]         the sources of the module written by hand
 #   )
 #
-# <target> writes <name>.swift and Runtime.swift; its property BINDINGS_SWIFT_SOURCES lists the
-# sources of the module — the generated ones and those written by hand. They are compiled as the
-# module <name>, with the folder of the module map of the C ABI among the import paths, and
-# linked with the library of the C ABI.
+# <target> writes <name>.swift and <name>Runtime.swift; its property BINDINGS_SWIFT_SOURCES lists
+# the sources of the module — the generated ones and those written by hand. They are compiled as
+# the module <name>, with the folder of the module map of the C ABI among the import paths, and
+# linked with the library of the C ABI. A source has a name no other module has: the objects of
+# several modules lie in one archive, and a debugger knows them by their names.
 
 include_guard(GLOBAL)
 
@@ -22,13 +23,14 @@ function(pandaui_bindings_swift_sources target)
         message(FATAL_ERROR "pandaui_bindings_swift_sources(${target}): LIBRARY, DESCRIPTION, DESCRIBED_BY and OUTPUT_DIRECTORY are required")
     endif ()
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
-    set(generated "${arg_OUTPUT_DIRECTORY}/${arg_LIBRARY}.swift" "${arg_OUTPUT_DIRECTORY}/Runtime.swift")
+    set(module "${arg_OUTPUT_DIRECTORY}/${arg_LIBRARY}.swift")
+    set(runtime "${arg_OUTPUT_DIRECTORY}/${arg_LIBRARY}Runtime.swift")
     add_custom_command(
-        OUTPUT ${generated}
+        OUTPUT "${module}" "${runtime}"
         COMMAND Python3::Interpreter "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/generate.py"
             --description "${arg_DESCRIPTION}"
-            --output "${arg_OUTPUT_DIRECTORY}/${arg_LIBRARY}.swift"
-            --runtime "${arg_OUTPUT_DIRECTORY}/Runtime.swift"
+            --output "${module}"
+            --runtime "${runtime}"
         DEPENDS
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/generate.py"
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/Runtime.swift.in"
@@ -37,11 +39,11 @@ function(pandaui_bindings_swift_sources target)
         VERBATIM
         COMMENT "Writing the Swift module of ${arg_LIBRARY}"
     )
-    set(sources ${generated})
+    set(sources "${module}" "${runtime}")
     foreach (source IN LISTS arg_SOURCES)
         get_filename_component(source "${source}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
         list(APPEND sources "${source}")
     endforeach ()
-    add_custom_target(${target} ALL DEPENDS ${generated})
+    add_custom_target(${target} ALL DEPENDS "${module}" "${runtime}")
     set_target_properties(${target} PROPERTIES BINDINGS_SWIFT_SOURCES "${sources}")
 endfunction()

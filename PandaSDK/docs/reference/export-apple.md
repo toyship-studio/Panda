@@ -1,11 +1,13 @@
 # iPhone and iPad
 
-Two values sign a game for a device. Set them at the top of `Export/CMakeLists.txt`, press **Build**, and
-Xcode installs it.
+Two values sign a game for a device. Write them in `Export/CMakeLists.txt`, press **Build**, and Xcode
+installs it.
 
 ```cmake
-set(GAME_BUNDLE_IDENTIFIER "com.example.mygame")
-set(GAME_DEVELOPMENT_TEAM "ABCDE12345") # Xcode → Settings → Accounts
+panda_add_game(Game
+    BUNDLE_IDENTIFIER "com.example.mygame"
+    DEVELOPMENT_TEAM "ABCDE12345" # Xcode → Settings → Accounts
+)
 ```
 
 They may be chosen in Xcode instead: **Open in Xcode**, Signing & Capabilities. Then they are in no file of
@@ -14,7 +16,7 @@ export: what must last belongs in `Export/`.
 
 | | |
 |---|---|
-| which devices | `XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY` in `Export/CMakeLists.txt`: `"1,2"` is the iPhone and the iPad |
+| which devices | the iPhone and the iPad. The iPhone alone: `set_target_properties(Game PROPERTIES XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1")`, after `panda_add_game` |
 | how it is held | `UISupportedInterfaceOrientations` in `Export/native/IOS/Info.plist`; a new project has both landscapes |
 | the oldest system | iOS 15, macOS 14. Ask for a newer one with `CMAKE_OSX_DEPLOYMENT_TARGET`, before `find_package(PandaSDK)` |
 

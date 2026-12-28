@@ -1,5 +1,5 @@
-# A game project written in Zig (panda_add_scripts and panda_target_scripts of the SDK call this;
-# context/bindings.md of the engine).
+# A game project written in Zig (panda_add_scripts of the SDK calls this; context/bindings.md of the
+# engine).
 #
 # The project is a Zig package: build.zig at its root — where `zig build` and a Zig language
 # server look for one — with the sources of the scripts in Scripts/<Name>/src. `zig build` makes

@@ -202,4 +202,5 @@ fn make_meter() -> View {
   machine yet.
 - For another platform add its standard library once: `rustup target add aarch64-apple-ios
   aarch64-apple-ios-sim`.
+- A crate that needs a library of the system: [Libraries](../build.md#libraries).
 - After the first build `cargo check`, `cargo clippy`, `cargo fmt` and rust-analyzer work from the root.

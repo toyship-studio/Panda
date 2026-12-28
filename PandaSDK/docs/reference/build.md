@@ -14,5 +14,24 @@
   Editor → Toolchain**, or `"toolchain"` in the `settings.json` of the editor (`cmake`, `generator`,
   `cCompiler`, `cxxCompiler`; empty means the default).
 
-The build of a project is a few lines of CMake, `Scripts/<ProjectName>/CMakeLists.txt`. It is yours:
-add libraries there.
+## Libraries
+
+A library is added next to the code that uses it, once. It is then in the editor and in the game.
+
+| For | Add it in |
+|---|---|
+| scripts in C++ or C | `Scripts/<ProjectName>/CMakeLists.txt` |
+| scripts in Swift | `Package.swift` |
+| scripts in Rust | `Scripts/<ProjectName>/Cargo.toml` |
+| scripts in Zig | `build.zig` |
+| the entry point of the game | `Export/CMakeLists.txt` |
+
+```cmake
+find_package(ZLIB REQUIRED)
+target_link_libraries(Scripts PRIVATE ZLIB::ZLIB)
+```
+
+- A package of Swift, Rust or Zig may need a library of the system: the build then stops at an undefined
+  symbol. Name it in `Scripts/<ProjectName>/CMakeLists.txt`: `target_link_libraries(Scripts PRIVATE z)`.
+- A dynamic library of C or C++ is not copied into the game: take a static one, or copy it in
+  `Export/CMakeLists.txt`.

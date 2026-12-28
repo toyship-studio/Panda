@@ -108,7 +108,7 @@ configure_file(
 
 # Built-in modules of the distribution (context/plugins.md): the folders are registered by
 # panda_package() (a global property); the SDK package carries their sources and manifest — the game
-# export links the engine parts from sources (the Export/CMakeLists.txt template).
+# an export builds links the engine parts from sources (panda_add_game, cmake/PandaGame.cmake).
 set(PANDA_SDK_MODULE_COPY_COMMANDS
         COMMAND ${CMAKE_COMMAND} -E remove_directory ${PANDA_SDK_PACKAGE_DIR}/modules
 )
@@ -121,7 +121,7 @@ endforeach ()
 
 # Resources of the engine parts of the built-in modules: data folders into resources/common/
 # <folder>, baked shader folders into resources/shaders/<backend>/<folder>, next to the core's.
-# The Export template drops the folders of the modules a game does not list.
+# panda_add_game leaves out the folders of the modules a game does not list.
 get_property(PANDA_BUILTIN_MODULE_RUNTIME_RESOURCE_FOLDERS GLOBAL PROPERTY PANDA_BUILTIN_MODULE_RUNTIME_RESOURCE_FOLDERS)
 get_property(PANDA_BUILTIN_MODULE_SHADER_RESOURCE_FOLDERS GLOBAL PROPERTY PANDA_BUILTIN_MODULE_SHADER_RESOURCE_FOLDERS)
 set(PANDA_SDK_MODULE_RESOURCE_COPY_COMMANDS "")
@@ -212,9 +212,7 @@ set(PANDA_SDK_PACKAGED_FILE_GLOBS
         ${PROJECT_SOURCE_DIR}/docs/*
         ${PANDA_ROOT_DIRECTORY}/LICENSE.txt
         ${PANDA_ROOT_DIRECTORY}/THIRD_PARTY_NOTICES.txt
-        ${PROJECT_SOURCE_DIR}/cmake/PandaPackage.cmake
-        ${PROJECT_SOURCE_DIR}/cmake/PandaScripts.cmake
-        ${PROJECT_SOURCE_DIR}/cmake/PandaScripts.cpp
+        ${PROJECT_SOURCE_DIR}/cmake/*
         ${PROJECT_SOURCE_DIR}/languages/*
         ${PANDA_UI_DIRECTORY}/include/PandaUI/*
         ${PANDA_UI_DIRECTORY}/backends/fern-miren/include/PandaUIFernMiren/*
@@ -304,8 +302,7 @@ add_custom_command(OUTPUT ${PANDA_SDK_PACKAGE_DIR}/.package.stamp
                 ${PANDA_SDK_PACKAGE_CMAKE_DIR}/PandaRuntimeConfig.cmake
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 ${PROJECT_SOURCE_DIR}/cmake/PandaPackage.cmake
-                ${PANDA_SDK_PACKAGE_CMAKE_DIR}/PandaPackage.cmake
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${PROJECT_SOURCE_DIR}/cmake/PandaGame.cmake ${PROJECT_SOURCE_DIR}/cmake/PandaGameFiles.cmake
                 ${PROJECT_SOURCE_DIR}/cmake/PandaScripts.cmake ${PROJECT_SOURCE_DIR}/cmake/PandaScripts.cpp
                 ${PANDA_SDK_PACKAGE_CMAKE_DIR}/
         ${PANDA_SDK_LANGUAGE_COMMANDS}

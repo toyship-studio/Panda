@@ -63,7 +63,8 @@ A folder of text files with no absolute path in it.
 | `.Panda/session.json` | What was open, the cameras, the export target. Not in version control. |
 | `Assets/` | The assets: exactly the files of this folder. Nothing else in the project is an asset. |
 | `Scripts/<Name>/` | The code of the game, a CMake project (`scripting.md`, `bindings.md`). |
-| `Export/` | The CMake project of the built game (`export.md`). |
+| `Package.swift`, `Cargo.toml`, `build.zig`, `.clangd` | What the tools of the language look for at the root. |
+| `Export/` | The CMake project of the built game (`export.md`, `editor-builds.md`). |
 
 - `<Name>` is the `name` of `project.json`, never the name of the folder. The library, the game and
   its save folder follow from it.

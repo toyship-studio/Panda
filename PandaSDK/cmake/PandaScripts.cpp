@@ -34,6 +34,8 @@ void registerScripts() {
     pandaRegisterScripts();
 }
 
-const bool s_named = (Bamboo::setScriptRegistration(&registerScripts), true);
-
 } // namespace
+
+// A name of the outside: Xcode makes a library of the objects of the scripts, and warns of one
+// that has none.
+extern const bool pandaScriptsAreNamed = (Bamboo::setScriptRegistration(&registerScripts), true);

@@ -623,6 +623,8 @@ void SystemTools::openInEditor(const std::string &editor, const path_t &path, in
     if (editor.find("{file}") != std::string::npos) {
         std::vector<std::string> words = wordsOf(editor);
         command = words.empty() ? std::string() : words.front();
+        std::error_code errorCode;
+        if (std::filesystem::is_directory(path, errorCode)) { words = {command, "{file}"}; } // a folder has no line
         for (size_t i = 1; i < words.size(); i++) {
             replaceAll(words[i], "{file}", path.string());
             replaceAll(words[i], "{line}", std::to_string(line > 0 ? line : 1));

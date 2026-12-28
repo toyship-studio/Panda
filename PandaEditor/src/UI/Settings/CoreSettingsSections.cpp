@@ -299,15 +299,22 @@ namespace {
 
     // The external text editor: the documents of the project are text files, and "Open in External
     // Editor" (a tab, an asset, the settings files) hands the file to this program — and a place
-    // of the output of a build, the file at its line. The list is the common editors by their
-    // command; any other command is written into settings.json, as a command line when the
-    // editor is to be told the line its own way (SystemTools::openInEditor).
+    // of the output of a build, the file at its line. The command "Open Project in External Editor"
+    // hands it the folder of the project. The list is the common editors by their command; any
+    // other command is written into settings.json, as a command line when the editor is to be
+    // told the line its own way (SystemTools::openInEditor).
     void buildExternalTools(CollapsibleSection &section, Panda::TypeContext &store) {
         auto data = fieldCopy<&Panda::EditorSettings::externalTools>(store);
         auto emit = writeField<&Panda::EditorSettings::externalTools>(SettingsScope::Editor, data);
         static const std::pair<const char *, const char *> EDITORS[] = {
-            {"System Default", ""}, {"Zed", "zed"}, {"Visual Studio Code", "code"},
-            {"Cursor", "cursor"},   {"Sublime Text", "subl"},
+            {"System Default", ""},
+            {"Zed", "zed"},
+            {"Visual Studio Code", "code"},
+            {"Cursor", "cursor"},
+            {"Sublime Text", "subl"},
+#ifdef PLATFORM_MACOS
+            {"Xcode", "xed"},
+#endif
         };
         std::vector<std::string> items;
         int selected = -1;

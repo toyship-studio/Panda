@@ -60,6 +60,8 @@ pub fn update(self: *MoveScript, delta_time: f32) void {
 - `std.log` writes the log of the game: `std.log.info("{d} coins", .{count})`.
 - A panic — a failed `unreachable`, an index out of range, an overflow in a build with safety —
   stops the program: the editor, while the game plays in it.
+- A package the scripts use is named in `build.zig.zon` and added in `build.zig`, both at the root
+  of the project.
 - `sdk/` is the Zig of the PandaSDK the project is built with — the build of the scripts, the
   module `panda`, the headers: the build of the project writes it anew, it is not edited and
   not committed. With it there — after the scripts were built once — zig and a Zig language

@@ -248,3 +248,6 @@ const Meter = struct {
 const game = sdk.addScripts(b);
 game.addImport("zmath", b.dependency("zmath", .{}).module("root"));
 ```
+
+- A library of the system is not named by `linkSystemLibrary` but in
+  `Scripts/<ProjectName>/CMakeLists.txt`: [Libraries](../build.md#libraries).

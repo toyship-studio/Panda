@@ -50,6 +50,7 @@ impl Script for MoveScript {
   PandaSDK `docs/reference/interface.md`.
 - A panic inside a method of a script does not stop the game: the log names the method and the
   place, and the method is left.
+- A crate the scripts use is added in the `Cargo.toml` of this folder.
 - `sdk/` holds the crates of the PandaSDK the project is built with: the build writes it anew,
   it is not edited and not committed.
 - `Cargo.toml` at the root of the project makes the project a workspace, so `cargo check`,

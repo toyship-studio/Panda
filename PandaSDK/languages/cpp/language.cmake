@@ -1,10 +1,7 @@
-# A game project written in C++ (panda_add_scripts and panda_target_scripts of the SDK call this;
-# docs/reference/scripts.md).
+# A game project written in C++ (panda_add_scripts of the SDK calls this; docs/reference/scripts.md).
 #
 # The sources are Scripts/<Name>/src/**: the classes derive from Bamboo::Script, publish their
-# fields with PANDA_FIELD and name themselves with REGISTER_SCRIPT. The script library of a
-# project in C++ is described by its own CMakeLists.txt (the template of this folder), which a
-# project is free to extend; an export builds the same sources into the game through here.
+# fields with PANDA_FIELD and name themselves with REGISTER_SCRIPT.
 
 function(_panda_cpp_scripts target directory)
     file(GLOB_RECURSE sources CONFIGURE_DEPENDS

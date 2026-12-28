@@ -1,5 +1,5 @@
-# A game project written in C (panda_add_scripts and panda_target_scripts of the SDK call this;
-# context/bindings.md of the engine).
+# A game project written in C (panda_add_scripts of the SDK calls this; context/bindings.md of the
+# engine).
 #
 # The sources are Scripts/<Name>/src/**/*.c, C11. A script is a structure described with
 # PANDA_SCRIPT (include/PandaScript.h of this folder); the game API is CBamboo/CBamboo.h and the

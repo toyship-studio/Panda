@@ -1,5 +1,5 @@
-# A game project written in Rust (panda_add_scripts and panda_target_scripts of the SDK call
-# this; context/bindings.md of the engine).
+# A game project written in Rust (panda_add_scripts of the SDK calls this; context/bindings.md of
+# the engine).
 #
 # The scripts are a crate: Scripts/<Name>/Cargo.toml with src/. Cargo builds it as a static
 # library named `scripts`, and the build links that into the script library of the project — or
@@ -93,22 +93,7 @@ function(_panda_rust_scripts target directory)
     endif ()
     _panda_rust_target(platform)
 
-    # The crates of the SDK next to the sources of the project. A file is written only when it
-    # differs, so cargo compiles the crates again when the SDK has changed and not otherwise; a
-    # change of the SDK configures the build again.
-    foreach (crate bamboo pandaui)
-        file(GLOB_RECURSE files RELATIVE "${crates}/${crate}" "${crates}/${crate}/*")
-        foreach (file IN LISTS files)
-            configure_file("${crates}/${crate}/${file}" "${directory}/sdk/${crate}/${file}" COPYONLY)
-        endforeach ()
-        # What an older SDK had and this one does not.
-        file(GLOB_RECURSE there RELATIVE "${directory}/sdk/${crate}" "${directory}/sdk/${crate}/*")
-        foreach (file IN LISTS there)
-            if (NOT file IN_LIST files AND NOT file STREQUAL "Cargo.lock" AND NOT file MATCHES "^target/")
-                file(REMOVE "${directory}/sdk/${crate}/${file}")
-            endif ()
-        endforeach ()
-    endforeach ()
+    panda_scripts_copy_sdk("${crates}" "${directory}/sdk")
 
     set(work "${CMAKE_CURRENT_BINARY_DIR}/${target}.scripts")
     set(name "${CMAKE_STATIC_LIBRARY_PREFIX}scripts${CMAKE_STATIC_LIBRARY_SUFFIX}")

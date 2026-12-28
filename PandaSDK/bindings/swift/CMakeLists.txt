@@ -39,7 +39,30 @@ if (TARGET PandaUISwift)
     set(built PandaUISwift_swiftmodule BambooSwift_swiftmodule)
 endif ()
 
+# The engine as a Swift package (package/Package.swift): what a project written in Swift depends on.
+panda_sdk_package(DESTINATION bindings/swift FILES "${CMAKE_CURRENT_SOURCE_DIR}/package/Package.swift")
+foreach (target ListScripts ListScriptsTool) # the plugin that finds the scripts of a project
+    file(GLOB sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/package/${target}/*.swift")
+    panda_sdk_package(DESTINATION bindings/swift/${target} FILES ${sources})
+endforeach ()
 panda_sdk_package(DESTINATION bindings/swift/Bamboo FILES ${bamboo_sources} DEPENDS BambooSwiftSources ${built})
 panda_sdk_package(DESTINATION bindings/swift/PandaUI FILES ${pandaui_sources} DEPENDS PandaUISwiftSources)
-# The functions that compile Swift in a build tree of any generator, next to those of the language.
+# A C module of a package is a target with its headers and a module map in include/, and a source
+# with something in it: SwiftPM and Xcode archive an object of every target of a library.
+foreach (library CPandaUI CBamboo)
+    get_target_property(headers ${library} BINDINGS_MODULE_FILES)
+    list(FILTER headers INCLUDE REGEX "\\.h$")
+    set(names "")
+    foreach (header IN LISTS headers)
+        get_filename_component(name "${header}" NAME)
+        string(APPEND names "    header \"${library}/${name}\"\n")
+    endforeach ()
+    set(written "${CMAKE_CURRENT_BINARY_DIR}/package/${library}")
+    file(CONFIGURE OUTPUT "${written}/module.modulemap" CONTENT "module ${library} {\n${names}    export *\n}\n")
+    file(CONFIGURE OUTPUT "${written}/${library}.c" CONTENT "// The functions of the module are in the libraries of the PandaSDK.\nconst char ${library}Module = 0;\n")
+    panda_sdk_package(DESTINATION bindings/swift/${library} FILES "${written}/${library}.c")
+    panda_sdk_package(DESTINATION bindings/swift/${library}/include FILES "${written}/module.modulemap")
+    panda_sdk_package(DESTINATION bindings/swift/${library}/include/${library} FILES ${headers} DEPENDS ${library})
+endforeach ()
+# What a program linked by the C++ compiler needs to hold Swift, next to the functions of the language.
 panda_sdk_package(DESTINATION languages/swift FILES "${PANDA_UI_DIRECTORY}/bindings/swift/PandaUISwift.cmake")
