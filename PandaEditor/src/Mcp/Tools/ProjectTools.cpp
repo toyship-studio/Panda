@@ -5,7 +5,6 @@
 #include "App/EditorLayer.hpp"
 #include "Project/System/ProjectCreator.hpp"
 #include "Project/System/ProjectLanguages.hpp"
-#include "Project/System/SystemTools.hpp"
 
 #include <filesystem>
 
@@ -53,8 +52,8 @@ namespace {
         if (!ProjectCreator().createProject(name, folder, languageId, &problem)) { return fail(problem); }
         std::string text =
             "The project " + name + " is made, in " + language->title + ". The editor opens it: poll `status`.";
-        if (!language->tool.empty() && !SystemTools::findExecutable(language->tool)) {
-            text += "\n" + language->toolHint;
+        if (const std::string missing = editor.project().missingTool(*language); !missing.empty()) {
+            text += "\n" + missing;
         }
         afterAnswer.run([&editor, folder] { editor.openProject(folder); });
         return reply(std::move(text));

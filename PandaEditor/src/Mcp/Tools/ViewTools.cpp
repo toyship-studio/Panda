@@ -103,7 +103,7 @@ void addViewTools(Mcp::Server &server, EditorLayer &editor) {
         "asset with a form in its tab (a material with its preview, a texture, a mesh); `entity` — selects an entity "
         "of the active world by its name: the inspector of the world tab shows it.",
         R"({"type":"object","properties":{)"
-        R"("panel":{"type":"string","enum":["hierarchy","inspector","contentBrowser","output","cmake","statistics","profiler"]},)"
+        R"("panel":{"type":"string","enum":["hierarchy","inspector","contentBrowser","output","build","statistics","profiler"]},)"
         R"("settings":{"type":"string","enum":["project","editor","keymap","close"],"description":"project, editor, keymap: a page of the Settings window (a window of its own). close: closes the second window of the editor — Settings or Export Game (the command export.open opens that one)."},)"
         R"("asset":{"type":"string","description":"The file of the asset, relative to the project folder (Assets/Materials/gold.mat)."},)"
         R"("entity":{"type":"string","description":"The name of the entity."}}})",

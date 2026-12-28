@@ -147,14 +147,18 @@ final class Meter: View {
 
 ## Building
 
-The project is a Swift package: after the first build Xcode opens its folder, and SourceKit-LSP knows the
-engine.
+The project is a Swift package. On a Mac an Xcode project stands next to it and builds the same package.
 
 | File | |
 |---|---|
 | `Package.swift` | the package: add others here |
 | `Package.resolved` | their versions, written by the build: commit it |
-| `Scripts/<ProjectName>/sdk/` | the Swift of the SDK, written by the build: do not edit or commit |
+| `<ProjectName>.xcodeproj` | the scheme **Scripts** makes what the editor loads, **Game** the application |
+| `Export/Game/` | the `main.swift` and the icon of the game |
+
+The editor comes first: when it opens the project it makes `.Panda/sdk`, the link to the engine both builds
+need. The scripts you build in Xcode are in the editor when you come back to it, or after Stop while the
+game plays. **Game** also takes the data the editor cooked last: export once before you run it from Xcode.
 
 A package is added as in any `Package.swift`, with two lines. Its code, libraries and resources are then in
 the editor and in the game.
@@ -169,11 +173,8 @@ the editor and in the game.
 - Swift 6.2 or newer: Xcode 26 on a Mac, a toolchain of
   [swift.org](https://www.swift.org/install/) on Linux and Windows. The Windows build has not been run
   on a Windows machine yet.
-- Swift 6.4 says at every build that `--build-system native` is deprecated. The SDK asks for it, and it
-  works: leave the warning alone.
-- An exported game carries the Swift runtime: the player installs nothing.
+- On macOS, iOS and Linux the player of an exported game installs nothing.
 - For iOS the compiler holds you to the oldest system the game runs on: a function newer than that is
   refused at export.
-- After a package is taken out, **Clean**: until then its files stay with the scripts.
-- An asset catalog (`.xcassets`) of a package is compiled only for a game on macOS, not in the editor or for
-  iOS: give the pictures as files.
+- An asset catalog (`.xcassets`) of a package is compiled by Xcode alone, so the editor has none: give the
+  pictures as files.

@@ -7,8 +7,9 @@ A project is a folder. Everything in it is text or your own files.
 | `Assets/` | worlds, textures, models, materials, sounds. An asset is a file in here and nowhere else |
 | `Scripts/<name>/` | the code |
 | `Export/` | the build of the game, yours to change |
-| `Package.swift`, `Cargo.toml`, `build.zig`, `.clangd` | what the tools of the language look for |
+| `Package.swift`, `<name>.xcodeproj`, `Cargo.toml`, `build.zig`, `.clangd` | what the tools of the language look for |
 | `.Panda/project.json` | the settings |
+| `.Panda/sdk` | a link to the engine, made by the editor |
 | `.Panda/` | the rest: caches and your session. The `.gitignore` leaves them out |
 
 ## `project.json`

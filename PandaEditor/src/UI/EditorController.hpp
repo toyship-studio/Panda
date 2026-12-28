@@ -1,7 +1,7 @@
 #pragma once
 
 #include "UI/Panels/ContentBrowserView.hpp"
-#include "UI/Panels/CMakePanel.hpp"
+#include "UI/Panels/BuildPanel.hpp"
 #include "UI/Panels/OutputPanel.hpp"
 #include "UI/Panels/HierarchyPanel.hpp"
 #include "UI/Panels/SettingsSectionsView.hpp"
@@ -159,7 +159,7 @@ public:
     // and each of the two comes with the panels it was left with (showView).
     void openGameView();
     void showWorldView();
-    // The output of the build Play waits for: the CMake panel comes for the build, and goes again
+    // The output of the build Play waits for: the Build panel comes for the build, and goes again
     // when the build has made the game — nobody asked for the panel, and it would lie over the
     // frame of the game. A build that failed leaves it, with the errors.
     void showBuildBeforePlay();
@@ -193,7 +193,7 @@ public:
     void applyDockLayout(const Panda::DockLayoutState &state);
 
     // ---- What the commands of the application and the MCP server ask.
-    // A panel in front by its id ("contentBrowser", "output", "cmake", "statistics", "profiler") —
+    // A panel in front by its id ("contentBrowser", "output", "build", "statistics", "profiler") —
     // or a part of the world tab ("hierarchy", "inspector"): the tab of the active world comes
     // forward and shows it. false — no such panel.
     bool showPanel(const std::string &id);
@@ -354,7 +354,7 @@ private:
     void showView(bool game);               // the middle of the world tab, with the panels of that view
     SidePanels m_worldPanels;               // of the World view, kept while the Game shows
     std::optional<SidePanels> m_gamePanels; // of the Game, kept while the World view shows
-    bool m_buildPanelCame = false;          // the CMake panel was brought by the build Play waits for
+    bool m_buildPanelCame = false;          // the Build panel was brought by the build Play waits for
     // Back and Forward of the toolbar select again what was selected in the world in front.
     void navigateSelection(int step);
     void showSelectionHistory(); // the two buttons follow
@@ -393,7 +393,7 @@ private:
     std::shared_ptr<ContentBrowserView> m_contentView;
     std::shared_ptr<ToolbarPanelView> m_toolbarView;
     std::shared_ptr<OutputPanelView> m_outputView;
-    std::shared_ptr<CMakePanelView> m_cmakeView;
+    std::shared_ptr<BuildPanelView> m_buildView;
     std::shared_ptr<StatisticsPanelView> m_statisticsView;
     std::shared_ptr<ProfilerPanelView> m_profilerView;
     std::shared_ptr<ViewportPanelView> m_viewportView;

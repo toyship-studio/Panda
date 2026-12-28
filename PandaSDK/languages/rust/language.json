@@ -1,7 +1,7 @@
 {
     "title": "Rust",
     "extensions": [".rs"],
-    "buildFiles": ["Cargo.toml", "Scripts/___PROJECTNAME___/Cargo.toml"],
+    "buildFiles": ["Cargo.toml", "Scripts/___PROJECTNAME___/Cargo.toml", "Scripts/___PROJECTNAME___/CMakeLists.txt"],
     "scriptClass": "impl\\s+Script\\s+for\\s+(\\w+)",
     "tool": "cargo",
     "toolHint": "Rust is not installed (rustup.rs)."

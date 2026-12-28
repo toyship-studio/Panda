@@ -81,7 +81,11 @@ void clearFrameCallback();
 void dispatchFrame(double deltaTime); // both are called by the platform
 void dispatchEvents();
 EventQueue *getEventQueue();
+// The folder of the files that came with the application: the system says where it is
+// (Contents/Resources, the bundle of a phone, next to the executable), unless the application
+// keeps them in a folder of its own and says so.
 const std::filesystem::path &getStaticResourcesPath();
+void setStaticResourcesPath(const std::filesystem::path &path);
 // Where an application keeps what it writes (Application Support / %APPDATA% / XDG data /
 // Documents on iOS). It names the place: the folder is made by who has something to keep.
 std::filesystem::path getPersistentDataPath(const char *appName);

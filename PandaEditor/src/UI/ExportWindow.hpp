@@ -22,10 +22,10 @@ class BuildLogView;
 
 // The content of the Export window (a second window of the editor, like Settings): the export of
 // the game from the first choice to the game itself, top to bottom in the order of doing.
-// What is exported — the start world of the project; for what — the target and the configuration;
-// what stands in the way — unsaved documents, no start world; the action — Build (the cook,
-// cmake, the build), or only a part of it; how it goes — the three steps and the output; what
-// came of it — the game (Show, Run), what its pack holds, what the cook left out of it.
+// What is exported — the start world of the project; for what — the platform and the configuration;
+// what stands in the way — unsaved documents, no start world; the action — Build (the cook, then
+// the build), or only a part of it; how it goes — the two steps and the output; what came of it —
+// the game (Show, Run), what its pack holds, what the cook left out of it.
 //
 // The window keeps nothing of its own: every frame it shows what the builds (Panda::ProjectBuilds)
 // and the files say — the run and its output, the built game on disk, report.json of the last
@@ -67,7 +67,7 @@ private:
     Panda::EditorLayer &m_app;
     Panda::ProjectBuilds &m_builds;
     std::function<void()> m_onClose;
-    std::vector<Panda::ExportProjectTarget> m_targets; // of this machine
+    std::vector<Panda::ExportPlatform> m_platforms; // of this machine
 
     // What is shown, to tell when it changed.
     double m_sinceChoicesSync = 1.0; // more than the period: the first frame shows the choices
@@ -95,7 +95,7 @@ private:
     std::shared_ptr<PandaUI::Button> m_openIde;
     std::shared_ptr<PandaUI::Button> m_cook;
     std::shared_ptr<PandaUI::Button> m_stop;
-    std::array<std::shared_ptr<StepView>, 3> m_steps; // Cook, Configure, Build
+    std::array<std::shared_ptr<StepView>, 2> m_steps; // Cook, Build
     std::shared_ptr<PandaUI::ProgressView> m_progress;
     std::shared_ptr<PandaUI::SegmentedControl> m_tabs;
     std::shared_ptr<PandaUI::Panel> m_resultView;

@@ -113,7 +113,7 @@ void addExportTool(Mcp::Server &server, EditorLayer &editor) {
         "The data of the game as it will ship. `action`: `cook` (the default) — cooks it from the files of the "
         "project (an unsaved edit is not in it: `save` first): the start world of the project settings (startWorld of "
         "project.json) and everything it reaches — its assets, the worlds its scripts are given, what those name — in "
-        "one pack (.Panda/Cooked/Runtime/Assets.pak); answers with what the pack holds by kind, its largest files, "
+        "one pack (.Panda/Cooked/Data/Assets.pak); answers with what the pack holds by kind, its largest files, "
         "the warnings, and the assets of the project the game does not reach — those are left out (an asset the game "
         "needs is named by a world of the game: a field of a component or of a script). `report` — the same account "
         "of the last cook, without cooking. `files` — every file of the pack with its size (`filter`: a part of the "

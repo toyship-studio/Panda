@@ -4,7 +4,7 @@ set(CMAKE_CXX_STANDARD 20)
 
 # The oldest macOS the editor, the SDK and exported games run on: the package of the SDK records
 # the value its libraries are built with and gives it to a game built with them
-# (PandaRuntime/CMakeLists.txt, PandaRuntimeConfig.cmake). It has to be known before project(); an
+# (PandaSDK/CMakeLists.txt, PandaSDK/cmake/PandaSDK.cmake). It has to be known before project(); an
 # explicit -DCMAKE_OSX_DEPLOYMENT_TARGET wins, iOS builds pass their own (scripts/build_panda_sdk*.sh),
 # and a parent project that builds the engine decides for itself.
 if (CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS"
@@ -17,7 +17,7 @@ project("Panda")
 set_property(GLOBAL PROPERTY RULE_LAUNCH_COMPILE "${CMAKE_COMMAND} -E time")
 
 # The sources are UTF-8. MSVC would read them in the code page of the machine and write the text of
-# a literal in it; the package of the SDK says the same to a project (PandaRuntimeConfig.cmake).
+# a literal in it; the package of the SDK says the same to a project (PandaSDK/cmake/PandaSDK.cmake).
 if (MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>)
 endif ()
@@ -36,7 +36,6 @@ set(FERN_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Fern)
 set(MIREN_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Miren)
 set(PANDA_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Panda)
 set(PANDA_MODULES_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Modules)
-set(PANDA_PACKAGE_CMAKE ${CMAKE_CURRENT_SOURCE_DIR}/PandaSDK/cmake/PandaPackage.cmake) # panda_package() for in-tree packages
 set(PANDA_UI_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/PandaUI)
 set(VENDOR_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Vendor)
 # The engine root for the CMake of the libraries and the applications. CMAKE_SOURCE_DIR is not it
@@ -199,17 +198,19 @@ if (PANDA_BUILD_EDITOR)
 endif ()
 # Modules (context/plugins.md) are the folders of Modules/ with a module.json: cmake/modules.cmake
 # finds them, gives each an option PANDA_MODULE_<FOLDER> (ON) and orders them by the dependencies
-# of their manifests; PANDA_MODULES=OFF switches all of them off. The hosts take the set from the
-# panda_package() properties, so a module switched off is unknown to the editor, the runtime and
-# the SDK package. CI builds the engine with every module off.
+# of their manifests; PANDA_MODULES=OFF switches all of them off. PandaModules is the library with
+# all of them and their table: a module switched off is unknown to the editor, the runtime and the
+# SDK package. CI builds the engine with every module off.
 include(cmake/modules.cmake)
 panda_scan_modules(PANDA_ENABLED_MODULES "${PANDA_MODULES_DIRECTORY}")
 foreach (_PANDA_MODULE IN LISTS PANDA_ENABLED_MODULES)
     add_subdirectory(Modules/${_PANDA_MODULE})
 endforeach ()
-add_subdirectory(PandaSDK)
+panda_add_module_table(PandaModules)
 add_subdirectory(PandaRuntime)
+add_subdirectory(PandaSDK) # with the package of all of it for the games
 
+get_property(PANDA_MODULE_TARGETS GLOBAL PROPERTY PANDA_MODULE_TARGETS)
 foreach(PANDA_ENGINE_TARGET
     Foundation
     PandaAsync
@@ -222,6 +223,7 @@ foreach(PANDA_ENGINE_TARGET
     PandaUI
     PandaUIFernMiren
     PandaRuntime
+    ${PANDA_MODULE_TARGETS}
 )
     panda_silence_ios_precision_warnings(${PANDA_ENGINE_TARGET})
 endforeach()

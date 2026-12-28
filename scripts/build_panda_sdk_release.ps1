@@ -32,23 +32,15 @@ $configureArgs = @(
 
 Invoke-PandaCommand -FilePath $cmake -Arguments $configureArgs -WorkingDirectory $root
 
-# bin\PandaSDK is shared by Debug and Release build trees. Force this build to
-# refresh the packaged libraries even if another tree wrote newer stamp files.
-Remove-Item (Join-Path $sdkDir ".package.stamp") -Force -ErrorAction SilentlyContinue
-Remove-Item (Join-Path $sdkDir "lib\windows\PandaRuntime.stamp") -Force -ErrorAction SilentlyContinue
+# The package is one for the trees of every configuration: this tree writes its part anew, instead
+# of trusting the stamp of another one.
+Remove-Item (Join-Path $sdkDir "lib\windows\.package.stamp") -Force -ErrorAction SilentlyContinue
 
-$coreBuildArgs = Get-PandaCMakeBuildArguments `
-    -BuildDir $buildDir `
-    -Target "PandaSDKCorePackage" `
-    -Configuration "Release" `
-    -Parallel $parallel
-Invoke-PandaCommand -FilePath $cmake -Arguments $coreBuildArgs -WorkingDirectory $root
-
-$runtimeBuildArgs = Get-PandaCMakeBuildArguments `
+$buildArgs = Get-PandaCMakeBuildArguments `
     -BuildDir $buildDir `
     -Target "PandaSDKPackage" `
     -Configuration "Release" `
     -Parallel $parallel
-Invoke-PandaCommand -FilePath $cmake -Arguments $runtimeBuildArgs -WorkingDirectory $root
+Invoke-PandaCommand -FilePath $cmake -Arguments $buildArgs -WorkingDirectory $root
 
 Write-Host "PandaSDK Release packaged at: $sdkDir"

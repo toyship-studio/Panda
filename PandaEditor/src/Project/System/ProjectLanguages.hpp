@@ -7,22 +7,22 @@
 
 namespace Panda {
 
-// A language a project is written in: a folder of the SDK of this editor
-// (<sdk>/languages/<id>). Its language.json says what the editor has to know of the language;
-// how its sources are built (language.cmake) and what a new project starts with (template/) are
-// files of the same folder (context/bindings.md).
+// A language a project is written in: a folder of the SDK of this editor (<sdk>/languages/<id>).
+// Its language.json says what the editor has to know of the language; what a new project is a
+// copy of (template/; its assets are those of every language) and how cmake builds its sources,
+// where it does (language.cmake), are files of the same folder (context/bindings.md).
 struct ProjectLanguage final {
     std::string id;                      // the name of the folder — the "language" of project.json: "cpp", "swift"
     std::string title;                   // as the editor shows it: "C++"
     std::vector<std::string> extensions; // of the files a build of the scripts compiles (".swift")
-    // Files besides the sources and CMakeLists.txt whose change asks for a build of the scripts,
-    // from the root of a project; "___PROJECTNAME___" stands for its name
-    // ("Scripts/___PROJECTNAME___/Cargo.toml").
+    // Files besides the sources whose change asks for a build of the scripts, from the root of a
+    // project; "___PROJECTNAME___" stands for its name ("Scripts/___PROJECTNAME___/Cargo.toml").
     std::vector<std::string> buildFiles;
     // A regular expression (ECMAScript) whose first group is the name of a script class where
     // the sources declare one.
     std::string scriptClass;
-    std::string tool;     // a program the language is built with besides the C++ toolchain ("swiftc"); empty — none
+    std::string build;    // what builds a project of the language (ProjectBuilder::of); empty — cmake
+    std::string tool;     // a program it is built with besides ("cargo"); empty — none
     std::string toolHint; // what to say when that program is not on the machine
     path_t folder;
 };

@@ -10,8 +10,8 @@ namespace Panda {
 // files of a shader. How the program is started is SystemTools::openInEditor.
 class ExternalEditor final {
 public:
-    // editor — the "External Editor" of the editor settings; line and column — a place in the file,
-    // 0 — none.
+    // editor — a command of the editor settings (EditorExternalToolsSettings::editorOf); line and
+    // column — a place in the file, 0 — none.
     static void open(const std::string &editor, const path_t &path, int line = 0, int column = 0);
 };
 

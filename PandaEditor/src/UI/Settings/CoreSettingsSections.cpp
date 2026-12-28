@@ -5,6 +5,7 @@
 #include "Project/Modules/ProjectModules.hpp"
 #include "Project/Settings/EditorSettings.hpp"
 #include "Project/Settings/ProjectSettings.hpp"
+#include "Project/System/ProjectLanguages.hpp"
 #include "Project/System/SystemTools.hpp"
 
 #include <Fern/Fonts/FontCatalog.hpp>
@@ -297,41 +298,61 @@ namespace {
     ThemeProvider s_themes;
     UpdateProvider s_updates;
 
-    // The external text editor: the documents of the project are text files, and "Open in External
+    // An external editor as a choice: the common ones by their command, and a command of the user's
+    // own from settings.json — a command line when the program is to be told the line its own way
+    // (SystemTools::openInEditor). byDefault — what an empty command stands for.
+    void addEditorRow(
+        CollapsibleSection &section,
+        const char *title,
+        const char *byDefault,
+        const std::string &command,
+        std::function<void(const std::string &)> set
+    ) {
+        std::vector<std::string> titles = {byDefault, "Zed", "Visual Studio Code", "Cursor", "Sublime Text"};
+        std::vector<std::string> commands = {"", "zed", "code", "cursor", "subl"};
+#ifdef PLATFORM_MACOS
+        titles.emplace_back("Xcode");
+        commands.emplace_back("xed");
+#endif
+        auto chosen = std::find(commands.begin(), commands.end(), command);
+        if (chosen == commands.end()) {
+            titles.push_back(command);
+            chosen = commands.insert(commands.end(), command);
+        }
+        const int selected = static_cast<int>(chosen - commands.begin());
+        addComboRow(section, title, titles, selected, [commands, set = std::move(set)](int index) {
+            if (index >= 0 && index < static_cast<int>(commands.size())) { set(commands[index]); }
+        });
+    }
+
+    // The external text editors: the documents of the project are text files, and "Open in External
     // Editor" (a tab, an asset, the settings files) hands the file to this program — and a place
     // of the output of a build, the file at its line. The command "Open Project in External Editor"
-    // hands it the folder of the project. The list is the common editors by their command; any
-    // other command is written into settings.json, as a command line when the editor is to be
-    // told the line its own way (SystemTools::openInEditor).
+    // hands it the folder of the project. The first is for all projects; the languages the settings
+    // name have one of their own.
     void buildExternalTools(CollapsibleSection &section, Panda::TypeContext &store) {
         auto data = fieldCopy<&Panda::EditorSettings::externalTools>(store);
         auto emit = writeField<&Panda::EditorSettings::externalTools>(SettingsScope::Editor, data);
-        static const std::pair<const char *, const char *> EDITORS[] = {
-            {"System Default", ""},
-            {"Zed", "zed"},
-            {"Visual Studio Code", "code"},
-            {"Cursor", "cursor"},
-            {"Sublime Text", "subl"},
-#ifdef PLATFORM_MACOS
-            {"Xcode", "xed"},
-#endif
-        };
-        std::vector<std::string> items;
-        int selected = -1;
-        for (const auto &[title, command] : EDITORS) {
-            if (data->editor == command) { selected = static_cast<int>(items.size()); }
-            items.push_back(title);
+        addEditorRow(
+            section, "External Editor", "System Default", data->editor, [data, emit](const std::string &command) {
+                data->editor = command;
+                emit();
+            }
+        );
+        for (const Panda::ProjectLanguage &language : Panda::ProjectLanguages::all()) {
+            const auto own = data->editorByLanguage.find(language.id);
+            if (own == data->editorByLanguage.end()) { continue; }
+            addEditorRow(
+                section,
+                ("For " + language.title + " Projects").c_str(),
+                "Same as Above",
+                own->second,
+                [data, emit, id = language.id](const std::string &command) {
+                    data->editorByLanguage[id] = command;
+                    emit();
+                }
+            );
         }
-        if (selected < 0) { // a command of the user's own, from settings.json
-            selected = static_cast<int>(items.size());
-            items.push_back(data->editor);
-        }
-        const std::string custom = data->editor;
-        addComboRow(section, "Text Editor", items, selected, [data, emit, custom](int index) {
-            const int known = static_cast<int>(std::size(EDITORS));
-            data->editor = index >= 0 && index < known ? EDITORS[index].second : custom;
-            emit();
-        });
         section.addContent(makeFormHint(
             "Another program: \"externalTools\": {\"editor\": \"<command or path>\"} in the settings file. For the line of "
             "a build error — a command line with {file}, {line}, {column}: \"clion --line {line} {file}\"."
@@ -410,7 +431,9 @@ namespace {
         section.addContent(where);
     }
 
-    // The toolchain of this machine: what the CMake panel builds the C++ of a project with.
+    // The toolchain of this machine: the programs a build of a project runs (the Build panel, the
+    // Export window). cmake and what it takes, then a row for each language that has a program of
+    // its own.
     void buildToolchain(CollapsibleSection &section, Panda::TypeContext &store) {
         auto data = fieldCopy<&Panda::EditorSettings::toolchain>(store);
         auto emit = writeField<&Panda::EditorSettings::toolchain>(SettingsScope::Editor, data);
@@ -465,11 +488,27 @@ namespace {
             data->cxxCompiler = std::move(value);
             emit();
         });
+        for (const Panda::ProjectLanguage &language : Panda::ProjectLanguages::all()) {
+            if (language.tool.empty()) { continue; }
+            const std::optional<Panda::path_t> found = Panda::SystemTools::findExecutable(language.tool);
+            const auto chosen = data->tools.find(language.tool);
+            addProgramRow(
+                section,
+                language.title.c_str(),
+                found ? found->string() : language.toolHint,
+                {language.tool},
+                chosen == data->tools.end() ? std::string() : chosen->second,
+                [data, emit, tool = language.tool](std::string value) {
+                    data->tools[tool] = std::move(value);
+                    emit();
+                }
+            );
+        }
         section.addContent(makeFormHint(
-            "What the CMake panel builds the scripts of a project with. After a change of the generator or of a "
-            "compiler the next build starts from a clean build folder. The scripts link the libraries of the SDK: "
-            "the compiler has to be compatible with the one the SDK was built with. The Export project is an Xcode "
-            "or Visual Studio project and takes only the cmake from here."
+            "What a project is built with. After a change the next build starts from a clean build folder. The "
+            "scripts link the library of the SDK: a compiler has to be compatible with the one the SDK was built "
+            "with. The generator and the compilers are for the scripts; a game is built as an Xcode or a Visual "
+            "Studio project."
         ));
     }
 

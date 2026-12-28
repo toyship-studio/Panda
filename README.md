@@ -102,7 +102,8 @@ On Linux these scripts package the native OpenGL SDK into `bin/PandaSDK/lib/linu
 On macOS they package macOS plus the iOS simulator and device libraries, using Metal by default;
 `PANDA_SDK_IOS=0` skips the iOS packages (the preview release does this for now). The OpenGL entry
 point selects OpenGL on desktop and OpenGLES on iOS. Xcode is needed only for the iOS builds on
-macOS. Game scripts use `bin/PandaSDK/lib/cmake/PandaSDK` as `PANDA_SDK_DIR`.
+macOS. A project uses the SDK by the link `.Panda/sdk`, which the editor makes; without the editor:
+`ln -s <engine>/bin/PandaSDK <project>/.Panda/sdk`.
 
 Zed provides Configure/Build Panda Debug and Release tasks in `.zed/tasks.json`.
 

@@ -3,14 +3,11 @@
 
 panda_package_sdk() {
     local build_dir="$1" configuration="$2" sdk_dir="$3" platform="$4"
-    shift 4
-    # The SDK output is shared by configurations and backends. Refresh the selected
-    # headers/resources and runtime libraries instead of trusting another tree's stamps.
-    cmake -E rm -f "$sdk_dir/.package.stamp" "$sdk_dir/lib/$platform/PandaRuntime.stamp"
-    cmake --build "$build_dir" --target PandaSDKCorePackage --config "$configuration" \
-        --parallel "${PANDA_BUILD_PARALLEL:-8}" "$@"
+    # The package is one for the trees of every configuration and platform: this tree writes its
+    # part anew, instead of trusting the stamp of another one.
+    cmake -E rm -f "$sdk_dir/lib/$platform/.package.stamp"
     cmake --build "$build_dir" --target PandaSDKPackage --config "$configuration" \
-        --parallel "${PANDA_BUILD_PARALLEL:-8}" "$@"
+        --parallel "${PANDA_BUILD_PARALLEL:-8}"
 }
 
 panda_build_sdk() {
@@ -75,7 +72,8 @@ panda_build_sdk() {
                 ios-device) ios_sysroot=iphoneos ;;
             esac
             ios_build_dir="$build_prefix-$ios_platform"
-            cmake -S "$root" -B "$ios_build_dir" -G Xcode \
+            cmake -S "$root" -B "$ios_build_dir" \
+                -DCMAKE_BUILD_TYPE="$configuration" \
                 -DCMAKE_SYSTEM_NAME=iOS \
                 -DCMAKE_OSX_SYSROOT="$ios_sysroot" \
                 -DCMAKE_OSX_ARCHITECTURES=arm64 \
@@ -85,9 +83,8 @@ panda_build_sdk() {
                 -DPANDA_EDITOR_API=OFF \
                 -DPANDA_SDK_LANGUAGES="${PANDA_SDK_LANGUAGES:-}" \
                 -DBIN_DIRECTORY="$bin_dir" \
-                -DCMAKE_XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH=NO \
                 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-            panda_package_sdk "$ios_build_dir" "$configuration" "$sdk_dir" "$ios_platform" -- -quiet
+            panda_package_sdk "$ios_build_dir" "$configuration" "$sdk_dir" "$ios_platform"
         done
     fi
 

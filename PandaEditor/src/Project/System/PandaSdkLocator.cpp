@@ -1,34 +1,37 @@
 #include "PandaSdkLocator.hpp"
 
+#include "SystemTools.hpp"
+
 #include <Fern/Fern.hpp>
-#include <array>
+
+#include <filesystem>
 
 namespace Panda {
 
-std::optional<path_t> findPandaSdkConfigDirectoryAtOrAbove(const path_t &startPath) {
-    if (startPath.empty()) { return std::nullopt; }
-    path_t current = std::filesystem::absolute(startPath);
-    while (true) {
-        const std::array<path_t, 2> candidates = {
-            current / "PandaSDK" / "lib" / "cmake" / "PandaSDK" / "PandaSDKConfig.cmake",
-            current / "bin" / "PandaSDK" / "lib" / "cmake" / "PandaSDK" / "PandaSDKConfig.cmake"
-        };
+namespace {
 
-        for (const auto &candidate : candidates) {
-            if (std::filesystem::exists(candidate)) { return candidate.parent_path(); }
+    std::optional<path_t> findAtOrAbove(const path_t &start) {
+        std::error_code error;
+        for (path_t folder = std::filesystem::absolute(start, error); !folder.empty(); folder = folder.parent_path()) {
+            for (const path_t &sdk : {folder / "PandaSDK", folder / "bin" / "PandaSDK"}) {
+                // Its libraries tell a package from the folder of its sources in the repository of the engine.
+                if (std::filesystem::is_directory(sdk / "lib", error)) { return sdk; }
+            }
+            if (folder == folder.parent_path()) { break; }
         }
-
-        path_t parent = current.parent_path();
-        if (parent == current) { break; }
-        current = parent;
+        return std::nullopt;
     }
-    return std::nullopt;
+
+} // namespace
+
+std::optional<path_t> findPandaSdk() {
+    if (std::optional<path_t> sdk = findAtOrAbove(Fern::getStaticResourcesPath())) { return sdk; }
+    return findAtOrAbove(std::filesystem::current_path());
 }
 
-std::optional<path_t> findPandaSdkConfigDirectory() {
-    if (auto sdkDir = findPandaSdkConfigDirectoryAtOrAbove(Fern::getStaticResourcesPath())) { return sdkDir; }
-    if (auto sdkDir = findPandaSdkConfigDirectoryAtOrAbove(std::filesystem::current_path())) { return sdkDir; }
-    return {};
+bool linkPandaSdk(const path_t &project) {
+    const std::optional<path_t> sdk = findPandaSdk();
+    return !sdk || SystemTools::linkFolder(project / ".Panda" / "sdk", *sdk);
 }
 
 } // namespace Panda

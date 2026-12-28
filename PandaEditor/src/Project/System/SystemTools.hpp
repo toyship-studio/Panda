@@ -121,6 +121,9 @@ public:
     static std::optional<path_t> findCMakeExecutable();
     // slangc for compiling user shaders (MirenTools): editor bundle → PandaSDK.
     static std::optional<path_t> findSlangExecutable();
+    // `link` becomes another name of `folder`. What lies there and is no link stays as it is.
+    // false — the link could not be made.
+    static bool linkFolder(const path_t &link, const path_t &folder);
     // cancelRequested (optional): cooperative cancellation — checked on every output line; once it
     // is set, reading is aborted and the pipe is closed (SIGPIPE finishes the process off on its
     // next write).

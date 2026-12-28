@@ -7,10 +7,9 @@
 # Script is a script; the root of the crate lists the scripts of the project (`scripts![…]`).
 #
 # The crates of the SDK — `bamboo` (the game API, scripts and their fields) and `pandaui` (the
-# interface) — come as sources. The build copies them into Scripts/<Name>/sdk/, where the
-# Cargo.toml of the project names them by path: the manifest holds no path of a machine, and an
-# editor with rust-analyzer finds them where cargo does. sdk/ is written anew from the SDK the
-# project is built with and is not edited or committed.
+# interface) — come as sources, and the Cargo.toml of the project names them by path, through the
+# link to the SDK the project has (.Panda/sdk): the manifest holds no path of a machine, and an
+# editor with rust-analyzer finds them where cargo does.
 #
 # The root of a project has a Cargo.toml too: a workspace of one member, the crate of the
 # scripts, so that cargo and rust-analyzer work from the folder a project is opened by. Cargo
@@ -72,11 +71,6 @@ function(_panda_rust_target result)
 endfunction()
 
 function(_panda_rust_scripts target directory)
-    get_filename_component(sdk "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../.." ABSOLUTE)
-    set(crates "${sdk}/bindings/rust")
-    if (NOT EXISTS "${crates}/bamboo/Cargo.toml" OR NOT EXISTS "${crates}/pandaui/Cargo.toml")
-        message(FATAL_ERROR "The PandaSDK at ${sdk} has the folder of Rust without its crates: package it again.")
-    endif ()
     if (NOT EXISTS "${directory}/Cargo.toml")
         message(FATAL_ERROR "The project has no crate of scripts: ${directory}/Cargo.toml")
     endif ()
@@ -92,8 +86,6 @@ function(_panda_rust_scripts target directory)
             "-DPANDA_CARGO=<cargo>.")
     endif ()
     _panda_rust_target(platform)
-
-    panda_scripts_copy_sdk("${crates}" "${directory}/sdk")
 
     set(work "${CMAKE_CURRENT_BINARY_DIR}/${target}.scripts")
     set(name "${CMAKE_STATIC_LIBRARY_PREFIX}scripts${CMAKE_STATIC_LIBRARY_SUFFIX}")
@@ -145,5 +137,5 @@ function(_panda_rust_scripts target directory)
     endif ()
     file(GLOB_RECURSE sources "${directory}/src/*.rs")
     panda_scripts_show_sources(${target} "${directory}/src" ${sources})
-    panda_scripts_link_c_api(${target} rust)
+    panda_scripts_link_c_api(${target})
 endfunction()

@@ -7,10 +7,10 @@ them at configure time, gives each an option `PANDA_MODULE_<FOLDER>` (on by defa
 manifests. Adding a module is adding a folder.
 
 Modules are static libraries. `panda_package()` builds the engine, editor and SDK parts of a
-module into static libraries that are linked into the editor, the smoke test, the SDK and every
-exported game that enables the module. Nothing is loaded or unloaded while the editor runs: a
-project switches modules on and off in its settings (`disabledModules` of
-`.Panda/project.json`), and the change takes effect after the editor restarts; the export links
+module into static libraries that are linked into the editor, the smoke test and the library every
+exported game is linked with (`PandaRuntime` of the SDK). Nothing is loaded or unloaded while the editor
+runs: a project switches modules on and off in its settings (`disabledModules` of
+`.Panda/project.json`), and the change takes effect after the editor restarts; a game registers
 exactly the set of the project. The core knows no module by name: a module is a set of
 contributions to the registries of the engine (`Panda::Extensions`) and of the editor
 (`Editor::EditorExtensions`), and the build without modules has to keep working.

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Project/Export/ExportPlatform.hpp"
+
 #include <Panda/Assets/Base/AssetInfo.hpp>
 #include <Panda/Runtime/AssetPack.hpp>
 #include <Panda/Runtime/RuntimeManifest.hpp>
@@ -17,14 +19,14 @@ namespace Panda {
 class AssetHandlerEditor;
 
 struct ExportSettings {
-    path_t runtimeDataDirectory; // what the Export project puts into the game: project.bin, modules.txt, Assets.pak
-    path_t reportFile;           // what the cook made, for people and tools (not a part of the game)
+    path_t dataDirectory; // everything a game is besides its program: a build copies this folder into the game
+    path_t reportFile;    // what the cook made, for people and tools (not a part of the game)
     // The world the game starts in: `startWorld` of project.json, relative to the project.
     std::string startWorld;
     std::string appName = "Panda Game"; // the name of the save folder of the game
-    // Enabled modules of the project that have an engine part (ProjectModules::enabledIds):
-    // the export project links only those (modules.txt in the cooked data).
-    std::vector<std::string> modules;
+    std::vector<std::string> modules;   // the enabled ones (ProjectModules::enabledIds)
+    path_t sdk;                         // the PandaSDK the resources of the engine are taken from
+    ExportPlatform platform = ExportPlatform::MacOS; // …for this platform
 };
 
 // What a cook made (report.json next to the cooked data, and the answer of the `export` tool of
@@ -94,14 +96,15 @@ struct ExportResult {
     CookReport report;
 };
 
-// The cook of a game: the cooked data the Export project builds the game from. It is a function
+// The cook of a game: its data, one folder a build copies into the game as it is. It is a function
 // of the files of the project. It finds what the game uses — everything the start world reaches
 // through references: its assets, the worlds its scripts are given, and what those name in turn.
 // Nothing else can be in a game: a script gets an asset from a field, never from a number in the
 // code (Bamboo/Base.hpp). The cook brings each of those assets to the form the runtime loads
 // (a world, a material and a postprocessing chain in binary; a texture as cooked by the import; a
 // model as arrays of vertices; a shader as the text of every backend) and writes them into one
-// pack (AssetPack). An asset nothing reaches stays in the project and is named in the report.
+// pack (AssetPack). An asset nothing reaches stays in the project and is named in the report. Next
+// to the pack go the resources of the engine for the platform, taken from the SDK.
 class GameExporter final {
 public:
     GameExporter();
@@ -113,9 +116,11 @@ public:
     validate(const path_t &projectPath, const std::string &startWorld, AssetHandlerEditor &assetHandler);
 
 private:
-    bool createRuntimeDataDirectory(const path_t &runtimeDataDir);
-    bool exportRuntimeManifest(const path_t &runtimeDataDir, const ExportSettings &settings, const path_t &projectPath);
-    bool exportModuleList(const path_t &runtimeDataDir, const std::vector<std::string> &modules);
+    bool createDataDirectory(const path_t &directory);
+    // The fonts, the textures and the shaders of the engine and of the enabled modules, with the
+    // notices of the code they stand on. → what went wrong; empty — nothing.
+    std::string exportEngineResources(const ExportSettings &settings);
+    bool exportRuntimeManifest(const ExportSettings &settings, const path_t &projectPath);
     // What the game uses: the start world, what the project includes by name, and everything
     // those name, followed until nothing new is found. A world is cooked on the way (reading it
     // is what tells what it names). false — a world of the game could not be read.

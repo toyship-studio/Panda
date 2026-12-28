@@ -23,13 +23,8 @@ Modules/Beacons/
 ```
 
 ```cmake
-cmake_minimum_required(VERSION 3.19)
 project(PandaBeacons)
 set(CMAKE_CXX_STANDARD 20)
-
-if (NOT COMMAND panda_package)
-    include(${PANDA_PACKAGE_CMAKE})
-endif ()
 
 panda_package(STATIC_TARGET PandaBeacons EDITOR_STATIC_TARGET PandaBeaconsEditor)
 target_link_libraries(PandaBeacons PUBLIC PandaPhysics) # the module it needs

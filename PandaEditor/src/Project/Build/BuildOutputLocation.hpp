@@ -26,7 +26,7 @@ struct BuildOutputLocation {
 };
 
 // The first place the line names. A path that is not absolute is looked for in `folders` — where
-// the build runs and where its cmake project is.
+// the build runs and where what it builds is.
 std::optional<BuildOutputLocation> findBuildOutputLocation(std::string_view text, const std::vector<path_t> &folders);
 
 } // namespace Panda

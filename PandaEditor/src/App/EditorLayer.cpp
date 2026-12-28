@@ -273,7 +273,7 @@ void EditorLayer::onUpdate(double deltaTime) {
         m_editorController->syncSelection(); // what the viewport selected → the panels and the tabs
         m_editorController->syncWorldStructure(); // scripts created/deleted entities → live Hierarchy
         m_editorController->updateChromeFromState(!isPlaying()); // toolbar + dirty scene tab
-        m_builds.update(); // the output of cmake → the CMake panel; built scripts are loaded
+        m_builds.update(); // the output of a build → the Build panel; built scripts are loaded
         followBuildBeforePlay();
     }
 
@@ -719,9 +719,12 @@ void EditorLayer::followBuildBeforePlay() {
     if (!m_playAfterBuildAsks || m_builds.lastResult() != ProjectBuilds::Result::Failed || !m_editorController) { return; }
     if (!hasScripts()) { return; } // the first build of the project: there is no last one to play
     Editor::showConfirmDialog(
-        &m_editorUI.context(), "The scripts did not build",
-        "The errors are in the CMake panel. The last build of the scripts can play, without the changes since.",
-        "Play Last Build", /*destructive*/ false, [this] { play(m_playAfterBuildFrom); }
+        &m_editorUI.context(),
+        "The scripts did not build",
+        "The errors are in the Build panel. The last build of the scripts can play, without the changes since.",
+        "Play Last Build",
+        /*destructive*/ false,
+        [this] { play(m_playAfterBuildFrom); }
     );
 }
 
@@ -1335,16 +1338,15 @@ void EditorLayer::registerCommands() {
     });
     command("file.closeProject", "File", "Close Project", [this] { closeProjectRequest(); });
     command("app.exit", "File", "Exit", [this] { closeAppRequest("the command File, Exit"); }, anywhere);
-    // The scripts in the configuration the CMake panel shows; the panel has the Export project too.
+    // The scripts in the configuration the Build panel shows.
     const auto scripts = [this](BuildAction action) {
-        m_editorController->showPanel("cmake");
+        m_editorController->showPanel("build");
         m_builds.start(BuildTargetKind::Scripts, action);
     };
     command("build.scripts", "Build", "Build Scripts", [scripts] { scripts(BuildAction::Build); });
-    command("build.configure", "Build", "Configure Scripts", [scripts] { scripts(BuildAction::Configure); });
     command("build.clean", "Build", "Clean Scripts Build Folder", [scripts] { scripts(BuildAction::Clean); });
     command("build.stop", "Build", "Stop Build", [this] { m_builds.cancel(); });
-    // The export of the game is a window of its own: the target, the steps, what came of it.
+    // The export of the game is a window of its own: the platform, the steps, what came of it.
     command("export.open", "File", "Export Game", [this] { m_editorController->showExportWindow(); });
     command("settings.openFile", "Settings", "Open Settings File", [this] { showSettingsFile(SettingsScope::Editor); }, anywhere);
     command("settings.openProjectFile", "Settings", "Open Project Settings File", [this] {
@@ -1409,7 +1411,8 @@ void EditorLayer::showAbout() {
 }
 
 void EditorLayer::openInExternalEditor(const std::filesystem::path &path, int line, int column) {
-    ExternalEditor::open(m_documents.editorSettings().externalTools.editor, path, line, column);
+    const std::string &language = m_documents.projectSettings().language;
+    ExternalEditor::open(m_documents.editorSettings().externalTools.editorOf(language), path, line, column);
 }
 
 void EditorLayer::revealInFileManager(const std::filesystem::path &path) {

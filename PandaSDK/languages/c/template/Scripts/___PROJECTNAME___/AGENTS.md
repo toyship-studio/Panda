@@ -2,8 +2,8 @@
 
 The scripts of the game are C (C11): every `src/**/*.c`, built with `<PandaScript.h>` of the
 PandaSDK, which brings the game API (`CBamboo/CBamboo.h`) and the interface of the game
-(`CPandaUI/CPandaUI.h`). How all of it is written in C: PandaSDK `docs/reference/languages/c.md`;
-when each method is called and what a field may be: `docs/reference/scripts.md` and `fields.md`.
+(`CPandaUI/CPandaUI.h`). In `.Panda/sdk/docs/reference/`: how all of it is written in C —
+`languages/c.md`; when each method is called and what a field may be — `scripts.md`, `fields.md`.
 
 ```c
 #include <PandaScript.h>
@@ -52,10 +52,11 @@ PANDA_SCRIPT(MoveScript) {
 - The interface of the game is views of PandaUI, a library made after UIKit: its classes, their
   names and what they mean are those of UIKit, and what is `view.alpha = 0.5` there is
   `pandaui_view_set_alpha(view, 0.5f)` here. The root view is given to the window in `start` and
-  taken back in `shutdown`: `pandaui_window_set_root_view(window, view)`. PandaSDK
-  `docs/reference/interface.md`.
+  taken back in `shutdown`: `pandaui_window_set_root_view(window, view)` (`interface.md` of the
+  same folder).
 - A library the scripts use is added in the `CMakeLists.txt` of this folder,
   `target_link_libraries(Scripts PRIVATE <library>)`: the editor and the exported game build the
-  scripts by it. A static one: an export does not copy a dynamic library into the game.
+  scripts by it. A static one: an export does not copy a dynamic library into the game. The game
+  itself is described by `Export/CMakeLists.txt`.
 - `.clangd` (the root of the project) points a language server at `cmake-build-debug`, which the
-  first build writes. `format.sh` formats the sources by `.clang-format`.
+  first build writes. `scripts/format_code.sh` lays out the sources by `.clang-format`.

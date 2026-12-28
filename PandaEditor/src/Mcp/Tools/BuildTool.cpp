@@ -14,18 +14,14 @@ namespace {
         const std::string target = Mcp::stringArgument(arguments, "target", "scripts");
         const std::string action = Mcp::stringArgument(arguments, "action", "build");
         if (target != "scripts" && target != "export") { return fail("target is \"scripts\" or \"export\""); }
-        if (action != "build" && action != "configure" && action != "clean") {
-            return fail("action is \"build\", \"configure\" or \"clean\"");
-        }
+        if (action != "build" && action != "clean") { return fail("action is \"build\" or \"clean\""); }
         ProjectBuilds &builds = editor.builds();
         if (builds.isRunning()) { return fail("A build is running: wait for it, or stop it (the command build.stop)"); }
         const size_t limit =
             static_cast<size_t>(std::clamp(Mcp::numberArgument(arguments, "lines", 80.0), 1.0, 2000.0));
         builds.start(
             target == "export" ? BuildTargetKind::Export : BuildTargetKind::Scripts,
-            action == "configure" ? BuildAction::Configure
-            : action == "clean"   ? BuildAction::Clean
-                                  : BuildAction::Build
+            action == "clean" ? BuildAction::Clean : BuildAction::Build
         );
         if (builds.lastResult() == ProjectBuilds::Result::None) { return fail("The build did not start"); }
         return [&editor, limit]() -> std::optional<Mcp::ToolResult> {
@@ -51,15 +47,14 @@ void addBuildTool(Mcp::Server &server, EditorLayer &editor) {
     server.addTool({
         "build",
         "Builds the code of the project the way the editor does and answers when the build has ended: how it ended "
-        "and what cmake said (the compiler errors are there). `target`: `scripts` (the default) — the scripts of the "
-        "project, in the configuration the CMake panel shows; `export` — the game as an Xcode or Visual Studio "
-        "project, from the data cooked first, for the target and the configuration the Export window shows. `action`: "
-        "`build` (the default; configures a build folder that is not configured), `configure` (cmake again: after a "
-        "source file was added), `clean` (deletes the build folder). The editor loads scripts that were built — at "
-        "once, or when the game stops if it plays.",
+        "and what the build said (the compiler errors are there). `target`: `scripts` (the default) — the scripts of "
+        "the project, in the configuration the Build panel shows; `export` — the game, from the data cooked first, "
+        "for the platform and the configuration the Export window shows. `action`: `build` (the default), `clean` "
+        "(deletes the build folder). The editor loads scripts that were built — at once, or when the game stops if it "
+        "plays.",
         R"({"type":"object","properties":{)"
         R"("target":{"type":"string","enum":["scripts","export"]},)"
-        R"("action":{"type":"string","enum":["build","configure","clean"]},)"
+        R"("action":{"type":"string","enum":["build","clean"]},)"
         R"("lines":{"type":"number","description":"How many of the last lines of the output to answer with. Default 80."}}})",
         [&editor](const Rain::Value &arguments) { return build(editor, arguments); },
     });

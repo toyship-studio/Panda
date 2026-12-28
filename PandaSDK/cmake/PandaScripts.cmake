@@ -57,9 +57,10 @@ function(panda_add_scripts target)
     endif ()
     _panda_project(project)
     if (PANDA_GAME)
-        # Its objects go into the game, and what it is linked with, the game is linked with.
-        add_library(${target} OBJECT)
-        target_link_libraries(${PANDA_GAME} PRIVATE ${target})
+        # The game takes the library whole: nothing names a script, it registers itself. And what
+        # the library is linked with, the game is linked with.
+        add_library(${target} STATIC)
+        target_link_libraries(${PANDA_GAME} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,${target}>")
         set_property(TARGET ${PANDA_GAME} PROPERTY PANDA_SCRIPTS ${target})
     else ()
         _panda_add_script_library(${target} "${project_NAME}" "${project_SCRIPTS}/bin")
@@ -85,8 +86,8 @@ function(_panda_add_script_library target name bin)
             RUNTIME_OUTPUT_DIRECTORY_${configuration} "${bin}"
         )
     endforeach ()
-    # Nothing of the library names its entry (pandaLoadScriptBundle of PandaSDK): the linker is
-    # told to take it from the archive.
+    # Its entry is in the library of the SDK, and nothing of the scripts names it: the linker is told
+    # to take it.
     if (MSVC)
         target_link_options(${target} PRIVATE "/INCLUDE:pandaLoadScriptBundle")
     elseif (APPLE)
@@ -102,7 +103,7 @@ function(panda_target_scripts target)
         message(FATAL_ERROR "panda_target_scripts(${target} LANGUAGE <language> DIRECTORY <dir>): both are required")
     endif ()
     if (NOT COMMAND _panda_${arg_LANGUAGE}_scripts)
-        get_filename_component(sdk "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../.." ABSOLUTE)
+        set(sdk "${PandaSDK_ROOT}")
         file(GLOB languages RELATIVE "${sdk}/languages" "${sdk}/languages/*/language.cmake")
         list(TRANSFORM languages REPLACE "/language\\.cmake$" "")
         list(JOIN languages ", " languages)
@@ -133,43 +134,16 @@ function(panda_scripts_show_sources target directory)
     endforeach ()
 endfunction()
 
-# For the language.cmake of a language whose packages depend on the engine by its sources: the
-# folder of the SDK that has them, copied into the project (Scripts/<Name>/sdk). The manifest of
-# the project names them there by path — it holds no path of a machine, and an editor finds the
-# engine where the build does. A file is written only when it differs, what an older SDK had is
-# removed, and a change of the SDK configures the build again.
-function(panda_scripts_copy_sdk folder into)
-    file(GLOB_RECURSE files RELATIVE "${folder}" "${folder}/*")
-    foreach (file IN LISTS files)
-        configure_file("${folder}/${file}" "${into}/${file}" COPYONLY)
-    endforeach ()
-    file(GLOB_RECURSE there RELATIVE "${into}" "${into}/*")
-    foreach (file IN LISTS there)
-        if (NOT file IN_LIST files)
-            file(REMOVE "${into}/${file}")
-        endif ()
-    endforeach ()
-endfunction()
-
-# For the language.cmake of a language besides C++: what its scripts reach the engine through.
-# The C libraries of the game API and of the interface, and the source that names the function
-# the classes of the library are registered by (`pandaRegisterScripts`, CBamboo/Scripts.h) to
-# the engine.
-function(panda_scripts_link_c_api target language)
-    if (NOT TARGET PandaSDK::CBamboo OR NOT TARGET PandaSDK::CPandaUI)
-        get_filename_component(sdk "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../.." ABSOLUTE)
-        message(FATAL_ERROR
-            "The PandaSDK at ${sdk} has no libraries for a project in '${language}' on this platform "
-            "(CBamboo, CPandaUI): package the SDK for this platform with the language "
-            "(PANDA_SDK_LANGUAGES=${language}, scripts/build_panda_sdk_release.sh in the engine).")
-    endif ()
-    target_sources(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/PandaScripts.cpp")
-    target_compile_features(${target} PRIVATE cxx_std_20)
-    target_link_libraries(${target} PRIVATE PandaSDK::CBamboo PandaSDK::CPandaUI PandaSDK::PandaSDK)
+# For the language.cmake of a language besides C++: what its scripts reach the engine through, the
+# C form of the game API and of the interface, and the source that names to the linker the function
+# they register their classes in (`pandaRegisterScripts`, CBamboo/Scripts.h).
+function(panda_scripts_link_c_api target)
+    target_link_libraries(${target} PRIVATE PandaSDK::PandaSDK)
+    target_sources(${target} PRIVATE "${PandaSDK_ROOT}/cmake/ScriptsLink.cpp")
     # The runtime of a language keeps what it learned of a library — its types, its thread-local
     # data — so the script library stays in the process when the engine lets it go; a build that
     # follows is loaded as a library of its own. macOS keeps such a library by itself, on Windows
-    # it holds itself (PandaScripts.cpp).
+    # it holds itself (ScriptLibrary.cpp of the C API).
     get_target_property(type ${target} TYPE)
     if (type STREQUAL "SHARED_LIBRARY" AND NOT APPLE AND NOT WIN32)
         target_link_options(${target} PRIVATE "LINKER:-z,nodelete")

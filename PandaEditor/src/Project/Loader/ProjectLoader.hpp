@@ -12,6 +12,8 @@
 
 namespace Panda {
 
+struct ProjectLanguage;
+
 class ProjectLoaderOutput {
 public:
     virtual ~ProjectLoaderOutput() = default;
@@ -60,9 +62,9 @@ public:
     // The script build on disk is another one than the loaded one (a step of Reload; the build
     // is not a document — nothing edits it in memory).
     bool isScriptsChangedOnDisk();
-    // The sources of the scripts (Scripts/<project>/src and its CMakeLists.txt) — or the SDK they
-    // are built against (its script library, the Bamboo headers) — were written after the library on
-    // disk was built: the game would play without the latest changes, or against another SDK.
+    // The sources of the scripts, the files their build is described by, or the SDK they are built
+    // against (its library, the headers of the script API) were written after the library on disk
+    // was built: the game would play without the latest changes, or against another SDK.
     // false — no library yet (not built at all), or it is newer than all of them.
     bool isScriptsBuildBehind();
     // The file of the script library of the open project (it is there once the scripts were built).
@@ -78,6 +80,9 @@ public:
     bool createProject(
         const std::string &name, const path_t &path, const std::string &language, std::string *problem = nullptr
     );
+    // What this machine lacks to build a project in the language, a sentence for the user
+    // (ProjectLanguage::toolHint); empty — nothing.
+    std::string missingTool(const ProjectLanguage &language);
     // The session of the open project (.Panda/session.json): the worlds are the documents' to
     // say when it is written; what the Export window is set to, the folder of the Content Browser
     // and the choice of the Play menu are kept here as they are chosen.

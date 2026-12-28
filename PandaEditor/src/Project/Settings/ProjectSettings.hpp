@@ -93,11 +93,10 @@ struct SessionWorld final : public Rain::Codable {
 // The session of the project — `.Panda/session.json`, not in version control: where the user
 // was. The worlds open at the end of the last session, in the order of their tabs (none — the
 // project opens with no world; no file yet — with its start world), and the one that was active;
-// what the Export window was last set to — the target
-// ("macos", "ios", "ios-device", "windows": the platform of its build folder) and the
-// configuration ("debug", "release"); empty — the defaults of the machine; the folder the Content
-// Browser showed (relative to the project; empty — Assets); where Play starts the game — in the
-// start world of the project, or (false) in the world on screen.
+// what the Export window was last set to — the platform (exportPlatformName: "macos",
+// "ios-simulator") and the configuration ("debug", "release"); empty — the defaults of the machine;
+// the folder the Content Browser showed (relative to the project; empty — Assets); where Play starts
+// the game — in the start world of the project, or (false) in the world on screen.
 struct ProjectSession final : public Rain::Codable {
     std::vector<SessionWorld> worlds;
     std::string activeWorld;

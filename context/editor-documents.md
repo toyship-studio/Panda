@@ -87,7 +87,8 @@ The code of the game runs in the process of the editor, and its crash must not t
 - A click selects, a double click opens. There are no preview tabs.
 - **The editor has no text editor and will not grow one.** A shader and any other text opens in the
   external editor of the settings, at the line when a build named one (`SystemTools::openInEditor`,
-  `Panda::findBuildOutputLocation`).
+  `Panda::findBuildOutputLocation`). The projects in a language may have an editor of their own
+  (`EditorExternalToolsSettings::editorOf`): Xcode for Swift, another for the rest.
 - The clipboard of entities is text: a fragment of a world file.
 - File → New Window starts another process. The processes share `settings.json` and merge their recent
   projects.

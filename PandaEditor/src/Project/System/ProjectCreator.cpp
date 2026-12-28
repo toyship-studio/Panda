@@ -1,139 +1,59 @@
 #include "ProjectCreator.hpp"
+#include "PandaSdkLocator.hpp"
 #include "ProjectLanguages.hpp"
 
-#include "Project/System/JsonFiles.hpp"
-
-#include <Fern/Fern.hpp>
-#include <Rain/Rain.hpp>
+#include <Fern/Files/AtomicWrite.hpp>
 #include <filesystem>
 #include <fstream>
-#include <sstream>
+#include <iterator>
 #include <vector>
 
 namespace Panda {
 
 namespace {
 
-std::string replaceAll(std::string str, const std::string &from, const std::string &to) {
-    size_t start_pos = 0;
-    while ((start_pos = str.find(from, start_pos)) != std::string::npos) {
-        str.replace(start_pos, from.length(), to);
-        start_pos += to.length();
-    }
-    return str;
-}
+    // What stands in the names and in the texts of a template for what a project has of its own.
+    using Replacements = std::vector<std::pair<std::string, std::string>>;
 
-using TextReplacements = std::vector<std::pair<std::string, std::string>>;
-
-// A task of Zed — an item of `.zed/tasks.json`; the fields are named by the keys of Zed.
-struct ZedTask final : public Rain::Codable {
-    std::string label;
-    std::string command;
-    std::vector<std::string> args;
-    std::string cwd = "$ZED_WORKTREE_ROOT";
-    bool use_new_terminal = false;
-    bool allow_concurrent_runs = false;
-    std::string reveal = "always";
-    std::string hide = "never";
-
-    RAIN_FIELDS_BEGIN(ZedTask)
-    RAIN_FIELD(label)
-    RAIN_FIELD(command)
-    RAIN_FIELD(args)
-    RAIN_FIELD(cwd)
-    RAIN_FIELD(use_new_terminal)
-    RAIN_FIELD(allow_concurrent_runs)
-    RAIN_FIELD(reveal)
-    RAIN_FIELD(hide)
-    RAIN_FIELDS_END
-};
-
-std::string applyReplacements(std::string value, const TextReplacements &replacements) {
-    for (const auto &[oldText, newText] : replacements) {
-        value = replaceAll(value, oldText, newText);
-    }
-    return value;
-}
-
-// The identifier of an application of Apple: letters, digits, hyphens and dots.
-std::string bundleIdentifierOf(const std::string &projectName) {
-    std::string identifier = "com.company." + projectName;
-    for (char &c : identifier) {
-        const bool allowed = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.';
-        if (!allowed) { c = '-'; }
-    }
-    return identifier;
-}
-
-// A template laid over a folder: its files replace the ones that are there.
-void copyAndReplace(const path_t &src, const path_t &dest, const TextReplacements &replacements) {
-    namespace fs = std::filesystem;
-    for (const auto &entry : fs::recursive_directory_iterator(src)) {
-        const auto &path = entry.path();
-        if (path.filename() == ".DS_Store") { continue; }
-        auto relativePath = fs::relative(path, src);
-        auto newPath = dest / path_t(applyReplacements(relativePath.generic_string(), replacements));
-
-        if (fs::is_directory(path)) {
-            fs::create_directories(newPath);
-        } else {
-            fs::create_directories(newPath.parent_path());
-            std::ifstream inFile(path, std::ios::binary);
-            std::stringstream buffer;
-            buffer << inFile.rdbuf();
-            std::string content = applyReplacements(buffer.str(), replacements);
-            inFile.close();
-
-            std::ofstream outFile(newPath, std::ios::binary);
-            outFile << content;
-            outFile.close();
-            auto permissions = fs::status(path).permissions();
-            if (newPath.extension() == ".sh") {
-                permissions |= fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec;
+    std::string replaced(std::string text, const Replacements &replacements) {
+        for (const auto &[from, to] : replacements) {
+            for (size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) {
+                text.replace(at, from.size(), to);
             }
-            fs::permissions(newPath, permissions);
         }
-    }
-}
-
-// CMake presets are NOT generated: they carried the machine-specific PandaSDK_DIR path and broke the
-// project build on another computer. The editor builds cmake commands from conventions (ProjectBuilder),
-// the external scripts of the template take the SDK from the environment (PANDA_SDK_DIR).
-
-void createZedTasks(const std::string &projectName, const path_t &projectPath) {
-    const std::string scripts = "./Scripts/" + projectName + "/scripts/";
-    const auto task = [&](std::string label, const char *script, std::string argument, bool newTerminal = false) {
-        ZedTask result;
-        result.label = std::move(label);
-        // The words of a command are read by a shell: a name with a space is quoted.
-        result.command = projectName.find(' ') == std::string::npos ? scripts + script : "\"" + scripts + script + "\"";
-        if (!argument.empty()) { result.args.push_back(std::move(argument)); }
-        result.use_new_terminal = newTerminal;
-        return result;
-    };
-    // The export tasks open the project of a build target (macos-debug, ios-debug, …) in its IDE.
-    std::vector<ZedTask> tasks = {
-        task("Configure " + projectName + " Debug", "configure_scripts.sh", "debug"),
-        task("Build " + projectName + " Debug", "build_scripts.sh", "debug"),
-        task("Configure " + projectName + " Release", "configure_scripts.sh", "release"),
-        task("Build " + projectName + " Release", "build_scripts.sh", "release"),
-        task("Open Export Xcode macOS", "open_export_xcode.sh", "macos-debug", true),
-        task("Open Export Xcode iOS Simulator", "open_export_xcode.sh", "ios-debug", true),
-        task("Open Export Xcode iOS Device", "open_export_xcode.sh", "ios-device-debug", true),
-        task("Open Export Visual Studio Windows", "open_export_visual_studio.sh", "windows-debug", true),
-    };
-    // A language whose template brings a formatter has the task of it.
-    std::error_code found;
-    if (std::filesystem::exists(projectPath / "Scripts" / projectName / "scripts" / "format_code.sh", found)) {
-        tasks.push_back(task("Format Code", "format_code.sh", ""));
+        return text;
     }
 
-    const path_t zedDirectory = projectPath / ".zed";
-    std::error_code created;
-    std::filesystem::create_directories(zedDirectory, created);
-    std::string error;
-    if (!writeJsonFile(zedDirectory / "tasks.json", tasks, &error)) { LOG_ERROR("The tasks of Zed are not made: %s.", error.c_str()); }
-}
+    // The identifier of an application of Apple: letters, digits, hyphens and dots.
+    std::string bundleIdentifierOf(const std::string &projectName) {
+        std::string identifier = "com.company." + projectName;
+        for (char &c : identifier) {
+            const bool allowed = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.';
+            if (!allowed) { c = '-'; }
+        }
+        return identifier;
+    }
+
+    // The files of a template as new files of the user, whatever the permissions of an installed
+    // editor are; a shell script is a program. false — a file could not be written, `problem` says why.
+    bool copyTemplate(const path_t &from, const path_t &to, const Replacements &replacements, std::string &problem) {
+        using std::filesystem::perms;
+        std::error_code error;
+        for (const auto &entry : std::filesystem::recursive_directory_iterator(from)) {
+            if (!entry.is_regular_file() || entry.path().filename() == ".DS_Store") { continue; }
+            const std::string name = std::filesystem::relative(entry.path(), from).generic_string();
+            const path_t file = to / path_t(replaced(name, replacements));
+            std::ifstream input(entry.path(), std::ios::binary);
+            const std::string text{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+            std::filesystem::create_directories(file.parent_path(), error);
+            if (!Fern::writeFileAtomically(file, replaced(text, replacements), &problem)) { return false; }
+            if (file.extension() == ".sh") {
+                const perms program = perms::owner_exec | perms::group_exec | perms::others_exec;
+                std::filesystem::permissions(file, program, std::filesystem::perm_options::add, error);
+            }
+        }
+        return true;
+    }
 
 } // namespace
 
@@ -152,26 +72,18 @@ bool ProjectCreator::createProject(
         );
     }
     const path_t languageTemplate = projectLanguage->folder / "template";
+    const path_t assets = findPandaSdk().value_or(path_t()) / "template" / "Assets";
     std::error_code error;
-    if (!std::filesystem::is_directory(languageTemplate, error)) {
+    if (!std::filesystem::is_directory(languageTemplate, error) || !std::filesystem::is_directory(assets, error)) {
         return fail("The PandaSDK of this editor has no template of a " + projectLanguage->title + " project.");
     }
     std::filesystem::create_directories(path, error);
     if (error) { return fail("The folder of the project could not be made: " + error.message() + "."); }
-
-    // No machine-specific paths in the project files: the editor resolves the SDK itself
-    // (ProjectBuilder), the external scripts of the template — from the environment (PANDA_SDK_DIR).
-    const TextReplacements replacements = {
-        {"___PROJECTNAME___", name},
-        {"___LANGUAGE___", projectLanguage->id},
-        {"___LANGUAGE_TITLE___", projectLanguage->title},
-        {"___BUNDLE_IDENTIFIER___", bundleIdentifierOf(name)},
-        {"___VERSION___", "1.0.0"},
-    };
-    copyAndReplace(Fern::getStaticResourcesPath() / "Templates" / "GameProject", path, replacements);
-    copyAndReplace(languageTemplate, path, replacements);
-
-    createZedTasks(name, path);
+    const Replacements own = {{"___PROJECTNAME___", name}, {"___BUNDLE_IDENTIFIER___", bundleIdentifierOf(name)}};
+    std::string reason;
+    if (!copyTemplate(languageTemplate, path, own, reason) || !copyTemplate(assets, path / "Assets", own, reason)) {
+        return fail("The project could not be made: " + reason + ".");
+    }
     return true;
 }
 

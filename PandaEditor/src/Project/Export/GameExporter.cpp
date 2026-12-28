@@ -15,6 +15,7 @@
 #include <Panda/Instances/Instances.hpp>
 #include <Panda/Extensions/Extensions.hpp>
 #include <Panda/GameLogic/GameContext.hpp>
+#include <Panda/Packages/BuiltinModules.hpp>
 
 #include <Rain/Coders/JsonDecoder.hpp>
 #include <Rain/Coders/JsonEncoder.hpp>
@@ -22,6 +23,7 @@
 #include <array>
 #include <cstdio>
 #include <fstream>
+#include <set>
 #include <sstream>
 
 namespace {
@@ -223,16 +225,10 @@ GameExporter::exportGame(const ExportSettings &settings, const path_t &projectPa
         return result;
     };
 
-    LOG_INFO_EDITOR("[1/5] Preparing the folder of the cooked data...");
-    if (!createRuntimeDataDirectory(settings.runtimeDataDirectory)) {
-        return fail("Failed to prepare the folder of the cooked data");
-    }
-    if (!exportRuntimeManifest(settings.runtimeDataDirectory, settings, projectPath)) {
-        return fail("Failed to write the runtime manifest");
-    }
-    if (!exportModuleList(settings.runtimeDataDirectory, settings.modules)) {
-        return fail("Failed to write the module list");
-    }
+    LOG_INFO_EDITOR("[1/5] Preparing the folder of the data...");
+    if (!createDataDirectory(settings.dataDirectory)) { return fail("Failed to prepare the folder of the data"); }
+    if (std::string problem = exportEngineResources(settings); !problem.empty()) { return fail(std::move(problem)); }
+    if (!exportRuntimeManifest(settings, projectPath)) { return fail("Failed to write the manifest of the game"); }
 
     LOG_INFO_EDITOR("[2/5] Finding what the game uses, from its start world %s...", settings.startWorld.c_str());
     if (!collectUsage(assetHandler, settings)) { return fail("A world of the game could not be cooked"); }
@@ -251,7 +247,7 @@ GameExporter::exportGame(const ExportSettings &settings, const path_t &projectPa
     if (!exportShaders(assetHandler)) { return fail("Failed to cook the shaders"); }
 
     LOG_INFO_EDITOR("[5/5] Writing the pack...");
-    const path_t packFile = settings.runtimeDataDirectory / AssetPack::FILE_NAME;
+    const path_t packFile = settings.dataDirectory / AssetPack::FILE_NAME;
     std::string error;
     if (!m_pack.write(packFile, error)) { return fail(error); }
 
@@ -270,26 +266,78 @@ GameExporter::exportGame(const ExportSettings &settings, const path_t &projectPa
     return result;
 }
 
-bool GameExporter::createRuntimeDataDirectory(const path_t &runtimeDataDir) {
+bool GameExporter::createDataDirectory(const path_t &directory) {
     std::error_code ec;
-    std::filesystem::remove_all(runtimeDataDir, ec);
+    std::filesystem::remove_all(directory, ec);
     if (ec) {
-        LOG_ERROR_EDITOR("Failed to remove directory %s: %s", runtimeDataDir.string().c_str(), ec.message().c_str());
+        LOG_ERROR_EDITOR("Failed to remove directory %s: %s", directory.string().c_str(), ec.message().c_str());
         return false;
     }
-    ec.clear();
-    std::filesystem::create_directories(runtimeDataDir, ec);
+    std::filesystem::create_directories(directory, ec);
     if (ec) {
-        LOG_ERROR_EDITOR("Failed to create directory %s", runtimeDataDir.string().c_str());
+        LOG_ERROR_EDITOR("Failed to create directory %s", directory.string().c_str());
         return false;
     }
     return true;
 }
 
-bool GameExporter::exportRuntimeManifest(const path_t &runtimeDataDir, const ExportSettings &settings, const path_t &projectPath) {
+namespace {
+
+    // lib/<platform>/platform.json of the SDK: what is built with the library that lies there.
+    struct SdkPlatformDto final : public Rain::Codable {
+        std::string shaders; // the graphics API of the platform: a folder of resources/shaders
+
+        RAIN_FIELDS_BEGIN(SdkPlatformDto)
+        RAIN_FIELD(shaders)
+        RAIN_FIELDS_END
+    };
+
+} // namespace
+
+std::string GameExporter::exportEngineResources(const ExportSettings &settings) {
+    SdkPlatformDto platform;
+    if (!readJsonFile(settings.sdk / "lib" / exportPlatformName(settings.platform) / "platform.json", platform)) {
+        return std::string("The PandaSDK of this editor is not packaged for ") +
+               exportPlatformTitle(settings.platform) + ": " + settings.sdk.string();
+    }
+    std::set<std::string> leftOut; // of the modules the project does without
+    for (const BuiltinModule &module : builtinModules()) {
+        const bool enabled =
+            std::find(settings.modules.begin(), settings.modules.end(), module.id) != settings.modules.end();
+        if (!enabled) { leftOut.insert(module.resources.begin(), module.resources.end()); }
+    }
+    // File by file, into folders of the data's own: those of an installed editor may be closed for writing.
+    const path_t resources = settings.sdk / "resources";
+    std::error_code error;
+    const auto copy = [&](const path_t &from, const path_t &name) {
+        const path_t to = settings.dataDirectory / name;
+        std::filesystem::create_directories(to.parent_path(), error);
+        if (!error) { std::filesystem::copy_file(from, to, error); }
+    };
+    copy(settings.sdk / "THIRD_PARTY_NOTICES.txt", "THIRD_PARTY_NOTICES.txt");
+    for (const path_t &folder : {resources / "common", resources / "shaders" / platform.shaders}) {
+        if (error) { break; }
+        for (std::filesystem::recursive_directory_iterator it(folder, error), end; !error && it != end;
+             it.increment(error)) {
+            const path_t name = it->path().lexically_relative(folder);
+            if (leftOut.contains(name.generic_string())) {
+                it.disable_recursion_pending();
+            } else if (it->is_regular_file()) {
+                copy(it->path(), name);
+                if (error) { break; } // the next step would forget it
+            }
+        }
+    }
+    return error ? "The resources of the engine could not be copied from " + settings.sdk.string() + ": " +
+                       error.message()
+                 : "";
+}
+
+bool GameExporter::exportRuntimeManifest(const ExportSettings &settings, const path_t &projectPath) {
     RuntimeManifest runtimeManifest;
     runtimeManifest.worldPath = getRuntimeWorldPath(settings.startWorld).generic_string();
     runtimeManifest.gameName = settings.appName; // save directory in the OS persistent path
+    runtimeManifest.modules = settings.modules;
     // The shader features of the project: the shaders of the game are cooked for this set
     // (ShaderCook), the runtime enables exactly it (ShaderFeatures).
     runtimeManifest.shaderFeatures = ShaderFeatures::enabled().names();
@@ -304,31 +352,13 @@ bool GameExporter::exportRuntimeManifest(const path_t &runtimeDataDir, const Exp
         }
     }
     runtimeManifest.projectSettings = SettingsMapper::encodeGameSettings(saved);
-    path_t binPath = runtimeDataDir / "project.bin";
+    path_t binPath = settings.dataDirectory / "project.bin";
     std::ofstream file(binPath, std::ios::binary);
     if (!file.is_open()) {
         LOG_ERROR_EDITOR("Failed to create %s", binPath.string().c_str());
         return false;
     }
     m_binaryEncoder.encode(file, runtimeManifest);
-    file.close();
-    LOG_INFO_EDITOR("Exported runtime manifest");
-    return true;
-}
-
-bool GameExporter::exportModuleList(const path_t &runtimeDataDir, const std::vector<std::string> &modules) {
-    // One id per line; Export/CMakeLists.txt reads it with file(STRINGS) and links only those.
-    const path_t listPath = runtimeDataDir / "modules.txt";
-    std::ofstream file(listPath);
-    if (!file.is_open()) {
-        LOG_ERROR_EDITOR("Failed to create %s", listPath.string().c_str());
-        return false;
-    }
-    for (const std::string &id : modules) {
-        file << id << '\n';
-    }
-    file.close();
-    LOG_INFO_EDITOR("Exported module list: %zu module(s)", modules.size());
     return true;
 }
 

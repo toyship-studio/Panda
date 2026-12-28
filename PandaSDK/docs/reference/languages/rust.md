@@ -195,7 +195,6 @@ fn make_meter() -> View {
 |---|---|
 | `Scripts/<ProjectName>/Cargo.toml` | the crate: add dependencies here |
 | `Scripts/<ProjectName>/src/lib.rs` | the modules and the list of the scripts |
-| `Scripts/<ProjectName>/sdk/` | the crates of the SDK, written by the build: do not edit or commit |
 | `Cargo.toml` at the root | a workspace, so that the tools work from the root; `[profile.*]` goes here |
 
 - Rust 1.85 or newer ([rustup.rs](https://rustup.rs)). The Windows build has not been run on a Windows

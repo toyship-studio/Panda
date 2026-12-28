@@ -68,8 +68,7 @@ namespace Ic {
     inline constexpr const char *Configure = "tune";          // settings (sliders)
     inline constexpr const char *Plugins = "plugins";         // the Plugins tab (a puzzle piece)
     inline constexpr const char *Font = "font";               // a font asset (an "A")
-    inline constexpr const char *CMakeConfigure = "configure"; // CMake: regeneration — two arrows in a circle
-    inline constexpr const char *Build = "hammer";             // CMake: build
+    inline constexpr const char *Build = "hammer";            // a build: the panel and its button
     // Docks (visibility strip): visibility toggles of the editor zones.
     inline constexpr const char *PanelHierarchy = "panel-hierarchy";
     inline constexpr const char *PanelBottomDock = "panel-bottom-dock";
@@ -79,7 +78,6 @@ namespace Ic {
     inline constexpr const char *PanelStatistics = "panel-statistics";
     inline constexpr const char *PanelProfiler = "panel-profiler";
     inline constexpr const char *PanelViewport = "panel-viewport";
-    inline constexpr const char *PanelCMake = "panel-cmake";
     // File type previews (file-icons, 168px) — for the Content Browser grid.
     inline constexpr const char *FilePng = "file-png";
     inline constexpr const char *FileCpp = "file-cpp";

@@ -36,6 +36,7 @@ A call does nothing in a project that has the module switched off.
 |---|---|
 | `include/Bamboo`, `include/PandaUI` | the API in C++ |
 | `include/CBamboo`, `include/CPandaUI` | the same in C, which the other languages call |
-| `bindings/swift`, `bindings/rust`, `languages/` | the modules and the templates of the languages |
+| `bindings/swift-panda`, `bindings/rust`, `languages/` | the modules and the templates of the languages |
+| `template/` | the assets every new project starts with |
 | `bindings/*.api.json` | the description of the API, for a language of your own |
 | `docs/` | these pages |

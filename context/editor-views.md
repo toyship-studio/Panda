@@ -24,9 +24,9 @@
   the running copy; a separate mode to simulate is gone.
 - Play starts in the world on screen or, when asked, in the start world. The choice is kept in the
   session.
-- **Play plays the scripts as they are written.** When a source, the SDK or the editor is newer than
-  their build, it builds first and the game starts after (`EditorLayer::buildBeforePlay`). A failed
-  build starts nothing and asks whether the last one will do.
+- **Play plays the scripts as they are written.** When a source or the script API of the SDK (its headers,
+  the library `PandaSDK`) is newer than their build, it builds first and the game starts after
+  (`EditorLayer::buildBeforePlay`). A failed build starts nothing and asks whether the last one will do.
 - Every world the game gets is read in one place (`FileDocuments::copyWorld`): the open document with
   its unsaved edits, else the file. The worlds placed in it come from their files.
 

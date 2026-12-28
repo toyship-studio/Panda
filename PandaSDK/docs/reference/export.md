@@ -14,22 +14,19 @@ game needs one of those, give it to a field of a script.
 | | |
 |---|---|
 | `Export/build/<platform>-<debug or release>/` | the game |
-| `Export/CMakeLists.txt` | its identifier: yours to edit |
-| `Export/native/`, `Export/EntryPoint/` | its icon and its `main`: yours too |
-| `.Panda/Cooked/Runtime/Assets.pak` | the data, as the GPU takes it: nothing is parsed on the player's machine |
+| `Export/` | its `main`, its icon, its identifier: yours to edit |
+| `.Panda/Cooked/Data/` | its data, copied into the game as it is. The assets are `Assets.pak`, as the GPU takes them: nothing is parsed on the player's machine |
 | `.Panda/Cooked/report.json` | what the data weighs, file by file |
 
 Worlds placed in worlds become plain entities: the game loads them for nothing.
 
 ## From a terminal
 
-With `PANDA_SDK_DIR` set to `<PandaSDK>/lib/cmake/PandaSDK`:
-
 ```sh
-Scripts/MyGame/scripts/configure_export.sh macos-release
-Scripts/MyGame/scripts/build_export.sh macos-release
+Scripts/MyGame/scripts/build_export.sh macos-release   # C++, C, Rust, Zig
+xcodebuild -project MyGame.xcodeproj -scheme Game      # Swift, on a Mac
 ```
 
-They take the data the editor cooked last: **Cook Only** in the window makes it alone.
+Both take the data the editor cooked last: **Cook Only** in the window makes it alone.
 
 See also: [iPhone and iPad](export-apple.md), [A build that checks itself](export-check.md).

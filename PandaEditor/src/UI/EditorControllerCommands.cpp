@@ -286,7 +286,7 @@ void EditorController::registerPanelCommands() {
         {"inspector", "Inspector"},
         {"contentBrowser", "Content Browser"},
         {"output", "Output"},
-        {"cmake", "CMake"},
+        {"build", "Build"},
         {"statistics", "Statistics"},
         {"profiler", "Profiler"},
     };

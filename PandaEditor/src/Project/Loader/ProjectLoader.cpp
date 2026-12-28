@@ -3,6 +3,7 @@
 #include "Panda/GameLogic/GameContext.hpp"
 #include "Panda/Assets/StaticResources.hpp"
 #include "Project/Assets/ShaderCook.hpp"
+#include "Project/Export/ExportPlatform.hpp"
 #include "Project/Modules/ProjectModules.hpp"
 #include "Project/System/JsonFiles.hpp"
 #include "Project/System/PandaSdkLocator.hpp"
@@ -307,18 +308,25 @@ bool ProjectLoader::isScriptsBuildBehind() {
     std::error_code errorCode;
     const auto built = std::filesystem::last_write_time(ScriptEngine::libraryFilePath(makeScriptsConfig()), errorCode);
     if (errorCode) { return false; }
-    const path_t root = projectPath() / "Scripts" / projectName();
     const auto newer = [&built](const path_t &file) {
         std::error_code error;
         const auto written = std::filesystem::last_write_time(file, error);
         return !error && written > built;
     };
-    if (newer(root / "CMakeLists.txt")) { return true; }
-    // The files a build compiles — the sources of the language of the project: another file
-    // there (a note) would ask for a build that links nothing new, at every Play.
+    const auto anyNewer = [&newer](const path_t &folder, const std::vector<std::string> *extensions) {
+        std::error_code error;
+        for (std::filesystem::recursive_directory_iterator it(folder, error), end; !error && it != end;
+             it.increment(error)) {
+            const bool counts =
+                extensions == nullptr ||
+                std::find(extensions->begin(), extensions->end(), it->path().extension().string()) != extensions->end();
+            if (counts && it->is_regular_file(error) && newer(it->path())) { return true; }
+        }
+        return false;
+    };
     const ProjectLanguage *language = ProjectLanguages::find(m_documents.projectSettings().language);
     if (!language) { return false; } // the SDK of this editor does not build the project at all
-    // What a build of the language reads besides them: the manifest of a crate.
+    // What a build of the language is described by: a CMakeLists.txt, the manifest of a package.
     for (std::string file : language->buildFiles) {
         static const std::string placeholder = "___PROJECTNAME___";
         for (size_t at = file.find(placeholder); at != std::string::npos; at = file.find(placeholder, at)) {
@@ -327,43 +335,25 @@ bool ProjectLoader::isScriptsBuildBehind() {
         }
         if (newer(projectPath() / file)) { return true; }
     }
-    const std::vector<std::string> &sources = language->extensions;
-    for (std::filesystem::recursive_directory_iterator it(root / "src", errorCode), end; !errorCode && it != end;
-         it.increment(errorCode)) {
-        const bool source = std::find(sources.begin(), sources.end(), it->path().extension().string()) != sources.end();
-        if (source && it->is_regular_file(errorCode) && newer(it->path())) { return true; }
-    }
+    // The files a build compiles — the sources of the language of the project: another file
+    // there (a note) would ask for a build that links nothing new, at every Play.
+    if (anyNewer(projectPath() / "Scripts" / projectName() / "src", &language->extensions)) { return true; }
     // The SDK they are built against changed since — another editor: an update, a build of the
-    // engine. Its library of the script API and the headers of that API (Bamboo). The embedded SDK
-    // keeps the times of what did not change (cmake/sync_panda_sdk.cmake): only a real change says so.
-    if (const std::optional<path_t> config = findPandaSdkConfigDirectory()) {
-        const path_t sdk = config->parent_path().parent_path().parent_path();
-#if defined(PLATFORM_WINDOWS)
-        const auto library = [&sdk](const char *name) { return sdk / "lib" / "windows" / (std::string(name) + ".lib"); };
-#elif defined(PLATFORM_MACOS)
-        const auto library = [&sdk](const char *name) { return sdk / "lib" / "macos" / ("lib" + std::string(name) + ".a"); };
-#else
-        const auto library = [&sdk](const char *name) { return sdk / "lib" / "linux" / ("lib" + std::string(name) + ".a"); };
-#endif
-        if (newer(library("PandaSDK"))) { return true; }
-        // A project in another language is built against more of the SDK: the C form of the API
-        // (its headers and libraries), the modules of the languages, the folder of its language.
-        std::vector<path_t> folders = {sdk / "include" / "Bamboo"};
-        if (language->id != ProjectLanguages::DEFAULT) {
-            folders.insert(
-                folders.end(),
-                {sdk / "include" / "CBamboo", sdk / "include" / "CPandaUI", sdk / "bindings", language->folder}
-            );
-            if (newer(library("CBamboo")) || newer(library("CPandaUI"))) { return true; }
-        }
-        for (const path_t &folder : folders) {
-            for (std::filesystem::recursive_directory_iterator it(folder, errorCode), end; !errorCode && it != end;
-                 it.increment(errorCode)) {
-                if (it->is_regular_file(errorCode) && newer(it->path())) { return true; }
-            }
-        }
+    // engine. Its library and the headers of the script API. The embedded SDK keeps the times of
+    // what did not change (cmake/sync_panda_sdk.cmake): only a real change says so.
+    const std::optional<path_t> sdk = findPandaSdk();
+    if (!sdk) { return false; }
+    const path_t libraries = *sdk / "lib" / exportPlatformName(exportPlatforms().front()); // of this machine
+    if (newer(libraries / "libPandaSDK.a") || newer(libraries / "PandaSDK.lib")) { return true; }
+    std::vector<path_t> folders = {*sdk / "include" / "Bamboo"};
+    if (language->id != ProjectLanguages::DEFAULT) {
+        // Another language is built against the C form of the API, its modules over it and the
+        // folder of the language.
+        folders = {*sdk / "include" / "CBamboo", *sdk / "include" / "CPandaUI", *sdk / "bindings", language->folder};
     }
-    return false;
+    return std::any_of(folders.begin(), folders.end(), [&anyNewer](const path_t &folder) {
+        return anyNewer(folder, nullptr);
+    });
 }
 
 namespace {
@@ -455,7 +445,7 @@ void ProjectLoader::reloadScriptsDll() {
         writeScriptsManifest(projectPath() / ".Panda" / "scripts-manifest.json", m_scriptEngine.getManifest());
         LOG_INFO_EDITOR("Scripts loaded.");
     } else {
-        LOG_ERROR_EDITOR("The scripts could not be loaded: build them in the CMake panel and reload.");
+        LOG_ERROR_EDITOR("The scripts could not be loaded: build them in the Build panel.");
     }
     m_output->loaderDidReloadScripts();
 }
@@ -504,12 +494,21 @@ void ProjectLoader::finalizeOpenedProject() {
             "scripts cannot be built here.",
             languageId.c_str()
         );
-    } else if (!language->tool.empty() && !SystemTools::findExecutable(language->tool)) {
-        LOG_WARN_EDITOR("The project is written in %s: %s", language->title.c_str(), language->toolHint.c_str());
+    } else if (const std::string missing = missingTool(*language); !missing.empty()) {
+        LOG_WARN_EDITOR("The project is written in %s: %s", language->title.c_str(), missing.c_str());
+    }
+    if (!linkPandaSdk(projectPath())) {
+        LOG_ERROR_EDITOR("The link to the PandaSDK could not be made in .Panda: the project cannot be built here.");
     }
     reloadScriptsDll();
     appendRecentProject();
     saveSession();
+}
+
+std::string ProjectLoader::missingTool(const ProjectLanguage &language) {
+    if (language.tool.empty()) { return {}; }
+    const std::string command = m_documents.editorSettings().toolchain.commandOf(language.tool);
+    return SystemTools::findExecutable(command) ? std::string() : language.toolHint;
 }
 
 const std::vector<RecentProject> &ProjectLoader::getRecentProjectsList() {

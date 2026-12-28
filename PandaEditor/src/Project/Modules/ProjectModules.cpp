@@ -102,10 +102,14 @@ int ProjectModules::loadEditorParts(const std::vector<std::string> &disabled) {
     static std::unordered_set<std::string> s_registered; // editor parts are not unloaded
     int loaded = 0;
     for (const BuiltinModule *module : resolve(disabled)) {
-        if (module->editor == nullptr || s_registered.count(module->id) > 0) { continue; }
+        const std::vector<ModuleEditorPart> &parts = moduleEditorParts();
+        const auto part = std::find_if(parts.begin(), parts.end(), [&](const ModuleEditorPart &each) {
+            return std::string(each.id) == module->id;
+        });
+        if (part == parts.end() || s_registered.count(module->id) > 0) { continue; }
         Editor::EditorExtensions &extensions = Editor::editorExtensions();
         extensions.componentInspectors.setGroup(module->name); // what its components are filed under
-        module->editor(extensions);
+        part->entry(extensions);
         extensions.componentInspectors.setGroup({});
         s_registered.insert(module->id);
         loaded++;

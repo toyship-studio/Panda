@@ -1,0 +1,368 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		50414E44410000000000000A /* Scripts in Frameworks */ = {isa = PBXBuildFile; productRef = 50414E444100000000000014 /* Scripts */; };
+		50414E44410000000000000B /* PandaRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = 50414E444100000000000015 /* PandaRuntime */; };
+		50414E44410000000000000C /* Scripts in Frameworks */ = {isa = PBXBuildFile; productRef = 50414E444100000000000016 /* Scripts */; };
+		50414E44410000000000000D /* Data in Resources */ = {isa = PBXBuildFile; fileRef = 50414E444100000000000020 /* Data */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		50414E444100000000000020 /* Data */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Data; path = .Panda/Cooked/Data; sourceTree = "<group>"; };
+		50414E444100000000000021 /* ___PROJECTNAME___ */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "___PROJECTNAME___"; path = .; sourceTree = "<group>"; };
+		50414E444100000000000022 /* ___PROJECTNAME___.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "___PROJECTNAME___.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		50414E444100000000000023 /* lib___PROJECTNAME___.dylib */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.dylib"; includeInIndex = 0; path = "lib___PROJECTNAME___.dylib"; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		50414E444100000000000031 /* Game */ = {isa = PBXFileSystemSynchronizedRootGroup; name = Game; path = Export/Game; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		50414E444100000000000040 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				50414E44410000000000000A /* Scripts in Frameworks */,
+				50414E44410000000000000B /* PandaRuntime in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		50414E444100000000000041 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				50414E44410000000000000C /* Scripts in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		50414E444100000000000050 = {
+			isa = PBXGroup;
+			children = (
+				50414E444100000000000021 /* ___PROJECTNAME___ */,
+				50414E444100000000000031 /* Game */,
+				50414E444100000000000020 /* Data */,
+				50414E444100000000000051 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		50414E444100000000000051 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				50414E444100000000000022 /* ___PROJECTNAME___.app */,
+				50414E444100000000000023 /* lib___PROJECTNAME___.dylib */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		50414E444100000000000060 /* Game */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 50414E444100000000000091 /* Build configuration list for PBXNativeTarget "Game" */;
+			buildPhases = (
+				50414E444100000000000070 /* Cooked data */,
+				50414E444100000000000071 /* Sources */,
+				50414E444100000000000040 /* Frameworks */,
+				50414E444100000000000072 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				50414E444100000000000031 /* Game */,
+			);
+			name = Game;
+			packageProductDependencies = (
+				50414E444100000000000014 /* Scripts */,
+				50414E444100000000000015 /* PandaRuntime */,
+			);
+			productName = Game;
+			productReference = 50414E444100000000000022 /* ___PROJECTNAME___.app */;
+			productType = "com.apple.product-type.application";
+		};
+		50414E444100000000000061 /* Scripts */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 50414E444100000000000092 /* Build configuration list for PBXNativeTarget "Scripts" */;
+			buildPhases = (
+				50414E444100000000000073 /* Sources */,
+				50414E444100000000000041 /* Frameworks */,
+				50414E444100000000000074 /* Give the library to the editor */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Scripts;
+			packageProductDependencies = (
+				50414E444100000000000016 /* Scripts */,
+			);
+			productName = Scripts;
+			productReference = 50414E444100000000000023 /* lib___PROJECTNAME___.dylib */;
+			productType = "com.apple.product-type.library.dynamic";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		50414E444100000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2660;
+			};
+			buildConfigurationList = 50414E444100000000000090 /* Build configuration list for PBXProject "___PROJECTNAME___" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 50414E444100000000000050;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 50414E444100000000000051 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				50414E444100000000000060 /* Game */,
+				50414E444100000000000061 /* Scripts */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		50414E444100000000000072 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				50414E44410000000000000D /* Data in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		50414E444100000000000070 /* Cooked data */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Cooked data";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "if [ ! -d \"$SRCROOT/.Panda/Cooked/Data\" ]; then\n    echo \"error: The data of the game is not cooked: File, Export Game in the Panda editor makes it.\"\n    exit 1\nfi\n";
+		};
+		50414E444100000000000074 /* Give the library to the editor */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Give the library to the editor";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "sh \"$SRCROOT/.Panda/sdk/bindings/swift-panda/give_scripts_to_editor.sh\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		50414E444100000000000071 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		50414E444100000000000073 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		50414E4441000000000000A0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				EXCLUDED_ARCHS = x86_64;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "\"$(SRCROOT)/.Panda/sdk/lib/ios-device\"";
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "\"$(SRCROOT)/.Panda/sdk/lib/ios-simulator\"";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = auto;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		50414E4441000000000000A1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				EXCLUDED_ARCHS = x86_64;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "\"$(SRCROOT)/.Panda/sdk/lib/ios-device\"";
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "\"$(SRCROOT)/.Panda/sdk/lib/ios-simulator\"";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = auto;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		50414E4441000000000000A2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "___PROJECTNAME___";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
+				"INFOPLIST_KEY_NSPrincipalClass[sdk=macosx*]" = NSApplication;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
+				INFOPLIST_KEY_UIRequiresFullScreen = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "$(inherited) @executable_path/../Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "___BUNDLE_IDENTIFIER___";
+				PRODUCT_MODULE_NAME = Game;
+				PRODUCT_NAME = "___PROJECTNAME___";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		50414E4441000000000000A3 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "___PROJECTNAME___";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
+				"INFOPLIST_KEY_NSPrincipalClass[sdk=macosx*]" = NSApplication;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
+				INFOPLIST_KEY_UIRequiresFullScreen = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "$(inherited) @executable_path/../Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "___BUNDLE_IDENTIFIER___";
+				PRODUCT_MODULE_NAME = Game;
+				PRODUCT_NAME = "___PROJECTNAME___";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		50414E4441000000000000A4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				EXECUTABLE_PREFIX = lib;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @loader_path";
+				PRODUCT_NAME = "___PROJECTNAME___";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Debug;
+		};
+		50414E4441000000000000A5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				EXECUTABLE_PREFIX = lib;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @loader_path";
+				PRODUCT_NAME = "___PROJECTNAME___";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		50414E444100000000000090 /* Build configuration list for PBXProject "___PROJECTNAME___" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				50414E4441000000000000A0 /* Debug */,
+				50414E4441000000000000A1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		50414E444100000000000091 /* Build configuration list for PBXNativeTarget "Game" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				50414E4441000000000000A2 /* Debug */,
+				50414E4441000000000000A3 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		50414E444100000000000092 /* Build configuration list for PBXNativeTarget "Scripts" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				50414E4441000000000000A4 /* Debug */,
+				50414E4441000000000000A5 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		50414E444100000000000014 /* Scripts */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Scripts;
+		};
+		50414E444100000000000015 /* PandaRuntime */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PandaRuntime;
+		};
+		50414E444100000000000016 /* Scripts */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Scripts;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 50414E444100000000000001 /* Project object */;
+}

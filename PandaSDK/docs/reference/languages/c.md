@@ -210,5 +210,5 @@ static PUView *meterCreate(float value) {
 ## Building
 
 It needs a C compiler and nothing else. New files in `src/` are found by the next build. `.clangd`
-points a language server at the build; `format.sh` formats the sources. A library is added in
+points a language server at the build; `scripts/format_code.sh` formats the sources. A library is added in
 `Scripts/<ProjectName>/CMakeLists.txt`: [Building scripts](../build.md).

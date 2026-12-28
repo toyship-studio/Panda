@@ -10,7 +10,7 @@ namespace Panda {
 struct ScriptEngineConfig {
     std::filesystem::path dllPath;
     std::string dllName;
-    // Where to copy the library before loading (shadow copy). The copy is what gets
+    // Where to copy the folder of the library before loading. The copy is what gets
     // loaded, so the original in dllPath is never locked and the scripts can be
     // rebuilt while the engine is running. Empty — load the original.
     std::filesystem::path shadowCachePath;

@@ -1,0 +1,32 @@
+[
+    {
+        "label": "Build Debug",
+        "command": "\"./Scripts/___PROJECTNAME___/scripts/build_scripts.sh\"",
+        "args": ["debug"]
+    },
+    {
+        "label": "Build Release",
+        "command": "\"./Scripts/___PROJECTNAME___/scripts/build_scripts.sh\"",
+        "args": ["release"]
+    },
+    {
+        "label": "Open Game in Xcode: macOS",
+        "command": "\"./Scripts/___PROJECTNAME___/scripts/open_export.sh\"",
+        "args": ["macos-debug"]
+    },
+    {
+        "label": "Open Game in Xcode: iOS Simulator",
+        "command": "\"./Scripts/___PROJECTNAME___/scripts/open_export.sh\"",
+        "args": ["ios-simulator-debug"]
+    },
+    {
+        "label": "Open Game in Xcode: iOS Device",
+        "command": "\"./Scripts/___PROJECTNAME___/scripts/open_export.sh\"",
+        "args": ["ios-device-debug"]
+    },
+    {
+        "label": "Open Game in Visual Studio",
+        "command": "\"./Scripts/___PROJECTNAME___/scripts/open_export.sh\"",
+        "args": ["windows-debug"]
+    }
+]

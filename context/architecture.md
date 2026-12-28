@@ -15,8 +15,8 @@ The subsystems have documents of their own: see [README.md](README.md).
 | `PandaUI` | The UI library of the games and of the editor (`pandaui.md`). |
 | `Panda` | The engine: the application loop, worlds (`world.md`), assets, the script host (`scripting.md`). |
 | `Modules/<Name>` | Engine systems a project switches on: Physics, Terrain, Particles, Audio (`plugins.md`). |
-| `PandaSDK` | What a project is built with: Bamboo (the script API), headers, prebuilt libraries, the resources of the engine, the sources of the modules. No engine sources. |
-| `PandaRuntime` | The smallest runtime of an exported game. |
+| `PandaSDK` | What a project is built with: Bamboo (the script API) with its headers, two prebuilt libraries, the resources of the engine, the template of each language. No sources and no headers of the engine. |
+| `PandaRuntime` | The runtime of an exported game: one function its `main` calls. |
 | `PandaEditorKit` | What the editor parts of modules are written against: form widgets, `EditorHost`, the registries of `EditorExtensions`. |
 | `PandaEditor` | The editor (`editor.md`). |
 
@@ -28,7 +28,8 @@ The subsystems have documents of their own: see [README.md](README.md).
   libraries is a target of its own, inside neither: `PandaUI/backends/fern-miren`.
 - `Miren` depends on `Fern` for the context interface, never the other way. Fern makes a GL context
   and knows its loader; Miren loads the GL functions through it on the render thread.
-- The entry point belongs to the application, not to Fern: the export template has one per platform.
+- The entry point belongs to the application, not to Fern: a game has its `main` in `Export/`, one for every
+  platform.
 - Foundation, PandaAsync, Fern, Miren, Rain and PandaUI build alone and have read-only mirrors
   (`infrastructure.md`, "Mirrors"). What only such a library needs lies in its own `Vendor`.
 - A tool outside the tree builds the engine as a subproject:
@@ -41,14 +42,22 @@ The subsystems have documents of their own: see [README.md](README.md).
 - The graphics backend is fixed at build time by `PANDA_SHADER_BACKEND`: Metal on Apple, D3D11 on
   Windows, OpenGL elsewhere.
 - `PANDA_EDITOR_API` compiles the editor's side of the engine libraries (`PND_EDITOR`). It changes
-  the layout of engine classes, so everything that links the engine is compiled as its libraries
-  were: an SDK package records the choice (`PandaSDKBackend.cmake`) and gives it to the game.
-- The oldest macOS or iOS a game runs on is named once, by the tree that packs the SDK
-  (`CMAKE_OSX_DEPLOYMENT_TARGET`). The package hands it to scripts and exports; neither the editor
-  nor a project names a version.
+  the layout of engine classes, so everything that links the engine is compiled in one tree. A game is
+  not: what it calls of the engine is C (`PandaRuntime.h`, the ABI of the scripts), and the SDK has no other
+  header of it.
+- **The SDK has two libraries, and nothing is in both**: `PandaSDK`, which scripts are linked with (Bamboo,
+  the C API of the languages, PandaUI), and `PandaRuntime`, which a game takes besides (the runtime, the
+  engine with every module, the third-party code). A linker takes what is used, and nobody outside has to
+  know the parts. `platform.json` next to them says what a build has to know: the graphics API, the oldest
+  system.
+- One library of all of it would bring the engine into the scripts: a linker takes the first object that has
+  what it looks for, also when that is a function of the standard library.
+- The oldest macOS or iOS a game runs on is that of the libraries: the tree that packs the SDK names it
+  (`CMAKE_OSX_DEPLOYMENT_TARGET`), cmake reads it from `platform.json`. A package of Swift cannot read it, so
+  the template of Swift repeats it.
 - In the package `include/` is an ordinary folder and `vendor/include/` a system one. Xcode leaves
-  system headers out of what an object depends on: a module compiled against an older header would
-  be linked with newer libraries.
+  system headers out of what an object depends on: scripts compiled against an older header would
+  be linked with a newer library.
 - The smoke tests hold what no scene shows: `PandaSmoke`, `MirenSmoke`, `RainSmoke`,
   `PandaAsyncSmoke`, `FernFilesSmoke`, `FernNetSmoke`, each with a script (`panda_run_smoke.sh`),
   and the target `BambooAsyncSmoke`.
@@ -60,11 +69,12 @@ A folder of text files with no absolute path in it.
 | Path | What it is |
 | --- | --- |
 | `.Panda/project.json` | The settings of the project (`ProjectSettings`). A folder whose file has no `name` is not a project. |
-| `.Panda/session.json` | What was open, the cameras, the export target. Not in version control. |
+| `.Panda/session.json` | What was open, the cameras, the platform of the export. Not in version control. |
+| `.Panda/sdk` | A link to the SDK, made by the editor: the one path the files of a project know it by. Not in version control. |
 | `Assets/` | The assets: exactly the files of this folder. Nothing else in the project is an asset. |
-| `Scripts/<Name>/` | The code of the game, a CMake project (`scripting.md`, `bindings.md`). |
-| `Package.swift`, `Cargo.toml`, `build.zig`, `.clangd` | What the tools of the language look for at the root. |
-| `Export/` | The CMake project of the built game (`export.md`, `editor-builds.md`). |
+| `Scripts/<Name>/` | The code of the game (`scripting.md`, `bindings.md`). |
+| `Package.swift`, `<Name>.xcodeproj`, `Cargo.toml`, `build.zig`, `.clangd` | What the tools of the language look for at the root. |
+| `Export/` | The built game: its `main`, its icon, how it is built (`export.md`, `editor-builds.md`). |
 
 - `<Name>` is the `name` of `project.json`, never the name of the folder. The library, the game and
   its save folder follow from it.

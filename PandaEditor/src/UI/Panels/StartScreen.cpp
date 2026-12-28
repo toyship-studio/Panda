@@ -506,8 +506,7 @@ void StartScreenController::startScreenDidRequestNewProject() {
     // The languages of the SDK, and what the machine lacks to build each, as it is now.
     m_model.languages.clear();
     for (const Panda::ProjectLanguage &language : Panda::ProjectLanguages::all()) {
-        const bool missing = !language.tool.empty() && !Panda::SystemTools::findExecutable(language.tool);
-        m_model.languages.push_back({language.title, missing ? language.toolHint : std::string()});
+        m_model.languages.push_back({language.title, m_loader.missingTool(language)});
     }
     syncView();
 }

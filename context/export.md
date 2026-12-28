@@ -1,18 +1,19 @@
 # Export: the cook, the pack and the check of a game
 
-How a project becomes a game. The build itself (cmake, the targets): `editor-builds.md`. Code:
+How a project becomes a game. The build itself: `editor-builds.md`. Code:
 `PandaEditor/src/Project/Export`, `Panda/Runtime`. For users: `PandaSDK/docs/reference/export.md`,
 `PandaSDK/docs/reference/export-check.md`.
 
-A game is its Export project (the entry point, the icon) and the cooked data it copies in,
-`.Panda/Cooked/Runtime`:
+A game is its program and one folder of data, `.Panda/Cooked/Data`, which a build copies as it is:
 
-- `project.bin`: the start world, the name, the shader features and the settings a game reads;
-- `modules.txt`: the modules with an engine part. It is loose because cmake reads it;
-- `Assets.pak`: everything else.
+- `project.bin`: the start world, the name, the modules, the shader features and the settings a game reads;
+- `Assets.pak`: the assets;
+- the resources of the engine for the platform, taken from the SDK, without those of the modules the project
+  does without.
 
-`report.json` next to them says what the cook made and is no part of the game. The folder is made anew by
-every cook.
+`report.json` next to that folder says what the cook made and is no part of the game. The data is made anew by
+every cook. **The cook knows what a game is made of, a build does not**: a build of cmake, of Xcode and of Swift
+copies the same folder.
 
 ## The cook
 

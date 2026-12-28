@@ -2,9 +2,9 @@
 
 The scripts of the game are Rust: the crate of this folder (`Cargo.toml`, `src/`), built by
 cargo with the crates of the PandaSDK — `bamboo` (the game API, scripts and their fields) and
-`pandaui` (the interface of the game). How all of it is written in Rust: PandaSDK
-`docs/reference/languages/rust.md`; when each method is called and what a field may be:
-`docs/reference/scripts.md` and `fields.md`.
+`pandaui` (the interface of the game). In `.Panda/sdk/docs/reference/`: how all of it is written
+in Rust — `languages/rust.md`; when each method is called and what a field may be — `scripts.md`,
+`fields.md`.
 
 ```rust
 use bamboo::*;
@@ -46,13 +46,12 @@ impl Script for MoveScript {
 - The interface of the game is views of PandaUI, a library made after UIKit: its classes, their
   names and what they mean are those of UIKit, in the case of Rust (`view.set_alpha(0.5)`). The
   root view is given to the window in `start` and taken back in `shutdown`:
-  `Window::main().set_root_view(Some(&view))`. It needs the line of `pandaui` in `Cargo.toml`.
-  PandaSDK `docs/reference/interface.md`.
+  `Window::main().set_root_view(Some(&view))` (`interface.md` of the same folder). It needs the
+  line of `pandaui` in `Cargo.toml`.
 - A panic inside a method of a script does not stop the game: the log names the method and the
   place, and the method is left.
-- A crate the scripts use is added in the `Cargo.toml` of this folder.
-- `sdk/` holds the crates of the PandaSDK the project is built with: the build writes it anew,
-  it is not edited and not committed.
+- A crate the scripts use is added in the `Cargo.toml` of this folder. cmake runs cargo and links
+  what it made (`CMakeLists.txt`); the game itself is described by `Export/CMakeLists.txt`.
 - `Cargo.toml` at the root of the project makes the project a workspace, so `cargo check`,
-  `cargo clippy`, `cargo fmt` and rust-analyzer work from the root (after the scripts were built
-  once); `cargo doc --open` shows the API. The game itself is built by the editor (`build`).
+  `cargo clippy`, `cargo fmt` and rust-analyzer work from the root; `cargo doc --open` shows the
+  API.

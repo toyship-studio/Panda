@@ -18,6 +18,7 @@ namespace {
         std::vector<std::string> extensions;
         std::vector<std::string> buildFiles;
         std::string scriptClass;
+        std::string build;
         std::string tool;
         std::string toolHint;
 
@@ -26,6 +27,7 @@ namespace {
         RAIN_FIELD(extensions)
         RAIN_FIELD(buildFiles)
         RAIN_FIELD(scriptClass)
+        RAIN_FIELD(build)
         RAIN_FIELD(tool)
         RAIN_FIELD(toolHint)
         RAIN_FIELDS_END
@@ -33,11 +35,11 @@ namespace {
 
     std::vector<ProjectLanguage> readLanguages() {
         std::vector<ProjectLanguage> languages;
-        const std::optional<path_t> config = findPandaSdkConfigDirectory(); // <sdk>/lib/cmake/PandaSDK
-        if (!config) { return languages; }
-        const path_t folder = config->parent_path().parent_path().parent_path() / "languages";
+        const std::optional<path_t> sdk = findPandaSdk();
+        if (!sdk) { return languages; }
         std::error_code error;
-        for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+        for (std::filesystem::directory_iterator it(*sdk / "languages", error), end; !error && it != end;
+             it.increment(error)) {
             LanguageFile file;
             if (!it->is_directory(error) || !readJsonFile(it->path() / "language.json", file)) { continue; }
             ProjectLanguage language;
@@ -46,6 +48,7 @@ namespace {
             language.extensions = std::move(file.extensions);
             language.buildFiles = std::move(file.buildFiles);
             language.scriptClass = std::move(file.scriptClass);
+            language.build = std::move(file.build);
             language.tool = std::move(file.tool);
             language.toolHint = std::move(file.toolHint);
             language.folder = it->path();

@@ -19,7 +19,7 @@ class GameUI;
 
 class RuntimeLayer final : public Layer {
 public:
-    explicit RuntimeLayer(const path_t &runtimeDataPath);
+    RuntimeLayer(const path_t &runtimeDataPath, RuntimeManifest manifest);
     ~RuntimeLayer() override;
 
     void onAttach() override;
@@ -37,6 +37,7 @@ public:
     static bool isCheckRun();
 
 private:
+    void registerModules();
     void setupPersistentDataPath();
     bool loadStaticScripts();
     void syncViewportWithWindow();
@@ -54,6 +55,7 @@ private:
     void loadPendingWorldRequest();
 
     path_t m_runtimeDataPath;
+    RuntimeManifest m_manifest;
     AssetHandlerRuntime *m_assetHandler;
     ScriptEngine *m_scriptEngine;
     World *m_world;

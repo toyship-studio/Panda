@@ -75,7 +75,7 @@ EditorController::EditorController(Panda::EditorLayer &app)
     , m_contentView(std::make_shared<ContentBrowserView>(m_assetActions.get()))
     , m_toolbarView(std::make_shared<ToolbarPanelView>(this))
     , m_outputView(std::make_shared<OutputPanelView>())
-    , m_cmakeView(std::make_shared<CMakePanelView>(app.builds()))
+    , m_buildView(std::make_shared<BuildPanelView>(app.builds()))
     , m_statisticsView(std::make_shared<StatisticsPanelView>())
     , m_profilerView(std::make_shared<ProfilerPanelView>())
     , m_settings(std::make_unique<SettingsWindow>(app, app.commands()))
@@ -108,7 +108,6 @@ EditorController::EditorController(Panda::EditorLayer &app)
     selectionChanged(); // initial state: empty → status "-"
     refreshStatistics();
 }
-
 
 EditorController::~EditorController() {
     closeAuxiliaryWindow(); // the tree leaves the window before its documents go
@@ -257,17 +256,17 @@ void EditorController::showBuildBeforePlay() {
         return;
     }
     // Only a dock the build opened closes with it: one that was open stays, with the output in it.
-    const bool open = m_dockManager->isDockOfPanelVisible("cmake");
-    showPanel("cmake");
+    const bool open = m_dockManager->isDockOfPanelVisible("build");
+    showPanel("build");
     m_buildPanelCame = !open;
 }
 
 void EditorController::buildBeforePlayEnded(bool built) {
     const bool came = std::exchange(m_buildPanelCame, false);
     if (!built) {
-        showPanel("cmake"); // the errors, in front of whatever was maximized
+        showPanel("build"); // the errors, in front of whatever was maximized
     } else if (came) {
-        m_dockManager->hideDockOfPanel("cmake");
+        m_dockManager->hideDockOfPanel("build");
     }
 }
 
@@ -283,7 +282,7 @@ bool EditorController::showPanel(const std::string &id) {
         }
         return true;
     }
-    for (const char *known : {"contentBrowser", "output", "cmake", "statistics", "profiler"}) {
+    for (const char *known : {"contentBrowser", "output", "build", "statistics", "profiler"}) {
         if (id == known) {
             m_dockManager->showPanel(id);
             return true;
@@ -740,7 +739,7 @@ void EditorController::buildLayout() {
     // The files of the project are the left column of the window, the whole height of it.
     panels.push_back({"contentBrowser", "Content Browser", Ic::PanelContentBrowser, m_contentView, Dock::Left});
     panels.push_back({"output", "Output", Ic::PanelOutput, m_outputView, Dock::Bottom});
-    panels.push_back({"cmake", "CMake", Ic::PanelCMake, m_cmakeView, Dock::Bottom});
+    panels.push_back({"build", "Build", Ic::Build, m_buildView, Dock::Bottom});
     // Diagnostic panels do not occupy the visibility strip — they are added through the dock's "+".
     panels.push_back({"statistics", "Statistics", Ic::PanelStatistics, m_statisticsView, Dock::Bottom,
                       /*open*/ true, /*inStrip*/ false});

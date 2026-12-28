@@ -1,0 +1,17 @@
+[
+    {
+        "label": "Build Debug",
+        "command": "\"./Scripts/___PROJECTNAME___/scripts/build_scripts.sh\"",
+        "args": ["debug"]
+    },
+    {
+        "label": "Build Release",
+        "command": "\"./Scripts/___PROJECTNAME___/scripts/build_scripts.sh\"",
+        "args": ["release"]
+    },
+    {
+        "label": "Open in Xcode",
+        "command": "open",
+        "args": ["\"___PROJECTNAME___.xcodeproj\""]
+    }
+]

@@ -25,7 +25,7 @@ public:
     void setStore(Panda::TypeContext *store);
     void rebuild();
     // Expands the section with this title and scrolls the list to it (the "Settings" link of a
-    // material field, the Toolchain button of the CMake panel). A view that was just made is
+    // material field, the Toolchain button of the Build panel). A view that was just made is
     // scrolled once it has been laid out.
     void revealSection(const std::string &title);
     void update(double deltaTime) override;

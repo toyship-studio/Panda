@@ -64,65 +64,36 @@ namespace {
     // build — the names cmake/shader_bake.cmake gives them (PANDA_TOOLS_HOST_PLATFORM,
     // PANDA_TOOLS_HOST_ARCH), which is where the build puts the tools (cmake/bundled_cmake.cmake,
     // cmake/bundled_slang.cmake).
-    std::vector<path_t> toolRelativePaths(const char *root, const char *tool, const char *name) {
+    path_t carriedToolPath(const char *tool, const std::string &name) {
 #if defined(PLATFORM_MACOS)
         const char *system = "mac";
-        const char *suffix = "";
-#elif defined(PLATFORM_LINUX)
-        const char *system = "linux";
-        const char *suffix = "";
 #elif defined(PLATFORM_WINDOWS)
         const char *system = "windows";
-        const char *suffix = ".exe";
 #else
-        return {};
+        const char *system = "linux";
 #endif
 #if defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)
         const char *processor = "aarch64";
 #else
         const char *processor = "x86_64";
 #endif
-        return {path_t(root) / tool / system / processor / "bin" / (std::string(name) + suffix)};
+#if defined(PLATFORM_WINDOWS)
+        const char *suffix = ".exe";
+#else
+        const char *suffix = "";
+#endif
+        return path_t(tool) / system / processor / "bin" / (name + suffix);
     }
 
-    std::vector<path_t> bundledCMakeRelativePaths() { return toolRelativePaths("Tools", "cmake", "cmake"); }
-
-    std::vector<path_t> sdkCMakeRelativePaths() { return toolRelativePaths("tools", "cmake", "cmake"); }
-
-    std::vector<path_t> bundledSlangRelativePaths() { return toolRelativePaths("Tools", "slang", "slangc"); }
-
-    std::vector<path_t> sdkSlangRelativePaths() { return toolRelativePaths("tools", "slang", "slangc"); }
-
-    std::optional<path_t> findExistingExecutable(const path_t &basePath, const std::vector<path_t> &relativePaths) {
-        for (const path_t &relativePath : relativePaths) {
-            path_t candidate = basePath / relativePath;
-            if (std::filesystem::exists(candidate)) { return candidate; }
-        }
-        return std::nullopt;
-    }
-
-    std::optional<path_t> bundledCMakePath() {
-        return findExistingExecutable(Fern::getStaticResourcesPath(), bundledCMakeRelativePaths());
-    }
-
-    std::optional<path_t> sdkCMakePath() {
-        std::optional<path_t> sdkConfigDirectory = findPandaSdkConfigDirectory();
-        if (!sdkConfigDirectory.has_value()) { return std::nullopt; }
-
-        path_t sdkRoot = std::filesystem::weakly_canonical(*sdkConfigDirectory / ".." / ".." / "..");
-        return findExistingExecutable(sdkRoot, sdkCMakeRelativePaths());
-    }
-
-    std::optional<path_t> bundledSlangPath() {
-        return findExistingExecutable(Fern::getStaticResourcesPath(), bundledSlangRelativePaths());
-    }
-
-    std::optional<path_t> sdkSlangPath() {
-        std::optional<path_t> sdkConfigDirectory = findPandaSdkConfigDirectory();
-        if (!sdkConfigDirectory.has_value()) { return std::nullopt; }
-
-        path_t sdkRoot = std::filesystem::weakly_canonical(*sdkConfigDirectory / ".." / ".." / "..");
-        return findExistingExecutable(sdkRoot, sdkSlangRelativePaths());
+    // The one in the bundle of the editor, else the one of the SDK.
+    std::optional<path_t> findCarriedTool(const char *tool, const char *name) {
+        std::error_code error;
+        const path_t bundled = Fern::getStaticResourcesPath() / "Tools" / carriedToolPath(tool, name);
+        if (std::filesystem::exists(bundled, error)) { return bundled; }
+        const std::optional<path_t> sdk = findPandaSdk();
+        if (!sdk) { return std::nullopt; }
+        const path_t packaged = *sdk / "tools" / carriedToolPath(tool, name);
+        return std::filesystem::exists(packaged, error) ? std::optional<path_t>(packaged) : std::nullopt;
     }
 
     // An executable by its name: the folders of PATH, then the usual install folders — a GUI
@@ -172,10 +143,6 @@ namespace {
             }
         }
         return std::nullopt;
-    }
-
-    std::optional<path_t> pathCMakePath() {
-        return findInPath("cmake");
     }
 
     void emitCommandOutput(const SystemTools::CommandOutputCallback &callback, std::string line) {
@@ -571,7 +538,14 @@ namespace {
     // How an editor is told the file and the place in it. One this code does not know gets the
     // file alone: a place written its own way would be opened as a file of that name.
     std::vector<std::string> editorArguments(const std::string &name, const path_t &path, int line, int column) {
-        const std::string file = path.string();
+        std::string file = path.string();
+        if (name == "xed") {
+            // Of a folder Xcode opens the project there is in it.
+            std::error_code error;
+            for (const auto &entry : std::filesystem::directory_iterator(path, error)) {
+                if (entry.path().extension() == ".xcodeproj") { file = entry.path().string(); }
+            }
+        }
         if (line <= 0) { return {file}; }
         const std::string place = file + ":" + std::to_string(line) + (column > 0 ? ":" + std::to_string(column) : "");
         if (isOneOf(name, {"zed", "zeditor", "zed-preview", "subl", "sublime_text"})) { return {place}; }
@@ -713,16 +687,38 @@ std::optional<path_t> SystemTools::findExecutable(const std::string &command) {
 }
 
 std::optional<path_t> SystemTools::findCMakeExecutable() {
-    if (std::optional<path_t> path = bundledCMakePath()) { return path; }
-    if (std::optional<path_t> path = sdkCMakePath()) { return path; }
-    return pathCMakePath();
+    if (std::optional<path_t> carried = findCarriedTool("cmake", "cmake")) { return carried; }
+    return findInPath("cmake");
 }
 
 std::optional<path_t> SystemTools::findSlangExecutable() {
     // PATH is not tried: slangc is not installed system-wide — only the bundle and the SDK
     // (cmake/bundled_slang.cmake).
-    if (std::optional<path_t> path = bundledSlangPath()) { return path; }
-    return sdkSlangPath();
+    return findCarriedTool("slang", "slangc");
+}
+
+bool SystemTools::linkFolder(const path_t &link, const path_t &folder) {
+    std::error_code error;
+#ifdef PLATFORM_WINDOWS
+    const DWORD attributes = GetFileAttributesW(link.c_str());
+    const bool there = attributes != INVALID_FILE_ATTRIBUTES;
+    const bool isLink = there && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+#else
+    const std::filesystem::file_status status = std::filesystem::symlink_status(link, error);
+    const bool there = std::filesystem::exists(status);
+    const bool isLink = std::filesystem::is_symlink(status);
+#endif
+    if (there && (!isLink || std::filesystem::equivalent(link, folder, error))) { return true; }
+    std::filesystem::create_directories(link.parent_path(), error);
+#ifdef PLATFORM_WINDOWS
+    if (isLink) { RemoveDirectoryW(link.c_str()); }
+    // A junction: a link to a folder that asks for no rights.
+    return runCommand("cmd.exe", {"/C", "mklink", "/J", link.string(), folder.string()}, {}, [](std::string_view) {});
+#else
+    if (isLink) { std::filesystem::remove(link, error); }
+    std::filesystem::create_directory_symlink(folder, link, error);
+    return !error;
+#endif
 }
 
 bool SystemTools::runCommand(

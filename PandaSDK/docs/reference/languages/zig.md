@@ -236,7 +236,6 @@ const Meter = struct {
 |---|---|
 | `build.zig` | the build of the scripts: add packages here |
 | `Scripts/<ProjectName>/src/root.zig` | the list of the scripts |
-| `Scripts/<ProjectName>/sdk/` | the Zig of the SDK, written by the build: do not edit or commit |
 
 - Zig 0.17 ([ziglang.org](https://ziglang.org/download/)) builds for every platform from any machine.
   The Windows build has not been run on a Windows machine yet.

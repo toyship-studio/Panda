@@ -94,7 +94,7 @@ namespace {
 
 /* ------------------------------ A step of the export ------------------------------ */
 
-// One of the three steps of an export with its state: a dot of the color of the state and the
+// One of the two steps of an export with its state: a dot of the color of the state and the
 // name. To a UI test — an element "step" whose value is the state.
 class ExportWindowView::StepView final : public Panel {
 public:
@@ -195,7 +195,7 @@ ExportWindowView::ExportWindowView(Panda::EditorLayer &app, std::function<void()
     : m_app(app)
     , m_builds(app.builds())
     , m_onClose(std::move(onClose))
-    , m_targets(ProjectBuilds::exportTargets()) {
+    , m_platforms(Panda::exportPlatforms()) {
     setAccessibilityIdentifier("exportWindow");
     setFocusable(true); // Escape closes the window also with nothing in focus
     setBackgroundColor(ThemeColor::windowBackground);
@@ -284,25 +284,25 @@ void ExportWindowView::buildChoices(View &parent) {
     m_startWorld->layout().setFlexDirection(FlexDirection::Column);
     parent.addSubview(std::make_shared<PropertyRow>("Start World", m_startWorld));
 
-    // For what. The targets are the ones this machine can build.
+    // For what. The platforms are the ones this machine can build for.
     m_target = std::make_shared<SegmentedControl>();
     m_target->setAccessibilityIdentifier("target");
     std::vector<std::string> names;
     int chosen = 0;
-    for (size_t i = 0; i < m_targets.size(); i++) {
-        names.emplace_back(ProjectBuilds::exportTargetName(m_targets[i]));
-        if (m_targets[i] == m_builds.exportTarget()) { chosen = static_cast<int>(i); }
+    for (size_t i = 0; i < m_platforms.size(); i++) {
+        names.emplace_back(Panda::exportPlatformTitle(m_platforms[i]));
+        if (m_platforms[i] == m_builds.exportPlatform()) { chosen = static_cast<int>(i); }
     }
     m_target->setSegments(std::move(names));
     m_target->setSelectedSegmentIndex(chosen);
     m_target->setOnSelectionChanged([this](SegmentedControl &target) {
         const int index = target.selectedSegmentIndex();
-        if (index < 0 || index >= static_cast<int>(m_targets.size())) { return; }
-        m_builds.setExportTarget(m_targets[index]);
+        if (index < 0 || index >= static_cast<int>(m_platforms.size())) { return; }
+        m_builds.setExportPlatform(m_platforms[index]);
         m_shownActions = -1; // the name of the IDE on its button
         syncGame();
     });
-    if (m_targets.size() > 1) { parent.addSubview(std::make_shared<PropertyRow>("Target", m_target, false)); }
+    if (m_platforms.size() > 1) { parent.addSubview(std::make_shared<PropertyRow>("Target", m_target, false)); }
 
     m_config = std::make_shared<SegmentedControl>();
     m_config->setAccessibilityIdentifier("configuration");
@@ -314,9 +314,10 @@ void ExportWindowView::buildChoices(View &parent) {
     });
     parent.addSubview(std::make_shared<PropertyRow>("Configuration", m_config, false));
 
-    // The Export project of the game — the cmake project the game is built from, with its name,
-    // its icon and its signing: a folder of files, shown where files are.
-    auto showProject = makeButton("Show in Folder", ButtonStyle::Link, "showExportProject", "The name, the icon, the signing of the game");
+    // The folder Export of the project: the entry point and the icon of the game, and in most
+    // languages its build files. Files are shown where files are.
+    auto showProject =
+        makeButton("Show in Folder", ButtonStyle::Link, "showExportProject", "What the game is built from");
     showProject->setButtonSize(ButtonSize::Small);
     showProject->setOnClick([this](Button &) { m_builds.showFolder(BuildTargetKind::Export); });
     parent.addSubview(std::make_shared<PropertyRow>("Export Project", showProject, false));
@@ -327,8 +328,10 @@ void ExportWindowView::buildActions(View &parent) {
     m_build = makeButton("Build", ButtonStyle::Accent, "build", "Cook the data, then build the game");
     m_build->setOnClick([this](Button &) { m_builds.start(BuildTargetKind::Export, BuildAction::Build); });
     buttons->addSubview(m_build);
-    m_openIde = makeButton("Open in Xcode", ButtonStyle::Neutral, "openIde", "Cook the data, then open the Export project");
-    m_openIde->setOnClick([this](Button &) { m_builds.openExportProject(); });
+    m_openIde = makeButton(
+        "Open in Xcode", ButtonStyle::Neutral, "openIde", "Cook the data, then open the project of the game"
+    );
+    m_openIde->setOnClick([this](Button &) { m_builds.start(BuildTargetKind::Export, BuildAction::Open); });
     buttons->addSubview(m_openIde);
     m_cook = makeButton("Cook Only", ButtonStyle::Neutral, "cook", "Only the data: what the game would carry");
     m_cook->setOnClick([this](Button &) { m_builds.start(BuildTargetKind::Export, BuildAction::Cook); });
@@ -344,10 +347,10 @@ void ExportWindowView::buildActions(View &parent) {
     buttons->addSubview(m_stop);
     parent.addSubview(buttons);
 
-    // How it goes: the three steps, and a bar that moves while one of them runs.
+    // How it goes: the two steps, and a bar that moves while one of them runs.
     auto steps = rowPanel(Spacing::lg);
     steps->setAccessibilityIdentifier("steps");
-    static const char *const TITLES[] = {"Cook", "Configure", "Build"};
+    static const char *const TITLES[] = {"Cook", "Build"};
     for (size_t i = 0; i < m_steps.size(); i++) {
         m_steps[i] = std::make_shared<StepView>(TITLES[i]);
         steps->addSubview(m_steps[i]);
@@ -538,14 +541,9 @@ void ExportWindowView::syncChoices() {
 /* ------------------------------ The run ------------------------------ */
 
 ExportWindowView::StepState ExportWindowView::stateOf(ExportStep step) const {
+    // The run goes as far as its action: a cook alone never comes to the build.
     const ExportStep current = m_builds.exportStep();
-    if (current == ExportStep::None) { return StepState::Idle; }
-    // The run goes as far as its action: a cook alone, the project configured, the game built.
-    const BuildAction action = m_builds.action();
-    const ExportStep last = action == BuildAction::Cook        ? ExportStep::Cook
-                            : action == BuildAction::Configure ? ExportStep::Configure
-                                                               : ExportStep::Build;
-    if (step > last || step > current) { return StepState::Idle; }
+    if (current == ExportStep::None || step > current) { return StepState::Idle; }
     if (step < current) { return StepState::Done; }
     switch (m_builds.lastResult()) {
         case ProjectBuilds::Result::Running: return StepState::Running;
@@ -603,7 +601,8 @@ void ExportWindowView::syncRun() {
 
     // What can be pressed. One build at a time: the export waits for a build of the scripts.
     const bool canStart = !running && !m_shownStartWorld.empty();
-    const int actions = (canStart ? 1 : 0) | (exportRunning ? 2 : 0) | (static_cast<int>(m_builds.exportTarget()) << 2);
+    const int actions =
+        (canStart ? 1 : 0) | (exportRunning ? 2 : 0) | (static_cast<int>(m_builds.exportPlatform()) << 2);
     if (actions == m_shownActions) { return; }
     m_shownActions = actions;
     m_build->setEnabled(canStart);
@@ -612,11 +611,10 @@ void ExportWindowView::syncRun() {
     m_stop->setCollapsed(!exportRunning); // there while there is something to stop
     m_stop->setTitle("Stop");
     m_stop->setEnabled(true);
-    // A target whose project is makefiles has no IDE to open it in.
-    const std::string ide = ProjectBuilds::exportIdeName(m_builds.exportTarget());
+    const std::string ide = m_builds.exportIde(); // empty: there is none to open the game in
     m_openIde->setCollapsed(ide.empty());
     m_openIde->setTitle("Open in " + ide);
-    m_target->setUserInteractionEnabled(!exportRunning); // a run keeps the target it began with
+    m_target->setUserInteractionEnabled(!exportRunning); // a run keeps the platform it began with
     m_config->setUserInteractionEnabled(!exportRunning);
     m_progress->setHidden(!exportRunning);
     m_progress->setIndeterminate(exportRunning);
@@ -627,8 +625,8 @@ void ExportWindowView::syncRun() {
 
 void ExportWindowView::syncGame() {
     const ProjectBuilds::BuiltGame game = m_builds.builtGame();
-    const std::string target = ProjectBuilds::exportTargetName(m_builds.exportTarget());
-    const std::string what = target + ", " + configName(m_builds.exportConfig());
+    const std::string what =
+        std::string(Panda::exportPlatformTitle(m_builds.exportPlatform())) + ", " + configName(m_builds.exportConfig());
     std::string title, detail;
     if (game.product.empty()) {
         title = "Not built";

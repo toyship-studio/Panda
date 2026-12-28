@@ -1,0 +1,23 @@
+# What the editor makes of the files of the project, its link to the PandaSDK, the saves of the game
+.Panda/Cooked
+.Panda/SaveData
+.Panda/ScriptCache
+.Panda/Shaders
+.Panda/Textures
+.Panda/sdk
+.Panda/session.json
+
+# Builds of the scripts and of the game
+Export/build
+Scripts/*/bin
+Scripts/*/build
+Scripts/*/out
+cmake-build-*
+CMakeUserPresets.json
+
+# Editors of code, and the system
+.idea
+.vs
+.vscode
+.DS_Store
+*~

@@ -1,9 +1,9 @@
 # The scripts of ___PROJECTNAME___: Zig
 
 The scripts of the game are Zig (0.17): the sources of `src/`, built by zig (`build.zig` at the
-root of the project) with the module `panda` of the PandaSDK. How all of it is
-written in Zig: PandaSDK `docs/reference/languages/zig.md`; when each method is called and what a
-field may be: `docs/reference/scripts.md` and `fields.md`.
+root of the project) with the module `panda` of the PandaSDK. In `.Panda/sdk/docs/reference/`:
+how all of it is written in Zig — `languages/zig.md`; when each method is called and what a field
+may be — `scripts.md`, `fields.md`.
 
 ```zig
 const std = @import("std");
@@ -55,16 +55,16 @@ pub fn update(self: *MoveScript, delta_time: f32) void {
 - The interface of the game is views of PandaUI, a library made after UIKit: its classes, their
   names and what they mean are those of UIKit, and what is `view.alpha = 0.5` there is
   `c.pandaui_view_set_alpha(view, 0.5)` here. The root view is given to the window in `start` and
-  taken back in `shutdown`: `c.pandaui_window_set_root_view(window, view)`. PandaSDK
-  `docs/reference/interface.md`.
+  taken back in `shutdown`: `c.pandaui_window_set_root_view(window, view)` (`interface.md` of the
+  same folder).
 - `std.log` writes the log of the game: `std.log.info("{d} coins", .{count})`.
 - A panic — a failed `unreachable`, an index out of range, an overflow in a build with safety —
   stops the program: the editor, while the game plays in it.
 - A package the scripts use is named in `build.zig.zon` and added in `build.zig`, both at the root
-  of the project.
+  of the project. cmake runs zig and links what it made (`CMakeLists.txt`); the game itself is
+  described by `Export/CMakeLists.txt`.
 - `sdk/` is the Zig of the PandaSDK the project is built with — the build of the scripts, the
   module `panda`, the headers: the build of the project writes it anew, it is not edited and
   not committed. With it there — after the scripts were built once — zig and a Zig language
   server (zls) work from the root of the project: `zig build check` compiles the scripts,
-  `zig fmt Scripts/___PROJECTNAME___/src` formats them. The game itself is built by the editor
-  (`build`).
+  `zig fmt Scripts/___PROJECTNAME___/src` formats them.

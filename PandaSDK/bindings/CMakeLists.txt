@@ -14,7 +14,7 @@
 include("${PANDA_UI_DIRECTORY}/bindings/cmake/Bindings.cmake")
 
 set(rules "${CMAKE_CURRENT_SOURCE_DIR}/rules.json")
-foreach (_SDK_DIR ${PANDA_BUILTIN_MODULE_SDK_DIRS})
+foreach (_SDK_DIR IN LISTS PANDA_MODULE_SDK_DIRS)
     if (EXISTS "${_SDK_DIR}/bindings.json")
         list(APPEND rules "${_SDK_DIR}/bindings.json")
     endif ()
@@ -38,28 +38,13 @@ pandaui_bindings_c_library(CBamboo
     LIBRARY PandaSDK
     PROTOCOLS
     MODULE_HEADERS c/include/CBamboo/Scripts.h
-    SOURCES c/src/Scripts.cpp
+    SOURCES c/src/Scripts.cpp c/src/ScriptLibrary.cpp
     IMPORTS CPandaUI
 )
 set_target_properties(CBamboo PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
-# panda_sdk_package(DESTINATION <folder of the package> FILES <file>... [DEPENDS <target>...])
-#
-# Files a language adds to the package of the SDK: the sources of its modules, the functions its
-# projects are built with. Called by the folder of a language; PandaSDK/CMakeLists.txt copies
-# what was named when it packages.
-function(panda_sdk_package)
-    cmake_parse_arguments(PARSE_ARGV 0 arg "" "DESTINATION" "FILES;DEPENDS")
-    if (NOT arg_DESTINATION OR NOT arg_FILES)
-        message(FATAL_ERROR "panda_sdk_package: DESTINATION and FILES are required")
-    endif ()
-    set_property(GLOBAL APPEND PROPERTY PANDA_SDK_LANGUAGE_PACKAGE_COMMANDS
-        COMMAND ${CMAKE_COMMAND} -E make_directory "${PANDA_SDK_PACKAGE_DIR}/${arg_DESTINATION}"
-        COMMAND ${CMAKE_COMMAND} -E copy ${arg_FILES} "${PANDA_SDK_PACKAGE_DIR}/${arg_DESTINATION}/"
-    )
-    set_property(GLOBAL APPEND PROPERTY PANDA_SDK_LANGUAGE_PACKAGE_DEPENDS ${arg_FILES} ${arg_DEPENDS})
-endfunction()
-
+# What a language adds to the package of the SDK — the sources of its modules — it names itself
+# (panda_sdk_package).
 foreach (language IN LISTS PANDA_SDK_LANGUAGE_IDS)
     if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${language}/CMakeLists.txt")
         add_subdirectory(${language})

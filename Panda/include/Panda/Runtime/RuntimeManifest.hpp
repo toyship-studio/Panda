@@ -9,6 +9,9 @@ namespace Panda {
 struct RuntimeManifest final : public Rain::Codable {
     std::string worldPath;
     std::string gameName; // save directory in the OS path (persistent data path)
+    // The modules the project has enabled, dependencies first: their ids (BuiltinModules.hpp). The
+    // game has the code of every module and registers these.
+    std::vector<std::string> modules;
     // The shader features of the project (ShaderFeatures.hpp): the shaders of the game are cooked
     // for this set, the runtime enables exactly it.
     std::vector<std::string> shaderFeatures;
@@ -21,6 +24,7 @@ struct RuntimeManifest final : public Rain::Codable {
     RAIN_FIELDS_BEGIN(RuntimeManifest)
     RAIN_FIELD(worldPath)
     RAIN_FIELD(gameName)
+    RAIN_FIELD(modules)
     RAIN_FIELD(shaderFeatures)
     RAIN_FIELD(projectSettings)
     RAIN_FIELDS_END
@@ -28,6 +32,7 @@ struct RuntimeManifest final : public Rain::Codable {
     void clear() {
         worldPath.clear();
         gameName.clear();
+        modules.clear();
         shaderFeatures.clear();
         projectSettings.clear();
     }

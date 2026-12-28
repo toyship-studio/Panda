@@ -13,9 +13,8 @@ name = "scripts"
 crate-type = ["staticlib"]
 
 [dependencies]
-# The crates of the PandaSDK: the build of the project copies them into sdk/ from the SDK it is
-# built with, so build the scripts in the editor once before cargo or rust-analyzer is asked
-# about them. `bamboo` is the game API; `pandaui` is the interface — its views, controls and
+# The crates of the PandaSDK: .Panda/sdk is a link to it, which the editor makes when it opens the
+# project. `bamboo` is the game API; `pandaui` is the interface — its views, controls and
 # animations — for the scripts that show one. Crates of crates.io are added as in any crate.
-bamboo = { path = "sdk/bamboo" }
-# pandaui = { path = "sdk/pandaui" }
+bamboo = { path = "../../.Panda/sdk/bindings/rust/bamboo" }
+# pandaui = { path = "../../.Panda/sdk/bindings/rust/pandaui" }

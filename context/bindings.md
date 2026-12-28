@@ -16,10 +16,11 @@ of the C++ API. For users: `PandaSDK/docs/reference/languages/`.
 | | |
 |---|---|
 | `PandaUI/bindings` | the mechanism, free of the engine: the description (`api/`), the C ABI (`c/`), a generator per language. Each folder says its contract in its `README.md` |
-| `PandaSDK/bindings` | the game API by the same steps: the rules, the C library `CBamboo`, and what a script is in Swift and Rust, written by hand |
+| `PandaSDK/bindings` | the game API by the same steps: the rules, the C library `CBamboo`, what a script is in Swift and Rust, written by hand, and the engine as a package of Swift |
 | `Modules/<Module>/sdk/bindings.json` | the rules of the API of a module |
-| `PandaSDK/languages/<id>` | a language of projects: what the editor reads, how it is built, what a new project gets |
-| `PandaSDK/cmake/PandaScripts.cmake` | the function a project adds its scripts by, the same for all (`editor-builds.md`) |
+| `PandaSDK/languages/<id>` | a language of projects: what the editor reads, the project a new one is a copy of, how cmake builds it |
+| `PandaSDK/template/Assets` | the assets a new project begins with, in every language |
+| `PandaSDK/cmake` | the functions a project of cmake is built by, the same for every language (`editor-builds.md`) |
 
 Zig has no generator: it reads the headers of C by itself.
 
@@ -35,14 +36,14 @@ Zig has no generator: it reads the headers of C by itself.
 ## A folder of a language
 
 - `language.json`: the title, the extensions of the sources, the other files that ask for a build, how a
-  script class looks in a source, the tool it needs.
+  script class looks in a source, what builds a project, the tool it needs.
+- **`template/`: a whole project but for its `Assets`**, which are the same in every language and lie once, in
+  `PandaSDK/template/Assets`. New Project copies the two folders and puts the name in place of
+  `___PROJECTNAME___`; nothing is composed, and what a project of a language is, is seen in one place. The price
+  is the same file in several templates: packaging the SDK compares them (`check_project_templates.cmake`).
 - `language.cmake`: one function that makes the sources a part of a target. It serves the script library and
-  the game alike.
-- `template/`: laid over the template of the editor: the sources, and the manifest the tools of the language
-  look for at the root. What serves every language is in the template of the editor alone, one file for all:
-  `Scripts/<Name>/CMakeLists.txt`, `.gitignore`.
-- **No path of a machine is in a file of a project.** What a language server must see is copied into
-  `Scripts/<Name>/sdk/` at configure, only where it differs.
+  the game alike. Swift has none: cmake does not build it.
+- **No path of a machine is in a file of a project**: the tools of a language read the SDK through `.Panda/sdk`.
 - Swift modules and Rust crates go into the package as sources: a compiled Swift module fits one version of
   the compiler.
 
@@ -50,26 +51,33 @@ Zig has no generator: it reads the headers of C by itself.
 
 - **The manifest is the user's**: `Package.swift`, `Cargo.toml`, `build.zig`. A package is added there and
   nowhere else, and it is in the editor and in the game.
-- cargo and zig make one static library of everything. SwiftPM leaves beside the library what the packages
-  come with, and what that is, is known only after its build: `languages/swift/Link.cmake` then writes the
-  arguments of the link, `PandaGameFiles.cmake` puts frameworks, dynamic libraries and resources into the
-  game.
-- **SwiftPM is asked at every build**, and no list of sources is kept: it knows what has changed.
-- **Its two build systems write into a package where its resources are**: `native` beside the executable,
-  `swiftbuild` in `Resources/` of an application. So a game for macOS is built by `swiftbuild` and everything
-  else by `native`: a library `swiftbuild` made finds no resource in the editor and stops it, and the tool of
-  a plugin is not built for iOS.
-- **The library is linked whole**, or a conformance or a category nothing names is lost. So is a static
-  library of a package that has any, and no other: `-ObjC` would act on the whole link and pull the windows
-  of Fern into the script library.
-- **`swiftbuild` is told an architecture, not a triple**: of a triple it takes no notice and builds a release
-  for both kinds of a Mac. Its library holds the static libraries of the packages twice, so the library that
-  is linked is made of the objects beside it.
+- cargo and zig make one static library of everything, and cmake links it whole: a script registers itself, and
+  nothing names it.
 - **A static library does not say what it needs of the system**: that is named in
-  `Scripts/<Name>/CMakeLists.txt`, the same in every language. On Apple clang and swiftc leave the name in
-  the object, so Swift seldom asks for it there.
-- The scripts of a Swift project are found by a plugin of the package `Panda`, not by cmake: Xcode and
-  `swift build` build the same thing the editor does.
+  `Scripts/<Name>/CMakeLists.txt`, the same in every language of cmake.
+
+## Swift
+
+- **The engine is a package like any other** (`bindings/swift-panda` of the SDK): the modules as sources over the
+  libraries of the SDK. A project depends on it by path, so `swift build` and Xcode build its scripts and its
+  game with nothing of ours in between.
+- **The Xcode project is a file of the template**, because a package cannot be an application of Apple. It adds
+  to the package what an application has: the identifier, the icon, the signing, the data.
+- **What the scheme Scripts does for the editor is a script of the SDK**
+  (`package/give_scripts_to_editor.sh`), and the project has the call alone: a project stays with its user, a
+  script of the SDK is replaced with the editor. It signs the library too: Xcode does not, and Apple silicon
+  loads no code without a signature.
+- **A package cannot tell a phone from its simulator**, and the SDK has libraries for each: the Xcode project
+  says where they are, the package names them.
+- **What nothing names, a linker leaves out**: the entry of the script library and the function that registers
+  the scripts are named by the module `CBamboo` of the package, `ScriptsLink.cpp` for cmake.
+- The scripts of a project are found by a plugin of the package, so Xcode and `swift build` build the same thing
+  the editor does.
+- **The flags of the linker of a package reach whoever links it.** `-ObjC`, which a static framework with a
+  category asks for, is therefore for a project to add: for all of them it would pull the windows of Fern into
+  the script library.
+- Two build systems come with Swift, `native` and `swiftbuild`, and lay products out in their own ways: where a
+  product is, `swift build --show-bin-path` says.
 
 ## When the API grows
 
@@ -127,7 +135,5 @@ Each is a decision to take first:
 3. A language as a part a released SDK is given, without building the engine.
 4. A Zig module with names of its own.
 5. A safe reload and a safe refused call in Swift.
-6. SwiftPM without `native`: Swift 6.4 calls it deprecated at every build and will remove it. A library made
-   by `swiftbuild` looks for the resources of its packages beside itself on Apple and beside the program on
-   Linux, so in the editor they are not found: Linux has no answer yet. Whether 6.4 builds the tool of a
-   plugin for iOS is to be seen.
+6. The resources of a package of Swift in the editor on Linux: a library looks for them beside the program
+   there, which is the editor. In a game they are found.

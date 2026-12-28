@@ -2,7 +2,11 @@
 
 #include "RecentProject.hpp"
 
+#include <Foundation/PlatformDetection.hpp>
+
 #include <optional>
+#include <string>
+#include <unordered_map>
 
 namespace Panda {
 
@@ -196,28 +200,51 @@ struct EditorExternalToolsSettings final : public Rain::Codable {
     // The text editor "Open in External Editor" starts with the file: a command (`zed`, `code`)
     // or the path of an executable; empty — the application the system opens the file with.
     std::string editor;
+    // Another one for the projects in a language, by its id; empty — the one above. Xcode knows a
+    // project in Swift by its .xcodeproj and has nothing to do in the folder of the others.
+#ifdef PLATFORM_MACOS
+    std::unordered_map<std::string, std::string> editorByLanguage = {{"swift", "xed"}};
+#else
+    std::unordered_map<std::string, std::string> editorByLanguage = {{"swift", ""}};
+#endif
+
+    // The one a project in this language opens in.
+    const std::string &editorOf(const std::string &language) const {
+        const auto own = editorByLanguage.find(language);
+        return own == editorByLanguage.end() || own->second.empty() ? editor : own->second;
+    }
 
     RAIN_FIELDS_BEGIN(EditorExternalToolsSettings)
     RAIN_FIELD(editor)
+    RAIN_FIELD(editorByLanguage)
     RAIN_FIELDS_END
 };
 
-/// "toolchain": what the editor builds the C++ of a project with on this machine (the CMake
-/// panel: Project/Build/ProjectBuilds). Every field is a command found in PATH and the usual
-/// install folders, or the path of an executable; empty — the default named next to it. A change
-/// of the generator or of a compiler makes the next Configure or Build start from a clean build
-/// folder: cmake does not reuse a tree made with another.
+/// "toolchain": what the editor builds a project with on this machine (the Build panel:
+/// Project/Build/ProjectBuilds). A program is a command found in PATH and the usual install
+/// folders, or the path of an executable; empty — the default named next to it. A build folder is
+/// made again when a build finds that it was made with another toolchain.
 struct EditorToolchainSettings final : public Rain::Codable {
     std::string cmake;       // empty — the cmake that comes with the editor, then the SDK's, then PATH
     std::string generator;   // cmake -G for the scripts ("Ninja", "Unix Makefiles"); empty — cmake's default
     std::string cCompiler;   // CMAKE_C_COMPILER; empty — cmake finds one
     std::string cxxCompiler; // CMAKE_CXX_COMPILER; empty — cmake finds one
+    // The programs of the languages, by the command a language names (ProjectLanguage::tool):
+    // {"cargo": "/opt/rust/bin/cargo"}; one that is not here is found by that command.
+    std::unordered_map<std::string, std::string> tools;
+
+    // What to look for to run a program of a language.
+    std::string commandOf(const std::string &tool) const {
+        const auto chosen = tools.find(tool);
+        return chosen == tools.end() || chosen->second.empty() ? tool : chosen->second;
+    }
 
     RAIN_FIELDS_BEGIN(EditorToolchainSettings)
     RAIN_FIELD(cmake)
     RAIN_FIELD(generator)
     RAIN_FIELD(cCompiler)
     RAIN_FIELD(cxxCompiler)
+    RAIN_FIELD(tools)
     RAIN_FIELDS_END
 };
 

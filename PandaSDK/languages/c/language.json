@@ -1,5 +1,6 @@
 {
     "title": "C",
     "extensions": [".c", ".h"],
+    "buildFiles": ["Scripts/___PROJECTNAME___/CMakeLists.txt"],
     "scriptClass": "PANDA_SCRIPT\\(\\s*(\\w+)\\s*[,)]"
 }

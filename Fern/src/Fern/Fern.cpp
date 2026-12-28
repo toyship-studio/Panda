@@ -16,6 +16,7 @@
 namespace Fern {
 
 static PlatformSystem *s_system = nullptr;
+static std::filesystem::path s_staticResourcesPath; // of the application; empty — the one of the system
 static FrameCallback s_frameCallback = nullptr;
 static EventsCallback s_eventsCallback = nullptr;
 static void *s_frameCallbackUserData = nullptr;
@@ -39,6 +40,7 @@ void terminate() {
     PND_ASSERT(s_system != nullptr, "FERN IS NOT INITIALIZED");
     F_DELETE(Foundation::getAllocator(), s_system);
     s_system = nullptr;
+    s_staticResourcesPath.clear();
 }
 
 Window *createWindow(const char *title, Rect rect, WindowState state, WindowType windowType, WindowFlags flags) {
@@ -131,7 +133,11 @@ EventQueue *getEventQueue() {
 
 const std::filesystem::path &getStaticResourcesPath() {
     PND_ASSERT(s_system != nullptr, "FERN NOT INITIALIZED");
-    return s_system->getStaticResourcesPath();
+    return s_staticResourcesPath.empty() ? s_system->getStaticResourcesPath() : s_staticResourcesPath;
+}
+
+void setStaticResourcesPath(const std::filesystem::path &path) {
+    s_staticResourcesPath = path;
 }
 
 std::filesystem::path getPersistentDataPath(const char *appName) {

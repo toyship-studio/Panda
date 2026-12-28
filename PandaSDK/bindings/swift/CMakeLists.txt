@@ -40,29 +40,42 @@ if (TARGET PandaUISwift)
 endif ()
 
 # The engine as a Swift package (package/Package.swift): what a project written in Swift depends on.
-panda_sdk_package(DESTINATION bindings/swift FILES "${CMAKE_CURRENT_SOURCE_DIR}/package/Package.swift")
+# A package manager of Swift knows two local packages by the names of their folders, and a project
+# may lie in one called `swift`: this one has a name nobody gives to a game.
+panda_sdk_package(DESTINATION bindings/swift-panda FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/package/Package.swift"
+    "${CMAKE_CURRENT_SOURCE_DIR}/package/give_scripts_to_editor.sh" # a step of the Xcode project of a game
+)
 foreach (target ListScripts ListScriptsTool) # the plugin that finds the scripts of a project
     file(GLOB sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/package/${target}/*.swift")
-    panda_sdk_package(DESTINATION bindings/swift/${target} FILES ${sources})
+    panda_sdk_package(DESTINATION bindings/swift-panda/${target} FILES ${sources})
 endforeach ()
-panda_sdk_package(DESTINATION bindings/swift/Bamboo FILES ${bamboo_sources} DEPENDS BambooSwiftSources ${built})
-panda_sdk_package(DESTINATION bindings/swift/PandaUI FILES ${pandaui_sources} DEPENDS PandaUISwiftSources)
+panda_sdk_package(DESTINATION bindings/swift-panda/Bamboo FILES ${bamboo_sources} DEPENDS BambooSwiftSources ${built})
+panda_sdk_package(DESTINATION bindings/swift-panda/PandaUI FILES ${pandaui_sources} DEPENDS PandaUISwiftSources)
 # A C module of a package is a target with its headers and a module map in include/, and a source
 # with something in it: SwiftPM and Xcode archive an object of every target of a library.
-foreach (library CPandaUI CBamboo)
-    get_target_property(headers ${library} BINDINGS_MODULE_FILES)
-    list(FILTER headers INCLUDE REGEX "\\.h$")
+function(_package_c_module module headers)
+    cmake_parse_arguments(PARSE_ARGV 2 arg "" "SOURCE" "DEPENDS")
     set(names "")
     foreach (header IN LISTS headers)
         get_filename_component(name "${header}" NAME)
-        string(APPEND names "    header \"${library}/${name}\"\n")
+        string(APPEND names "    header \"${module}/${name}\"\n")
     endforeach ()
-    set(written "${CMAKE_CURRENT_BINARY_DIR}/package/${library}")
-    file(CONFIGURE OUTPUT "${written}/module.modulemap" CONTENT "module ${library} {\n${names}    export *\n}\n")
-    file(CONFIGURE OUTPUT "${written}/${library}.c" CONTENT "// The functions of the module are in the libraries of the PandaSDK.\nconst char ${library}Module = 0;\n")
-    panda_sdk_package(DESTINATION bindings/swift/${library} FILES "${written}/${library}.c")
-    panda_sdk_package(DESTINATION bindings/swift/${library}/include FILES "${written}/module.modulemap")
-    panda_sdk_package(DESTINATION bindings/swift/${library}/include/${library} FILES ${headers} DEPENDS ${library})
+    set(written "${CMAKE_CURRENT_BINARY_DIR}/package/${module}")
+    file(CONFIGURE OUTPUT "${written}/module.modulemap" CONTENT "module ${module} {\n${names}    export *\n}\n")
+    if (NOT arg_SOURCE)
+        set(arg_SOURCE "${written}/${module}.c")
+        file(CONFIGURE OUTPUT "${arg_SOURCE}" CONTENT
+            "// The functions of the module are in a library of the PandaSDK.\nconst char ${module}Module = 0;\n")
+    endif ()
+    panda_sdk_package(DESTINATION bindings/swift-panda/${module} FILES "${arg_SOURCE}")
+    panda_sdk_package(DESTINATION bindings/swift-panda/${module}/include FILES "${written}/module.modulemap")
+    panda_sdk_package(DESTINATION bindings/swift-panda/${module}/include/${module} FILES ${headers} DEPENDS ${arg_DEPENDS})
+endfunction()
+foreach (library CPandaUI CBamboo)
+    get_target_property(${library}_headers ${library} BINDINGS_MODULE_FILES)
+    list(FILTER ${library}_headers INCLUDE REGEX "\\.h$")
 endforeach ()
-# What a program linked by the C++ compiler needs to hold Swift, next to the functions of the language.
-panda_sdk_package(DESTINATION languages/swift FILES "${PANDA_UI_DIRECTORY}/bindings/swift/PandaUISwift.cmake")
+_package_c_module(CPandaUI "${CPandaUI_headers}" DEPENDS CPandaUI)
+_package_c_module(CBamboo "${CBamboo_headers}" DEPENDS CBamboo SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/package/CBamboo.c")
+_package_c_module(PandaRuntime "${PANDA_ROOT_DIRECTORY}/PandaRuntime/include/PandaRuntime/PandaRuntime.h")

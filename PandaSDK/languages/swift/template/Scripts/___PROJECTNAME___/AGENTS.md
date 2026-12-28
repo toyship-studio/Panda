@@ -2,8 +2,9 @@
 
 The scripts of the game are Swift: every `src/**/*.swift`, one module, built with the modules of
 the PandaSDK — `Bamboo` (the game API, scripts and their fields) and `PandaUI` (the interface of
-the game). How all of it is written in Swift: PandaSDK `docs/reference/languages/swift.md`; when each
-method is called and what a field may be: `docs/reference/scripts.md` and `fields.md`.
+the game). In `.Panda/sdk/docs/reference/`: how all of it is written in Swift —
+`languages/swift.md`; when each method is called and what a field may be — `scripts.md`,
+`fields.md`.
 
 ```swift
 import Bamboo
@@ -37,12 +38,15 @@ final class MoveScript: Script {
 - The interface of the game is views of `PandaUI`, a library made after UIKit: its classes, their
   names and what they mean are those of UIKit, and a view of one's own is a subclass of `View`.
   The root view is given to the window in `start` and taken back in `shutdown`:
-  `Window.main.rootView = view`. PandaSDK `docs/reference/interface.md`.
+  `Window.main.rootView = view` (`interface.md` of the same folder).
 - A class that is not a script is plain Swift: the project is a Swift module like any other.
 - A call the engine refuses, like a failed `!` or an index out of range, stops the program —
   the editor, while the game plays in it.
-- `Package.swift` (the root of the project) is what the scripts are built by, and what Xcode or
-  an editor with a Swift language server opens the project by. A package the scripts use is added
-  there: its code, its libraries and its resources are in the editor and in the exported game.
-- `sdk/` next to `src/` is the engine as a Swift package, copied there by the build: it is not
-  edited and not committed. Build once before an editor is asked about the API.
+- `Package.swift` at the root of the project is what the scripts and the game are built by
+  (`swift build`), and what an editor with a Swift language server opens the project by. A package
+  the scripts use is added there: its code, its libraries and its resources are in the editor and
+  in the exported game.
+- `___PROJECTNAME___.xcodeproj` builds the same package in Xcode: the scheme Scripts makes the library
+  the editor loads, the scheme Game the application for macOS and iOS; its identifier, its signing
+  and its icon (`Export/Game`) are set there. The game takes the data the editor cooked last: it
+  is exported once before the first run.

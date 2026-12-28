@@ -14,9 +14,9 @@ developer of a particular game needs, nothing more, and is pleasant to live in.
 - **Simple.** Few concepts, each carried through: entities and components, assets, worlds,
   modules, scripts. No two systems for one thing.
 - **Configured by text.** Everything about a project can be read and edited as text: worlds,
-  materials and settings are JSON, shaders are HLSL, builds are plain CMake. A tool is never the
-  only way to say something: the editor is a fast front end over the files and takes what
-  changes on the disk.
+  materials and settings are JSON, shaders are HLSL, builds are plain CMake, or a plain package in
+  Swift. A tool is never the only way to say something: the editor is a fast front end over the
+  files and takes what changes on the disk.
 - **Fast because it is lean.** A project enables exactly what its game needs, and what is off
   costs nothing: not loaded, not computed, not uploaded, not compiled into the shaders. This is
   the main source of speed: a cheap engine for one game beats a universal one that runs every

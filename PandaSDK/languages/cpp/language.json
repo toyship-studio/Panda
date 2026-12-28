@@ -1,5 +1,6 @@
 {
     "title": "C++",
     "extensions": [".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx", ".h", ".inl"],
+    "buildFiles": ["Scripts/___PROJECTNAME___/CMakeLists.txt"],
     "scriptClass": "REGISTER_SCRIPT\\(\\s*(?:\\w+\\s*::\\s*)*(\\w+)\\s*\\)"
 }

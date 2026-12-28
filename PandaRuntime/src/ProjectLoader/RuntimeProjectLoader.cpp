@@ -14,18 +14,16 @@
 
 namespace Panda {
 
-RuntimeProjectLoader::RuntimeProjectLoader()
-    : m_manifest()
-    , m_runtimeDataPath() {}
-
 RuntimeProjectLoader::~RuntimeProjectLoader() {
     GameContext::setProjectSettings(nullptr);
 }
 
-bool RuntimeProjectLoader::load(const path_t &runtimeDataPath, AssetHandlerRuntime &assetHandler, World &world) {
+bool RuntimeProjectLoader::load(
+    const path_t &runtimeDataPath, const RuntimeManifest &manifest, AssetHandlerRuntime &assetHandler, World &world
+) {
     m_runtimeDataPath = runtimeDataPath;
 
-    // 0. The files of the game are the entries of its pack: every loader that opens a file under
+    // 1. The files of the game are the entries of its pack: every loader that opens a file under
     // the data folder gets it from there (GameFiles).
     auto pack = std::make_unique<AssetPack>();
     const path_t packPath = runtimeDataPath / AssetPack::FILE_NAME;
@@ -36,21 +34,15 @@ bool RuntimeProjectLoader::load(const path_t &runtimeDataPath, AssetHandlerRunti
     LOG_INFO("RUNTIME: Mounted %s: %d files", packPath.string().c_str(), (int)pack->entries().size());
     GameFiles::mount(runtimeDataPath, std::move(pack));
 
-    // 1. Load asset registry
+    // 2. The registry of the assets
     assetHandler.setRuntimeDataPath(runtimeDataPath);
     if (!assetHandler.loadRegistry()) {
         LOG_ERROR("RUNTIME: Failed to load asset registry");
         return false;
     }
 
-    // 2. Load runtime manifest
-    if (!loadManifest(runtimeDataPath, m_manifest)) {
-        LOG_ERROR("RUNTIME: Failed to load manifest");
-        return false;
-    }
-
     // 3. The settings of the project the game reads: the cost of a frame, as the export found it.
-    if (!SettingsMapper::decodeGameSettings(m_projectSettings, m_manifest.projectSettings)) {
+    if (!SettingsMapper::decodeGameSettings(m_projectSettings, manifest.projectSettings)) {
         LOG_ERROR("RUNTIME: the settings of the project in the manifest are not readable: the defaults are used");
     }
     GameContext::setProjectSettings(&m_projectSettings);
@@ -58,7 +50,7 @@ bool RuntimeProjectLoader::load(const path_t &runtimeDataPath, AssetHandlerRunti
     // 4. The shader features of the game (ShaderFeatures): the scene shaders of the engine come
     // from the export's cook for this set — the bundle holds the bake with every feature.
     std::string unknownFeatures;
-    ShaderFeatures::setEnabled(ShaderFeatureSet::fromNames(m_manifest.shaderFeatures, &unknownFeatures));
+    ShaderFeatures::setEnabled(ShaderFeatureSet::fromNames(manifest.shaderFeatures, &unknownFeatures));
     if (!unknownFeatures.empty()) {
         LOG_WARN("RUNTIME: unknown shader features in the manifest: %s", unknownFeatures.c_str());
     }
@@ -66,11 +58,12 @@ bool RuntimeProjectLoader::load(const path_t &runtimeDataPath, AssetHandlerRunti
         runtimeDataPath / "Shaders" / "cooked", Foundation::ACTIVE_GRAPHICS_API
     );
 
-    // 5. Load world
-    if (!loadWorld(runtimeDataPath, world)) {
-        LOG_ERROR("RUNTIME: Failed to load world");
+    // 5. The world the game starts in
+    if (manifest.worldPath.empty()) {
+        LOG_ERROR("RUNTIME: The manifest names no world to start in");
         return false;
     }
+    if (!loadWorldFile(runtimeDataPath / manifest.worldPath, world)) { return false; }
 
     LOG_INFO("RUNTIME: Project loaded successfully from %s", runtimeDataPath.string().c_str());
     return true;
@@ -94,15 +87,6 @@ bool RuntimeProjectLoader::loadManifest(const path_t &runtimeDataPath, RuntimeMa
 
     LOG_ERROR("RUNTIME: Manifest not found at %s", binPath.string().c_str());
     return false;
-}
-
-bool RuntimeProjectLoader::loadWorld(const path_t &runtimeDataPath, World &world) {
-    if (m_manifest.worldPath.empty()) {
-        LOG_ERROR("RUNTIME: World path is empty in manifest");
-        return false;
-    }
-
-    return loadWorldFile(runtimeDataPath / m_manifest.worldPath, world);
 }
 
 bool RuntimeProjectLoader::loadWorldAsset(AssetId worldAssetId, AssetHandlerRuntime &assetHandler, World &world) {

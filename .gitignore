@@ -25,6 +25,8 @@ xcode
 # Xcode files and folder
 *.xcodeproj
 *.xcworkspace
+!/PandaSDK/languages/*/template/*.xcodeproj
+!/PandaSDK/languages/*/template/*.xcodeproj/*.xcworkspace
 
 # Visual Studio files and folder
 visualstudio
