@@ -71,17 +71,18 @@ bool ProjectCreator::createProject(
                                             : "The PandaSDK of this editor is not packaged for the language \"" + language + "\"."
         );
     }
+    const path_t commonTemplate = findPandaSdk().value_or(path_t()) / "template";
     const path_t languageTemplate = projectLanguage->folder / "template";
-    const path_t assets = findPandaSdk().value_or(path_t()) / "template" / "Assets";
     std::error_code error;
-    if (!std::filesystem::is_directory(languageTemplate, error) || !std::filesystem::is_directory(assets, error)) {
+    if (!std::filesystem::is_directory(commonTemplate, error) ||
+        !std::filesystem::is_directory(languageTemplate, error)) {
         return fail("The PandaSDK of this editor has no template of a " + projectLanguage->title + " project.");
     }
     std::filesystem::create_directories(path, error);
     if (error) { return fail("The folder of the project could not be made: " + error.message() + "."); }
     const Replacements own = {{"___PROJECTNAME___", name}, {"___BUNDLE_IDENTIFIER___", bundleIdentifierOf(name)}};
     std::string reason;
-    if (!copyTemplate(languageTemplate, path, own, reason) || !copyTemplate(assets, path / "Assets", own, reason)) {
+    if (!copyTemplate(commonTemplate, path, own, reason) || !copyTemplate(languageTemplate, path, own, reason)) {
         return fail("The project could not be made: " + reason + ".");
     }
     return true;

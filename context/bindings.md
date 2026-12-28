@@ -18,8 +18,8 @@ of the C++ API. For users: `PandaSDK/docs/reference/languages/`.
 | `PandaUI/bindings` | the mechanism, free of the engine: the description (`api/`), the C ABI (`c/`), a generator per language. Each folder says its contract in its `README.md` |
 | `PandaSDK/bindings` | the game API by the same steps: the rules, the C library `CBamboo`, what a script is in Swift and Rust, written by hand, and the engine as a package of Swift |
 | `Modules/<Module>/sdk/bindings.json` | the rules of the API of a module |
-| `PandaSDK/languages/<id>` | a language of projects: what the editor reads, the project a new one is a copy of, how cmake builds it |
-| `PandaSDK/template/Assets` | the assets a new project begins with, in every language |
+| `PandaSDK/languages/<id>` | a language of projects: what the editor reads, what a new project has of the language, how cmake builds it |
+| `PandaSDK/template` | what a new project begins with in every language: the assets, the rules for an agent |
 | `PandaSDK/cmake` | the functions a project of cmake is built by, the same for every language (`editor-builds.md`) |
 
 Zig has no generator: it reads the headers of C by itself.
@@ -37,10 +37,10 @@ Zig has no generator: it reads the headers of C by itself.
 
 - `language.json`: the title, the extensions of the sources, the other files that ask for a build, how a
   script class looks in a source, what builds a project, the tool it needs.
-- **`template/`: a whole project but for its `Assets`**, which are the same in every language and lie once, in
-  `PandaSDK/template/Assets`. New Project copies the two folders and puts the name in place of
-  `___PROJECTNAME___`; nothing is composed, and what a project of a language is, is seen in one place. The price
-  is the same file in several templates: packaging the SDK compares them (`check_project_templates.cmake`).
+- **`template/`: the files of a project that depend on the language**, where they lie in the project. What is the
+  same in every language lies once, in `PandaSDK/template`, the same way. New Project copies the two folders and
+  puts the name in place of `___PROJECTNAME___`; nothing is composed. A file the languages of cmake alone share is
+  in the template of each: packaging the SDK compares them (`check_project_templates.cmake`).
 - `language.cmake`: one function that makes the sources a part of a target. It serves the script library and
   the game alike. Swift has none: cmake does not build it.
 - **No path of a machine is in a file of a project**: the tools of a language read the SDK through `.Panda/sdk`.

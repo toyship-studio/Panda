@@ -118,14 +118,15 @@ panda_sdk_package(DESTINATION . FILES ${PANDA_ROOT_DIRECTORY}/LICENSE.txt ${PAND
 panda_sdk_package(DESTINATION docs FOLDERS docs)
 panda_sdk_package(DESTINATION cmake FOLDERS cmake)
 
+# What a new project begins with in every language: the assets, the rules for an agent.
+panda_sdk_package(DESTINATION template FOLDERS template)
+
 # The languages a project is written in (context/bindings.md), one for the whole project. A
-# language is a folder of languages/: what the editor reads of it (language.json), the project a
-# new one is a copy of (template/), and how its scripts are built where cmake builds them
+# language is a folder of languages/: what the editor reads of it (language.json), what a new
+# project has of the language (template/), and how its scripts are built where cmake builds them
 # (language.cmake). C++ is always there and needs nothing else. Another language is there when the
 # tree was configured for it (PANDA_SDK_LANGUAGES), with what it stands on: the C ABI of PandaUI and
-# of the game API, and the modules of the language over it (bindings/). The assets of a new project
-# are the same in every language: template/Assets.
-panda_sdk_package(DESTINATION template FOLDERS template)
+# of the game API, and the modules of the language over it (bindings/).
 foreach (_LANGUAGE cpp ${PANDA_SDK_LANGUAGE_IDS})
     panda_sdk_package(DESTINATION languages/${_LANGUAGE} FOLDERS languages/${_LANGUAGE})
 endforeach ()

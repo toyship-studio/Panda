@@ -8,9 +8,9 @@
 namespace Panda {
 
 // A language a project is written in: a folder of the SDK of this editor (<sdk>/languages/<id>).
-// Its language.json says what the editor has to know of the language; what a new project is a
-// copy of (template/; its assets are those of every language) and how cmake builds its sources,
-// where it does (language.cmake), are files of the same folder (context/bindings.md).
+// Its language.json says what the editor has to know of the language; what a new project has of
+// the language (template/) and how cmake builds its sources, where it does (language.cmake), are
+// files of the same folder (context/bindings.md).
 struct ProjectLanguage final {
     std::string id;                      // the name of the folder — the "language" of project.json: "cpp", "swift"
     std::string title;                   // as the editor shows it: "C++"
