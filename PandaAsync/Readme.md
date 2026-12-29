@@ -2,7 +2,7 @@
 
 PandaAsync is the background job scheduler of the Panda engine: a small worker pool over priority
 queues, with completions that run on the main thread. It depends only on the C++ standard
-library.
+library, and on macOS and iOS on the runtime of Objective-C.
 
 PandaAsync lives in the [Panda](https://github.com/toyship-studio/Panda) engine repository;
 [toyship-studio/PandaAsync](https://github.com/toyship-studio/PandaAsync) is its read-only mirror.
@@ -20,6 +20,10 @@ schedulers live side by side. A job has two phases:
 Cancellation is cooperative: the work polls `Context::isCanceled()`, and a canceled job never
 runs its completion. Jobs can be canceled one by one, by group, or all at once; `post()` queues a
 completion alone, for work done on a thread the scheduler does not own.
+
+On macOS and iOS every job runs in an autorelease pool of its own. A loop of your own needs one around
+every turn as well: `AutoreleasePool` (`PandaAsync/AutoreleasePool.hpp`) is `@autoreleasepool` for C++,
+and does nothing on the other systems.
 
 ```cpp
 #include <PandaAsync/PandaAsync.hpp>

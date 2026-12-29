@@ -31,6 +31,9 @@ result and has a window (`UI/ExportWindow`). What goes into a game: `export.md`.
 - cmake builds `Scripts/<Name>` in `cmake-build-<config>` there. **Every project of cmake has the same
   `CMakeLists.txt` of the scripts**, whatever its language: one call of `panda_add_scripts`, which reads the
   language and the folders from `.Panda/project.json` (`bindings.md`).
+- **What cmake builds for a project is position-independent code** (`PandaSDK.cmake`): a library a project
+  adds is linked into the library of the scripts, and only some systems make such code by themselves. A
+  library added on one of them builds on the others.
 - A project in Swift is one package, built by `swift build`; no cmake is asked for anywhere in it.
 - **There is no Configure**: a folder is configured when it is made, and its own build does it again when its
   files ask.

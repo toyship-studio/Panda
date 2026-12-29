@@ -174,6 +174,8 @@ the editor and in the game.
   [swift.org](https://www.swift.org/install/) on Linux and Windows. The Windows build has not been run
   on a Windows machine yet.
 - On macOS, iOS and Linux the player of an exported game installs nothing.
+- On Linux a package finds the files it brings (`Bundle.module`) in the exported game alone. In the editor
+  Swift looks for them beside the editor itself, and Play stops the editor.
 - For iOS the compiler holds you to the oldest system the game runs on: a function newer than that is
   refused at export.
 - An asset catalog (`.xcassets`) of a package is compiled by Xcode alone, so the editor has none: give the

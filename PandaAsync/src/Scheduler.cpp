@@ -1,3 +1,4 @@
+#include <PandaAsync/AutoreleasePool.hpp>
 #include <PandaAsync/Scheduler.hpp>
 
 #include <atomic>
@@ -348,6 +349,7 @@ void Scheduler::runWorker() {
     tc.isWorker = true;
 
     for (;;) {
+        AutoreleasePool pool;
         Job job;
         {
             std::unique_lock<std::mutex> lock(m_impl->mutex);

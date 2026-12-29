@@ -111,6 +111,9 @@ The keys of the rules and how a type crosses: `PandaUI/bindings/api/README.md`.
   bindings; one that fails in all is the engine's. They run in Play, in the exported game and on the iOS
   simulator.
 - That a tour calls everything is measured (`PANDAUI_BINDINGS_TRACE`), not believed.
+- **Each tour has a library that is not of the engine**, added as its language adds one, and a check that
+  calls it: what a project adds is in the library the editor loads and in every game. In Swift it is a
+  package that reads a file of its own.
 - The code on the pages of the languages is compiled again after a change of a generator.
 - Linux finds what macOS hides: the order of archives on a link line, code that is not position-independent.
   MinGW with Wine is the nearest thing to Windows; it is not a toolchain of the engine.
@@ -135,5 +138,8 @@ Each is a decision to take first:
 3. A language as a part a released SDK is given, without building the engine.
 4. A Zig module with names of its own.
 5. A safe reload and a safe refused call in Swift.
-6. The resources of a package of Swift in the editor on Linux: a library looks for them beside the program
-   there, which is the editor. In a game they are found.
+6. The resources of a package of Swift in the editor on Linux. The Foundation of Linux finds the bundle of a
+   class beside the program, wherever the library of the class lies, so a package that asks for its files
+   (`Bundle.module`) stops the editor in Play. In a game they are found. No place of the files helps: the
+   way out is another Foundation, or the variable a package reads in a debug build alone
+   (`PACKAGE_RESOURCE_BUNDLE_PATH`).

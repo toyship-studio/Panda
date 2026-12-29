@@ -13,8 +13,13 @@ file of its name in `Fern/src`.
 - The system may hold the application in a loop of its own: an open menu, a window dragged by its
   edge. The events wait in the queue, which grows, and are read afterwards. On macOS a request to
   quit closes an open menu, or it would wait as long as the menu does.
-- On macOS every entry of the layer makes an autorelease pool. There is no `[NSApp run]` to give one,
-  and what is autoreleased without a pool lives for ever: a former menu bar went on answering clicks.
+- **A loop of ours that calls the code of a game or of Apple has an autorelease pool around every
+  turn**: `PandaAsync::AutoreleasePool` in `Application::tick`, around a job and around a request of the
+  network. The system gives a pool to its own loops only, and what is autoreleased without one lives as
+  long as the thread: a script would lose memory with every frame on the Mac, and with every job on a
+  phone too.
+- Fern does not count on the loop of its program. On macOS every entry of the layer makes a pool, or a
+  former menu bar goes on answering clicks.
 - `Fern::waitEvents` sleeps until an event of a window or the time given. `PandaSmoke` holds it.
 - `Fern::setUnattended` is an application nobody sits at: the input of the machine and dropped files
   never reach its queue, and it does not take the keyboard from the application the user works in.

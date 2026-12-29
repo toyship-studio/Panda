@@ -2,6 +2,7 @@
 
 #include <Foundation/PlatformDetection.hpp>
 #include <Foundation/Thread.hpp>
+#include <PandaAsync/AutoreleasePool.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -155,6 +156,7 @@ RequestHandle Client::Impl::send(Request request, CompleteFn complete, ProgressF
 
 void Client::Impl::runLauncher() {
     for (;;) {
+        PandaAsync::AutoreleasePool pool;
         std::shared_ptr<Detail::Transfer> transfer;
         std::vector<std::shared_ptr<Detail::Transfer>> late;
         {

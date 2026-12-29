@@ -25,6 +25,9 @@ target_include_directories(PandaAsync PUBLIC ${PROJECT_SOURCE_DIR}/include)
 
 find_package(Threads REQUIRED)
 target_link_libraries(PandaAsync PUBLIC Threads::Threads)
+if (APPLE)
+    target_link_libraries(PandaAsync PUBLIC objc) # AutoreleasePool
+endif ()
 
 # Smoke
 

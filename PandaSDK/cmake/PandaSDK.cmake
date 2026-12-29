@@ -38,6 +38,13 @@ if (APPLE)
     endif ()
 endif ()
 
+# The scripts are a library the editor loads, and a library a project adds to them is linked into it:
+# its code is position-independent, which only some systems make by themselves. So a library added on
+# one of them builds on the others, unless the project says otherwise before this file.
+if (NOT DEFINED CMAKE_POSITION_INDEPENDENT_CODE)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif ()
+
 # One project of Xcode is built for a device and for the simulator, whichever is chosen in Xcode, and
 # only the build knows for which: Xcode puts the end of its name here, "-simulator" or nothing.
 if (IOS)

@@ -8,6 +8,7 @@
 #include <Foundation/Profile.hpp>
 #include <Miren/Miren.hpp>
 #include <Fern/Fern.hpp>
+#include <PandaAsync/AutoreleasePool.hpp>
 #include <chrono>
 #include <thread>
 
@@ -49,6 +50,7 @@ Application::~Application() {
 }
 
 void Application::pushLayer(Layer *layer) {
+    PandaAsync::AutoreleasePool pool; // a game starts here, before its first frame
     m_layerStack->pushLayer(layer);
     layer->onAttach();
 }
@@ -123,6 +125,7 @@ void Application::setRestInterval(double seconds) {
 
 bool Application::tick(double deltaTime) {
     PANDA_PROFILE_SCOPE_N("Panda::Application::tick");
+    PandaAsync::AutoreleasePool pool;
     if (m_isApplicationShouldClose) { return false; }
     if (deltaTime <= 0.0) { deltaTime = 0.00000001; }
 

@@ -19,9 +19,9 @@
 - (void)doNothing:(id)object {}
 @end
 
-// The loop of a Fern program is its own, not the one of [NSApp run], so nobody drains a pool between the frames:
-// what AppKit autoreleases outside a pool stays for ever. Every function here and in CocoaWindow that asks AppKit
-// for an object has a pool of its own, the pump of the events first.
+// The loop of a Fern program is its own, not the one of [NSApp run], and may have no pool around a frame: what AppKit
+// autoreleases outside a pool stays for ever. Every function here and in CocoaWindow that asks AppKit for an object
+// has a pool of its own, the pump of the events first.
 
 namespace Fern {
 
