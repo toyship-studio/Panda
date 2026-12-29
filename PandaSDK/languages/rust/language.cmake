@@ -22,7 +22,11 @@
 # The platform the crate is built for, as cargo names it. Nothing: the machine cargo runs on.
 function(_panda_rust_target result)
     set(target "")
-    if (APPLE)
+    if (IOS)
+        # One project of Xcode is built for a device and for the simulator, and only the build knows for
+        # which: the name is a setting of its targets (_panda_rust_scripts).
+        set(target "$(CARGO_BUILD_TARGET)")
+    elseif (APPLE)
         set(architecture "${CMAKE_OSX_ARCHITECTURES}")
         if (NOT architecture)
             set(architecture "${CMAKE_HOST_SYSTEM_PROCESSOR}")
@@ -36,19 +40,10 @@ function(_panda_rust_target result)
         if (architecture STREQUAL "arm64")
             set(architecture aarch64)
         endif ()
-        if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
-            if (NOT CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator")
-                set(target "${architecture}-apple-ios")
-            elseif (architecture STREQUAL "aarch64")
-                set(target "aarch64-apple-ios-sim")
-            else ()
-                set(target "${architecture}-apple-ios") # the simulator of an Intel Mac
-            endif ()
-        elseif (CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-            set(target "${architecture}-apple-darwin")
-        else ()
+        if (NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
             message(FATAL_ERROR "A project written in Rust is built for macOS and iOS of the Apple platforms; this build is for ${CMAKE_SYSTEM_NAME}.")
         endif ()
+        set(target "${architecture}-apple-darwin")
     elseif (WIN32)
         # The C runtime of the compiler the game is linked by: a library of the other one is not linked with it.
         set(architecture x86_64)
@@ -87,9 +82,17 @@ function(_panda_rust_scripts target directory)
     endif ()
     _panda_rust_target(platform)
 
-    set(work "${CMAKE_CURRENT_BINARY_DIR}/${target}.scripts")
-    set(name "${CMAKE_STATIC_LIBRARY_PREFIX}scripts${CMAKE_STATIC_LIBRARY_SUFFIX}")
-    set(library "${work}/${name}")
+    # Where cargo puts the library: under the name of the platform when it is told one.
+    set(folder "${CMAKE_CURRENT_BINARY_DIR}/${target}.scripts/cargo")
+    set(machine "")
+    set(made "${folder}")
+    if (platform)
+        string(APPEND made "/${platform}")
+    endif ()
+    if (platform AND NOT IOS)
+        set(machine --target "${platform}")
+    endif ()
+    set(library "${made}/$<IF:$<CONFIG:Debug>,debug,release>/${CMAKE_STATIC_LIBRARY_PREFIX}scripts${CMAKE_STATIC_LIBRARY_SUFFIX}")
     set(environment "")
     # The compiler next to cargo, whatever the PATH of the build is.
     get_filename_component(tools "${PANDA_CARGO}" DIRECTORY)
@@ -103,13 +106,6 @@ function(_panda_rust_scripts target directory)
             list(APPEND environment "MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
         endif ()
     endif ()
-    # Where cargo puts the library: under the name of the platform when it is told one.
-    set(machine "")
-    set(made "${work}/cargo")
-    if (platform)
-        set(machine --target "${platform}")
-        string(APPEND made "/${platform}")
-    endif ()
     # Cargo knows what of the crate has changed: it is asked at every build, and the library is
     # linked again when cargo has made another one.
     add_custom_target(${target}_rust
@@ -117,11 +113,9 @@ function(_panda_rust_scripts target directory)
         COMMAND "${CMAKE_COMMAND}" -E env --unset=MAKEFLAGS --unset=MFLAGS ${environment}
             "${PANDA_CARGO}" build --lib
                 --manifest-path "${directory}/Cargo.toml"
-                --target-dir "${work}/cargo"
+                --target-dir "${folder}"
                 --profile "$<IF:$<CONFIG:Debug>,dev,release>"
                 ${machine}
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "${made}/$<IF:$<CONFIG:Debug>,debug,release>/${name}" "${library}"
         BYPRODUCTS "${library}"
         WORKING_DIRECTORY "${directory}"
         VERBATIM
@@ -129,6 +123,12 @@ function(_panda_rust_scripts target directory)
     )
     add_dependencies(${target} ${target}_rust)
     target_link_libraries(${target} PRIVATE "${library}")
+    if (IOS) # cargo finds the setting in its environment, and the game in the path of the library
+        set_target_properties(${target} ${target}_rust ${PANDA_GAME} PROPERTIES
+            "XCODE_ATTRIBUTE_CARGO_BUILD_TARGET[sdk=iphoneos*]" aarch64-apple-ios
+            "XCODE_ATTRIBUTE_CARGO_BUILD_TARGET[sdk=iphonesimulator*]" aarch64-apple-ios-sim
+        )
+    endif ()
     # What the standard library of Rust is linked with (`rustc --print native-static-libs`).
     if (WIN32)
         target_link_libraries(${target} PRIVATE kernel32 advapi32 bcrypt ntdll userenv ws2_32 dbghelp synchronization)

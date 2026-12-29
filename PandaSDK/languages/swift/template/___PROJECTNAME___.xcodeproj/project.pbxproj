@@ -210,7 +210,7 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				EXCLUDED_ARCHS = x86_64;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
-				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "\"$(SRCROOT)/.Panda/sdk/lib/ios-device\"";
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "\"$(SRCROOT)/.Panda/sdk/lib/ios\"";
 				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "\"$(SRCROOT)/.Panda/sdk/lib/ios-simulator\"";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				ONLY_ACTIVE_ARCH = YES;
@@ -228,7 +228,7 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				EXCLUDED_ARCHS = x86_64;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
-				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "\"$(SRCROOT)/.Panda/sdk/lib/ios-device\"";
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "\"$(SRCROOT)/.Panda/sdk/lib/ios\"";
 				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "\"$(SRCROOT)/.Panda/sdk/lib/ios-simulator\"";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				SDKROOT = auto;

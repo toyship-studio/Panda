@@ -12,7 +12,7 @@ case "$TARGET" in
 esac
 # A game for a device gets its profile from Apple as Xcode would.
 case "$TARGET" in
-    ios-device-*) set -- -- -allowProvisioningUpdates ;;
+    ios-*) set -- -- -allowProvisioningUpdates ;;
     *) set -- ;;
 esac
 cmake --build "$ROOT/Export/build/$TARGET" --config "$CONFIG" -j "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 8)" "$@"

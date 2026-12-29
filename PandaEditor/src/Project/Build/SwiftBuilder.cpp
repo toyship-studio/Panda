@@ -115,9 +115,7 @@ std::vector<BuildStep> SwiftBuilder::buildGame(const BuildRequest &request) cons
     }
     const BuildStamp stamp(request);
     std::vector<BuildStep> steps = stamp.removeStale(folder);
-    const char *destination = request.platform == ExportPlatform::IOSSimulator ? "generic/platform=iOS Simulator"
-                              : request.platform == ExportPlatform::IOSDevice  ? "generic/platform=iOS"
-                                                                               : "generic/platform=macOS";
+    const bool isForDevice = request.platform == ExportPlatform::IOS;
     // Whether the plugins and the macros of a package may run is a question of the window of Xcode:
     // here it would fail the build. `swift build` runs them without one too.
     std::vector<std::string> arguments = {
@@ -129,14 +127,14 @@ std::vector<BuildStep> SwiftBuilder::buildGame(const BuildRequest &request) cons
         "-configuration",
         request.gameConfiguration(),
         "-destination",
-        destination,
+        isForDevice ? "generic/platform=iOS" : "generic/platform=macOS",
         "-derivedDataPath",
         folder.string(),
         "-skipPackagePluginValidation",
         "-skipMacroValidation"
     };
     // A game for a device gets its profile from Apple as Xcode would.
-    if (request.platform == ExportPlatform::IOSDevice) { arguments.emplace_back("-allowProvisioningUpdates"); }
+    if (isForDevice) { arguments.emplace_back("-allowProvisioningUpdates"); }
     steps.push_back(BuildSteps::command("/usr/bin/xcodebuild", std::move(arguments)));
     steps.push_back(stamp.writeTo(folder));
     return steps;

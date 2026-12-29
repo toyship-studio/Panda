@@ -15,14 +15,9 @@
         "args": ["macos-debug"]
     },
     {
-        "label": "Open Game in Xcode: iOS Simulator",
+        "label": "Open Game in Xcode: iOS",
         "command": "\"./Scripts/___PROJECTNAME___/scripts/open_export.sh\"",
-        "args": ["ios-simulator-debug"]
-    },
-    {
-        "label": "Open Game in Xcode: iOS Device",
-        "command": "\"./Scripts/___PROJECTNAME___/scripts/open_export.sh\"",
-        "args": ["ios-device-debug"]
+        "args": ["ios-debug"]
     },
     {
         "label": "Open Game in Visual Studio",

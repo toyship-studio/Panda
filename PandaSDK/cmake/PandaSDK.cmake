@@ -12,10 +12,8 @@ if (TARGET PandaSDK::PandaSDK)
 endif ()
 
 get_filename_component(PandaSDK_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
-if (IOS AND CMAKE_OSX_SYSROOT MATCHES "iphonesimulator")
-    set(_PANDA_SDK_PLATFORM ios-simulator)
-elseif (IOS)
-    set(_PANDA_SDK_PLATFORM ios-device)
+if (IOS)
+    set(_PANDA_SDK_PLATFORM ios)
 elseif (APPLE)
     set(_PANDA_SDK_PLATFORM macos)
 elseif (WIN32)
@@ -38,6 +36,12 @@ if (APPLE)
     if (NOT CMAKE_OSX_DEPLOYMENT_TARGET OR CMAKE_OSX_DEPLOYMENT_TARGET VERSION_LESS _PANDA_SDK_OLDEST)
         set(CMAKE_OSX_DEPLOYMENT_TARGET "${_PANDA_SDK_OLDEST}")
     endif ()
+endif ()
+
+# One project of Xcode is built for a device and for the simulator, whichever is chosen in Xcode, and
+# only the build knows for which: Xcode puts the end of its name here, "-simulator" or nothing.
+if (IOS)
+    string(APPEND _PANDA_SDK_LIB_DIR "$(LLVM_TARGET_TRIPLE_SUFFIX)")
 endif ()
 
 # What the script API calls of the system: the network (Bamboo::Net).

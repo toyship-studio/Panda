@@ -99,7 +99,7 @@ bash scripts/build_panda_sdk_release.sh
 ```
 
 On Linux these scripts package the native OpenGL SDK into `bin/PandaSDK/lib/linux`.
-On macOS they package macOS plus the iOS simulator and device libraries, using Metal by default;
+On macOS they package `lib/macos`, `lib/ios` and `lib/ios-simulator`, using Metal by default;
 `PANDA_SDK_IOS=0` skips the iOS packages (the preview release does this for now). The OpenGL entry
 point selects OpenGL on desktop and OpenGLES on iOS. Xcode is needed only for the iOS builds on
 macOS. A project uses the SDK by the link `.Panda/sdk`, which the editor makes; without the editor:

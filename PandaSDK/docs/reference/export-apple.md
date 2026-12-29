@@ -1,10 +1,15 @@
 # iPhone and iPad
 
-A game for a device is signed: it has an identifier and a team.
+The target is **iOS**.
+
+- **Open in Xcode** to run the game: a device or a simulator is chosen there, next to the scheme.
+- **Build** makes the application for a device.
+
+A game for a device is signed: it has an identifier and a team. A simulator needs no team.
 
 ## C++, C, Rust, Zig
 
-Write both in `Export/CMakeLists.txt`, press **Build**, and Xcode installs it.
+Write both in `Export/CMakeLists.txt`:
 
 ```cmake
 panda_add_game(Game
@@ -13,8 +18,8 @@ panda_add_game(Game
 )
 ```
 
-They may be chosen in Xcode instead: **Open in Xcode**, Signing & Capabilities. Then they are in no file of
-the project, and stay as long as the build folder does. Everything else changed in Xcode goes with the next
+They may be chosen in Xcode instead, in Signing & Capabilities. Then they are in no file of the project,
+and stay as long as the build folder does. Everything else changed in Xcode goes with the next
 export: what must last belongs in `Export/`.
 
 | | |
@@ -25,8 +30,19 @@ export: what must last belongs in `Export/`.
 
 ## Swift
 
-**Open in Xcode**: the project is `MyGame.xcodeproj`, the target **Game**. All of this is set there and stays:
-the file is yours. The icon is `Export/Game/Assets.xcassets`.
+The project is `MyGame.xcodeproj`, the target **Game**. All of this is set there and stays: the file is yours.
+The icon is `Export/Game/Assets.xcassets`.
+
+## The simulator from a terminal
+
+After **Cook Only** in the editor:
+
+```sh
+Scripts/MyGame/scripts/configure_export.sh ios-debug   # C++, C, Rust, Zig
+cmake --build Export/build/ios-debug --config Debug -- -sdk iphonesimulator
+
+xcodebuild -project MyGame.xcodeproj -scheme Game -destination "generic/platform=iOS Simulator"   # Swift
+```
 
 ---
 

@@ -12,13 +12,10 @@ fi
 
 case "$TARGET" in
     macos-*) set -- -G Xcode ;;
-    ios-simulator-*)
-        set -- -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator -DCMAKE_OSX_ARCHITECTURES=arm64 ;;
-    ios-device-*)
-        set -- -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 ;;
+    ios-*) set -- -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 ;;
     windows-*) set -- -A x64 ;;
     linux-debug) set -- -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Debug ;;
     linux-release) set -- -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release ;;
-    *) echo "Unknown target: $TARGET (macos, ios-simulator, ios-device, windows or linux, -debug or -release)"; exit 1 ;;
+    *) echo "Unknown target: $TARGET (macos, ios, windows or linux, -debug or -release)"; exit 1 ;;
 esac
 cmake -S "$ROOT/Export" -B "$ROOT/Export/build/$TARGET" "$@"

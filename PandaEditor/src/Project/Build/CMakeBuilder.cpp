@@ -98,15 +98,7 @@ namespace {
     std::vector<std::string> gameArguments(const BuildRequest &request) {
         switch (request.platform) {
             case ExportPlatform::MacOS: return {"-G", "Xcode"};
-            case ExportPlatform::IOSSimulator:
-                return {
-                    "-G",
-                    "Xcode",
-                    "-DCMAKE_SYSTEM_NAME=iOS",
-                    "-DCMAKE_OSX_SYSROOT=iphonesimulator",
-                    "-DCMAKE_OSX_ARCHITECTURES=arm64"
-                };
-            case ExportPlatform::IOSDevice:
+            case ExportPlatform::IOS: // of a device; in Xcode the same project is built for the simulator too
                 return {
                     "-G",
                     "Xcode",
@@ -181,7 +173,7 @@ std::vector<BuildStep> CMakeBuilder::buildGame(const BuildRequest &request) cons
     std::vector<BuildStep> steps = configureGame(request, toolchain);
     // A game for a device gets its profile from Apple as Xcode would.
     std::vector<std::string> arguments;
-    if (request.platform == ExportPlatform::IOSDevice) { arguments = {"--", "-allowProvisioningUpdates"}; }
+    if (request.platform == ExportPlatform::IOS) { arguments = {"--", "-allowProvisioningUpdates"}; }
     steps.push_back(build(toolchain, request.gameFolder(), request.gameConfiguration(), arguments));
     return steps;
 }

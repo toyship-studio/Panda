@@ -36,9 +36,7 @@ const char *BuildRequest::gameConfiguration() const {
 }
 
 path_t BuildRequest::xcodeProduct() const {
-    const char *sdk = platform == ExportPlatform::IOSSimulator ? "-iphonesimulator"
-                      : platform == ExportPlatform::IOSDevice  ? "-iphoneos"
-                                                               : "";
+    const char *sdk = platform == ExportPlatform::IOS ? "-iphoneos" : "";
     return path_t(std::string(gameConfiguration()) + sdk) / (name + ".app");
 }
 

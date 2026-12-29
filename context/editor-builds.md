@@ -41,8 +41,11 @@ result and has a window (`UI/ExportWindow`). What goes into a game: `export.md`.
 ## The game
 
 - Two steps: **cook** (`export.md`), on the main thread, and **build**.
-- The platforms are those of the machine: macOS, the iOS simulator and iOS devices on a Mac, Windows,
-  Linux. The build folder is `Export/build/<platform>-<config>`.
+- The platforms are those of the machine: macOS and iOS on a Mac, Windows, Linux. The build folder is
+  `Export/build/<platform>-<config>`.
+- **iOS is one platform and one project**, built for a device here and for a device or the simulator in Xcode.
+  So nothing asks which of the two when it configures: the folder of the libraries (`lib/ios`,
+  `lib/ios-simulator`) and the platform cargo and zig are told are settings Xcode fills at the build.
 - `Export/` is the user's: `main`, the icon, the identifier. How a game is put together is not: that is
   `panda_add_game` of the SDK (`PandaGame.cmake`), or the package of the engine in Swift, so a new SDK
   improves it in every project.

@@ -7,7 +7,7 @@ namespace Panda {
 const std::vector<ExportPlatform> &exportPlatforms() {
     static const std::vector<ExportPlatform> s_platforms = {
 #if defined(PLATFORM_MACOS)
-        ExportPlatform::MacOS, ExportPlatform::IOSSimulator, ExportPlatform::IOSDevice
+        ExportPlatform::MacOS, ExportPlatform::IOS
 #elif defined(PLATFORM_WINDOWS)
         ExportPlatform::Windows
 #else
@@ -20,8 +20,7 @@ const std::vector<ExportPlatform> &exportPlatforms() {
 const char *exportPlatformTitle(ExportPlatform platform) {
     switch (platform) {
         case ExportPlatform::MacOS: return "macOS";
-        case ExportPlatform::IOSSimulator: return "iOS Simulator";
-        case ExportPlatform::IOSDevice: return "iOS Device";
+        case ExportPlatform::IOS: return "iOS";
         case ExportPlatform::Windows: return "Windows";
         case ExportPlatform::Linux: return "Linux";
     }
@@ -31,8 +30,7 @@ const char *exportPlatformTitle(ExportPlatform platform) {
 const char *exportPlatformName(ExportPlatform platform) {
     switch (platform) {
         case ExportPlatform::MacOS: return "macos";
-        case ExportPlatform::IOSSimulator: return "ios-simulator";
-        case ExportPlatform::IOSDevice: return "ios-device";
+        case ExportPlatform::IOS: return "ios";
         case ExportPlatform::Windows: return "windows";
         case ExportPlatform::Linux: return "linux";
     }

@@ -66,10 +66,10 @@ panda_build_sdk() {
         fi
 
         local ios_platform ios_sysroot ios_build_dir
-        for ios_platform in ios-simulator ios-device; do
+        for ios_platform in ios ios-simulator; do
             case "$ios_platform" in
+                ios) ios_sysroot=iphoneos ;;
                 ios-simulator) ios_sysroot=iphonesimulator ;;
-                ios-device) ios_sysroot=iphoneos ;;
             esac
             ios_build_dir="$build_prefix-$ios_platform"
             cmake -S "$root" -B "$ios_build_dir" \

@@ -65,6 +65,7 @@ function(_panda_zig_scripts target directory)
     # by itself: an Apple platform with the version the game is linked for, Windows with the C
     # runtime of the compiler, another machine than the one of the build.
     set(machine "")
+    set(shell "")
     if (APPLE)
         set(processor "${CMAKE_OSX_ARCHITECTURES}")
         if (NOT processor)
@@ -84,10 +85,9 @@ function(_panda_zig_scripts target directory)
             set(version ".${CMAKE_OSX_DEPLOYMENT_TARGET}")
         endif ()
         if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
-            set(machine "-Dtarget=${processor}-ios${version}")
-            if (CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator")
-                string(APPEND machine "-simulator")
-            endif ()
+            # One project of Xcode is built for a device and for the simulator, and only the build knows for
+            # which: the end of its name is in the environment, "-simulator" or nothing.
+            set(shell sh -c "exec \"$@\" -Dtarget=${processor}-ios${version}$LLVM_TARGET_TRIPLE_SUFFIX" sh)
         elseif (CMAKE_SYSTEM_NAME STREQUAL "Darwin")
             if (version OR NOT processor STREQUAL "${CMAKE_HOST_SYSTEM_PROCESSOR}")
                 set(machine "-Dtarget=${processor}-macos${version}")
@@ -121,7 +121,7 @@ function(_panda_zig_scripts target directory)
     # Zig knows what of the sources has changed: it is asked at every build, and the library is
     # linked again when zig has made another one.
     add_custom_target(${target}_zig
-        COMMAND "${PANDA_ZIG}" build
+        COMMAND ${shell} "${PANDA_ZIG}" build
             --build-file "${root}/build.zig"
             --prefix "${work}/zig"
             --cache-dir "${work}/zig-cache"

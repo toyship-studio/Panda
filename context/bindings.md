@@ -67,7 +67,7 @@ Zig has no generator: it reads the headers of C by itself.
   (`package/give_scripts_to_editor.sh`), and the project has the call alone: a project stays with its user, a
   script of the SDK is replaced with the editor. It signs the library too: Xcode does not, and Apple silicon
   loads no code without a signature.
-- **A package cannot tell a phone from its simulator**, and the SDK has libraries for each: the Xcode project
+- **A package cannot tell a device from the simulator**, and the SDK has libraries for each: the Xcode project
   says where they are, the package names them.
 - **What nothing names, a linker leaves out**: the entry of the script library and the function that registers
   the scripts are named by the module `CBamboo` of the package, `ScriptsLink.cpp` for cmake.
