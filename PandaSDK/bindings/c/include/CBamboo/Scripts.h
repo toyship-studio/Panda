@@ -64,6 +64,13 @@ typedef struct BBScriptClass {
 // registered already is left as it was.
 BAMBOO_C_API void bamboo_script_class_register(const BBScriptClass *script_class);
 
+// The scripts of an entity, one at a time: the `self` of the script at `index` — what `create`
+// of its class returned — and null past the last one. They stand in no order a caller may count
+// on, and in the same one until the entity gets a script or loses one. This is how a language
+// finds the script of a class on another entity (EntityAPI::getScript of C++): its own instances
+// say what class they are of.
+BAMBOO_C_API void *bamboo_script_at(BBEntityHandle entity, size_t index);
+
 // The size of BBScriptClass in this library. A language that cannot read this header declares
 // the structures of it again (the crate of Rust: bindings/rust/crate/src/script.rs — a change
 // made here is made there too) and checks, before it registers a class, that its table is the

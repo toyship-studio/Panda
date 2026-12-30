@@ -73,7 +73,7 @@
         {"header": "Bamboo/Allocator.hpp", "reason": "The shared pointers the C++ registration holds its scripts by, and the allocator behind them."},
         {"header": "Bamboo/Internal/", "reason": "The guard of the main thread, for the code of the SDK itself."},
         {"namespace": "Internal", "reason": "What the SDK calls by itself, not the code of a game."},
-        {"member": "EntityAPI::getScript", "reason": "A script of an entity by its C++ class. A language finds the scripts of its own classes by its module."},
+        {"member": "EntityAPI::getScript", "reason": "A template: a script of an entity by its C++ class. A language has the same in its own module, over bamboo_script_at of CBamboo/Scripts.h."},
         {"member": "Logger::log(MessageType, const char *)", "reason": "The message as a C format with its arguments. A language formats the text by itself and logs it with log(type, message)."},
         {"namespace": "Net::Internal", "reason": "What the SDK calls by itself, not the code of a game."},
         {"member": "Net::bytesOf", "reason": "A view of the bytes of a C++ text. A language has the bytes of its own texts."},

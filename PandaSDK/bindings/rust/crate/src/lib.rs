@@ -51,7 +51,9 @@ mod script;
 use std::sync::{Arc, Mutex};
 
 pub use generated::*;
-pub use script::{register, registration, FieldItem, FieldValue, Fields, Script, ScriptClass};
+pub use script::{
+    register, registration, FieldItem, FieldValue, Fields, Script, ScriptClass, ScriptRef,
+};
 
 impl Async {
     /// A job whose work computes a value on a worker and whose completion is given it on the

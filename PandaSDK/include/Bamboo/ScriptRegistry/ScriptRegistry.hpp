@@ -154,9 +154,12 @@ public:
         m_scriptClasses.emplace_back(std::move(clazz));
     }
 
-    EntityScripts getEntityScripts(EntityHandle entityHandle) {
-        if (m_entityScripts.find(entityHandle.id) == m_entityScripts.end()) { return {}; }
-        return m_entityScripts.at(entityHandle.id);
+    // The scripts of an entity, lent until the entity gets a script or loses one; none for an
+    // entity without scripts.
+    const EntityScripts &getEntityScripts(EntityHandle entityHandle) const {
+        static const EntityScripts none{};
+        const auto found = m_entityScripts.find(entityHandle.id);
+        return found != m_entityScripts.end() ? found->second : none;
     }
 
     ScriptEntry getEntryWithId(EntityHandle entityHandle, ScriptID id) {

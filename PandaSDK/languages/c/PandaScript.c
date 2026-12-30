@@ -167,6 +167,22 @@ static void panda_script_shutdown(void *self) {
     panda_script_report(panda_script_type(self), "shutdown");
 }
 
+/* ------------------------------ The script of another entity ------------------------------ */
+
+// The scripts of a project are of this source: each says its class, and the name of a class is
+// one in a project (two PANDA_SCRIPT of a name do not link).
+void *panda_script_get(BBEntityHandle entity, const char *name) {
+    for (size_t index = 0;; index++) {
+        void *self = bamboo_script_at(entity, index);
+        if (self == NULL) {
+            return NULL;
+        }
+        if (strcmp(panda_script_type(self)->name, name) == 0) {
+            return panda_script_of(self);
+        }
+    }
+}
+
 /* ------------------------------ The instances ------------------------------ */
 
 static void *panda_script_create(void *context, BBEntityHandle entity) {

@@ -128,6 +128,16 @@ typedef struct PandaScriptClass {
         );                                                                                                             \
     } while (0)
 
+// The script of the class `Type` on an entity, and NULL when the entity has none — what
+// EntityAPI::getScript<Type> is in C++:
+//
+//     Coin *coin = PANDA_GET_SCRIPT(sensor, Coin);
+//     if (coin != NULL) { coinTake(coin); }
+//
+// The structure of the class is declared where both sources see it, in a header of the project.
+// The script ends with its entity: ask again rather than keep the pointer.
+#define PANDA_GET_SCRIPT(entity, Type) ((Type *)panda_script_get((entity), #Type))
+
 // A string for a function of the game API or of the interface, which takes the bytes and their
 // count: PANDA_TEXT("Player") for a literal, PANDA_STRING(name) for a string that ends with a zero.
 #define PANDA_TEXT(literal) ("" literal), (sizeof(literal) - 1)
@@ -150,6 +160,7 @@ void panda_log_warning(const char *format, ...) PANDA_PRINTF(1, 2);
 void panda_log_error(const char *format, ...) PANDA_PRINTF(1, 2);
 
 // What the macros above are written with.
+void *panda_script_get(BBEntityHandle entity, const char *name);
 void panda_script_register(const char *name, size_t size, void (*describe)(PandaScriptClass *script, void *self));
 void panda_script_field(PandaScriptClass *script, const char *name, BBScriptFieldType type, const char *kind, size_t offset);
 void panda_script_list_field(

@@ -242,6 +242,32 @@ private func publishedFields(of script: Script) -> [(name: String, field: Publis
     return fields
 }
 
+// MARK: - The script of another entity
+
+extension EntityAPI {
+    /// The script of a class on an entity, and nil when the entity has none — what
+    /// `EntityAPI::getScript<T>` is in C++:
+    ///
+    ///     if let coin = EntityAPI.getScript(sensor, Coin.self) { coin.take() }
+    ///
+    /// The type is the class of the script, a class it derives from, or a protocol it conforms
+    /// to: `(any Breakable).self`. Of several scripts that fit, any one is returned. The script
+    /// ends with its entity: ask again rather than keep what was returned.
+    @MainActor
+    public static func getScript<Kind>(_ handle: EntityHandle, _ type: Kind.Type = Kind.self) -> Kind? {
+        _ = Runtime.verified
+        var index = 0
+        // The scripts of a project are of this module: each is an object of a class of Script.
+        while let instance = bamboo_script_at(handle.bridged, index) {
+            if let script = Unmanaged<Script>.fromOpaque(instance).takeUnretainedValue() as? Kind {
+                return script
+            }
+            index += 1
+        }
+        return nil
+    }
+}
+
 // MARK: - Registration
 
 extension Script {

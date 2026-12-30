@@ -179,10 +179,12 @@ fn check(comptime Script: type) void {
     }
 }
 
-/// What the engine holds for an entity that has the script: the structure of the script, and
-/// which of its lists hold memory given here.
+/// What the engine holds for an entity that has the script: what tells its class (the engine is
+/// given the address of that), the structure of the script, and which of its lists hold memory
+/// given here.
 fn Instance(comptime Script: type) type {
     return struct {
+        told: panda.Instance,
         script: Script,
         given: [published(Script).len]bool,
     };
@@ -213,14 +215,15 @@ fn register(comptime Script: type) void {
     const Held = Instance(Script);
     const glue = struct {
         fn of(self: ?*anyopaque) *Held {
-            return @ptrCast(@alignCast(self.?));
+            const told: *panda.Instance = @ptrCast(@alignCast(self.?));
+            return @fieldParentPtr("told", told);
         }
 
         fn create(_: ?*anyopaque, on: c.BBEntityHandle) callconv(.c) ?*anyopaque {
             const held = memory.create(Held) catch return null;
-            held.* = .{ .script = .{}, .given = @splat(false) };
+            held.* = .{ .told = .{ .class = panda.classOf(Script), .script = &held.script }, .script = .{}, .given = @splat(false) };
             held.script.entity = on;
-            return held;
+            return &held.told;
         }
 
         fn destroy(self: ?*anyopaque) callconv(.c) void {

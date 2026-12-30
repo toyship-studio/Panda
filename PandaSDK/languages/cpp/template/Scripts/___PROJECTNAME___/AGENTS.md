@@ -40,6 +40,8 @@ REGISTER_SCRIPT(MoveScript)
 - `getEntity()` is the entity the script is on. The methods to override: `start`, `fixedUpdate`,
   `update`, `lateUpdate`, `beginCollisionTouch`, `endCollisionTouch`, `beginSensorOverlap`,
   `endSensorOverlap`, `onApplicationFocus`, `onApplicationPause`, `shutdown`.
+- The script of another entity is `EntityAPI::getScript<Coin>(entity)`, empty when the entity has
+  none. The class may be one the script is derived from.
 - The interface of the game is views of PandaUI, a library made after UIKit: its classes, their
   names and what they mean are those of UIKit. The root view is given to the window in `start`
   and taken back in `shutdown`: `PandaUI::Window::main().setRootView(view)`. A screen, a view of

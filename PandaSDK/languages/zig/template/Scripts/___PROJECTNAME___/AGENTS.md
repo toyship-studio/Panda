@@ -52,6 +52,8 @@ pub fn update(self: *MoveScript, delta_time: f32) void {
   for the caller to own is released by the function its type names (`c.bamboo_string_release`,
   `c.pandaui_view_release`). The headers are `include/CBamboo/CBamboo.h` and
   `include/CPandaUI/CPandaUI.h` of the PandaSDK, and their comments are those of the C++ API.
+- The script of another entity is `panda.getScript(Coin, entity)`: a `*Coin`, or null when the
+  entity has none.
 - The interface of the game is views of PandaUI, a library made after UIKit: its classes, their
   names and what they mean are those of UIKit, and what is `view.alpha = 0.5` there is
   `c.pandaui_view_set_alpha(view, 0.5)` here. The root view is given to the window in `start` and

@@ -69,6 +69,7 @@ nothing: `if (handle)`.
 | `WorldAPI::findByTag("Player")` | `bamboo_world_api_find_by_tag(PANDA_TEXT("Player"))` |
 | `TransformComponentAPI::setPosition(e, p)` | `bamboo_transform_component_api_set_position(e, p)` |
 | `Input::isKeyPressed(Key::SPACE)` | `bamboo_input_is_key_pressed(BB_KEY_SPACE)` |
+| `EntityAPI::getScript<Coin>(e)` | `PANDA_GET_SCRIPT(e, Coin)` |
 | `Vec3(1, 2, 3)` | `(BBVec3){1, 2, 3}` |
 | `LOG_INFO("%d", lives)` | `panda_log_info("%d", lives)`, also `…_warning`, `…_error` |
 | `std::vector<EntityHandle>` | `BBEntityHandleList`: `items`, `count` |
@@ -79,6 +80,8 @@ nothing: `if (handle)`.
 - **Text in**: `PANDA_TEXT("literal")`, `PANDA_STRING(zeroTerminated)`.
 - **Text and lists out** are yours: `bamboo_string_release(name)`, `bamboo_list_release(found.items)`.
 - **A pointer parameter** is a place the function writes to: `bamboo_input_try_get_touch(0, &touch)`.
+- **Another script** is a `Coin *`, or `NULL` when the entity has none. Declare its structure in a
+  header both sources include. It ends with its entity: do not keep the pointer.
 - **A refused call** does nothing and returns zero; the log says what was refused. To ask in the code:
   `bamboo_error_take(NULL) != BB_ERROR_NONE`.
 - **Threads.** Everything runs on the thread of the scripts. `bamboo_async_run(desc, work, complete)`

@@ -32,6 +32,15 @@ Zig has no generator: it reads the headers of C by itself.
   made as in C++, so worlds and the inspector do not tell the language.
 - The library defines `pandaRegisterScripts`, and the SDK calls it once after everything is loaded. The build
   writes it for C and Swift, a macro for Rust, a list for Zig.
+- **The script of another entity is found by the language** (`EntityAPI::getScript` of C++). The C ABI gives
+  the scripts of an entity one at a time (`bamboo_script_at`), and an instance says its class the way of its
+  language: an object in Swift, its type at its head in Rust and in Zig, the name of its class in C. So a
+  class a script derives from can be asked for where the language has one, and the library keeps no second
+  notion of a class.
+- **In Rust a script is held by one at a time**: a method that runs holds it, and so does what `get_script`
+  gave. Whoever asks meanwhile gets nothing, the engine included. It is the rule of the language for a
+  `&mut`, kept at run time. The log says so the first time it happens in a run: without a word a `None`
+  reads as an entity that has no such script.
 
 ## A folder of a language
 

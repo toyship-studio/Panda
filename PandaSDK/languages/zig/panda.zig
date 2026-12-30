@@ -60,6 +60,38 @@ pub fn list(comptime of: Field) Field {
     return .{ .type = of.type, .list = true, .kind = of.kind };
 }
 
+/// The script of a class on an entity, and null when the entity has none — what
+/// `EntityAPI::getScript<T>` is in C++:
+///
+///     if (panda.getScript(Coin, sensor)) |coin| coin.take();
+///
+/// The script ends with its entity: ask again rather than keep the pointer.
+pub fn getScript(comptime Script: type, on: Entity) ?*Script {
+    var index: usize = 0;
+    // The scripts of a project are of this module: each begins with what tells its class.
+    while (c.bamboo_script_at(on, index)) |self| : (index += 1) {
+        const instance: *const Instance = @ptrCast(@alignCast(self));
+        if (instance.class == classOf(Script)) return @ptrCast(@alignCast(instance.script));
+    }
+    return null;
+}
+
+/// What the engine holds for an entity that has a script begins with (library.zig of the SDK
+/// makes it): what tells the class of the script, and the script.
+pub const Instance = struct {
+    class: *const anyopaque,
+    script: *anyopaque,
+};
+
+/// An address that is one for a type: what tells the scripts of a class from all others.
+pub fn classOf(comptime Script: type) *const anyopaque {
+    return &struct {
+        // The structure names the type, and so is another one for every type.
+        const of = Script;
+        var mark: u8 = 0;
+    }.mark;
+}
+
 /// Calls a function of the headers with a text or a list given as one value. Where the header
 /// takes a pointer and a count — the bytes of a text and how many they are, the items of a
 /// list and how many — a slice, a string literal or a pointer to an array gives both:

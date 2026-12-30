@@ -76,6 +76,7 @@ anything, `handle.id()` is its number.
 | `WorldAPI::findByTag("Player")` | `WorldAPI::find_by_tag("Player")` |
 | `TransformComponentAPI::setPosition(e, p)` | `TransformComponentAPI::set_position(e, p)` |
 | `Input::isKeyPressed(Key::SPACE)` | `Input::is_key_pressed(Key::Space)` |
+| `EntityAPI::getScript<Coin>(e)` | `EntityAPI::get_script::<Coin>(e)` |
 | `Vec3(1, 2, 3)` | `Vec3::new(1.0, 2.0, 3.0)` |
 | `LOG_INFO("%d", lives)` | `Logger::info(format!("{lives}"))` |
 | `std::vector<EntityHandle>` | `Vec<EntityHandle>` |
@@ -83,6 +84,10 @@ anything, `handle.id()` is its number.
 - **Names** are those of C++ in snake case. An overload says what more it takes:
   `WorldAPI::instantiate_position(original, position)`. There are no defaults: the comment names them.
 - **A parameter the function writes to** is `&mut`: `Input::try_get_touch(0, &mut touch)`.
+- **Another script** is lent while the value lives: `if let Some(mut coin) = … { coin.take(); }`. One
+  holder at a time, so use it and let it go: kept in a member, it leaves the script without its
+  `update`. A script that runs now, such as the one that asks, is not given: `None`, and the log
+  says why the first time.
 - **A panic** in a script, a refused call included, ends that function and not the game: the log names
   the script and the line.
 - **Threads.** Everything runs on the thread of the scripts. Heavy work goes to another one; it takes

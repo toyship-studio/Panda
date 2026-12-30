@@ -43,6 +43,9 @@ impl Script for MoveScript {
 - The API has the names of the C++ API in the case of Rust:
   `Bamboo::WorldAPI::findByTag("Player")` is `WorldAPI::find_by_tag("Player")`, `Key::SPACE` is
   `Key::Space`. `Logger::info`, `::warning`, `::error` write the log of the game.
+- The script of another entity is `EntityAPI::get_script::<Coin>(entity)`, lent for as long as the
+  value lives: it is used and let go, never kept in a member. A script has one holder at a time,
+  so one that runs now — the script that asks — is not given: `None`.
 - The interface of the game is views of PandaUI, a library made after UIKit: its classes, their
   names and what they mean are those of UIKit, in the case of Rust (`view.set_alpha(0.5)`). The
   root view is given to the window in `start` and taken back in `shutdown`:

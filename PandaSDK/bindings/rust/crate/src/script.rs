@@ -9,9 +9,11 @@
 
 use crate::generated::sys;
 use crate::runtime;
-use crate::{EntityHandle, Handle, LoggerMessageType};
+use crate::{EntityAPI, EntityHandle, Handle, LoggerMessageType};
+use core::any::TypeId;
 use core::cell::{Cell, UnsafeCell};
 use core::ffi::{c_char, c_void};
+use core::ops::{Deref, DerefMut};
 use core::ptr::NonNull;
 use std::ffi::CString;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -317,6 +319,7 @@ struct BBScriptClass {
 unsafe extern "C" {
     fn bamboo_script_class_size() -> usize;
     fn bamboo_script_class_register(script_class: *const BBScriptClass);
+    fn bamboo_script_at(entity: sys::BBEntityHandle, index: usize) -> *mut c_void;
 }
 
 /// What the engine is given of a class as the context of its table: kept as long as the library
@@ -327,13 +330,31 @@ struct Registered<Class> {
 }
 
 /// A script on an entity, as the engine holds it.
+#[repr(C)]
 struct Instance<Class: 'static> {
+    /// The type of the script — the first thing here, whatever the class is: what tells the
+    /// scripts of an entity apart ([`EntityAPI::get_script`]).
+    kind: TypeId,
     class: &'static Registered<Class>,
-    /// A method of the script runs: another one is not started inside it.
+    /// The script is held — a method of it runs, or a [`ScriptRef`] of it lives: nothing else
+    /// is given it meanwhile.
     busy: Cell<bool>,
-    /// The engine let the script go while a method of it ran: it is dropped when the method returns.
+    /// The engine let the script go while it was held: it is dropped when it is let go of.
     doomed: Cell<bool>,
     script: UnsafeCell<Class>,
+}
+
+/// Lets go of a script that was held. One the engine let go meanwhile is dropped now.
+///
+/// # Safety
+///
+/// `instance` is one `create` made and the engine has not seen dropped, held by the caller.
+unsafe fn release<Class: 'static>(instance: NonNull<Instance<Class>>) {
+    let this = unsafe { instance.as_ref() };
+    this.busy.set(false);
+    if this.doomed.get() {
+        runtime::guarded(|| drop(unsafe { Box::from_raw(instance.as_ptr()) }));
+    }
 }
 
 /// Tells the engine of a class of scripts: worlds name it by the name of the structure. Called
@@ -441,20 +462,17 @@ fn call<Class: ScriptClass>(
     let this = unsafe { instance.as_ref() };
     let class = this.class;
     if this.busy.replace(true) {
-        // The method that runs holds the script: a second one would hold it at the same time.
+        // What holds the script has it to itself: a method would hold it at the same time.
         static REPORTED: AtomicBool = AtomicBool::new(false);
         if !REPORTED.swap(true, Ordering::Relaxed) {
-            log(LoggerMessageType::Error, &format!("{}.{} was called while another method of the same script runs: the call is left out.", class.name, method));
+            log(LoggerMessageType::Error, &format!("{}.{} was called while the script is held — another method of it runs, or a ScriptRef of it is kept: the call is left out.", class.name, method));
         }
         return;
     }
     let before = RUNNING.replace(Some((class.name, method)));
     runtime::guarded(|| body(unsafe { &mut *this.script.get() }, class));
     RUNNING.set(before);
-    this.busy.set(false);
-    if this.doomed.get() {
-        runtime::guarded(|| drop(unsafe { Box::from_raw(instance.as_ptr()) }));
-    }
+    unsafe { release(instance) };
 }
 
 unsafe extern "C" fn create<Class: ScriptClass>(
@@ -471,6 +489,7 @@ unsafe extern "C" fn create<Class: ScriptClass>(
         let mut script = Class::default();
         *script.entity_place() = EntityHandle::from_id(entity);
         let instance = Instance {
+            kind: TypeId::of::<Class>(),
             class,
             busy: Cell::new(false),
             doomed: Cell::new(false),
@@ -582,6 +601,79 @@ unsafe extern "C" fn on_application_pause<Class: ScriptClass>(instance: *mut c_v
 
 unsafe extern "C" fn shutdown<Class: ScriptClass>(instance: *mut c_void) {
     call::<Class>(instance, "shutdown", |script, _| script.shutdown());
+}
+
+// ---- The script of another entity
+
+/// A script of another entity, held for as long as this value lives: what
+/// [`EntityAPI::get_script`] gives. It is read and written as the script itself.
+///
+/// It is used and let go, not kept in a member: while it lives nothing else is given the script —
+/// asked for again it is not there, and the engine calls no method of it.
+pub struct ScriptRef<Class: ScriptClass> {
+    instance: NonNull<Instance<Class>>,
+}
+
+impl<Class: ScriptClass> Deref for ScriptRef<Class> {
+    type Target = Class;
+
+    fn deref(&self) -> &Class {
+        unsafe { &*self.instance.as_ref().script.get() }
+    }
+}
+
+impl<Class: ScriptClass> DerefMut for ScriptRef<Class> {
+    fn deref_mut(&mut self) -> &mut Class {
+        unsafe { &mut *self.instance.as_ref().script.get() }
+    }
+}
+
+impl<Class: ScriptClass> Drop for ScriptRef<Class> {
+    fn drop(&mut self) {
+        unsafe { release(self.instance) };
+    }
+}
+
+impl EntityAPI {
+    /// The script of a class on an entity, and `None` when the entity has none — what
+    /// `EntityAPI::getScript<T>` is in C++:
+    ///
+    /// ```ignore
+    /// if let Some(mut coin) = EntityAPI::get_script::<Coin>(sensor) {
+    ///     coin.take();
+    /// }
+    /// ```
+    ///
+    /// A script is held by one at a time. So `None` is also the answer for a script that is
+    /// held now: the one that asks, one whose method called it, one a [`ScriptRef`] still names.
+    /// The log of the game says so the first time it happens.
+    #[track_caller]
+    pub fn get_script<Class: ScriptClass>(handle: EntityHandle) -> Option<ScriptRef<Class>> {
+        runtime::verified();
+        let mut held = None;
+        let mut index = 0;
+        while let Some(instance) = NonNull::new(unsafe { bamboo_script_at(handle.id(), index) }) {
+            // The scripts of a project are of this crate, and the type is the first thing of each.
+            if unsafe { *(instance.as_ptr() as *const TypeId) } == TypeId::of::<Class>() {
+                let instance = instance.cast::<Instance<Class>>();
+                let this = unsafe { instance.as_ref() };
+                if !this.busy.replace(true) {
+                    return Some(ScriptRef { instance });
+                }
+                held = Some(this.class.name);
+            }
+            index += 1;
+        }
+        if let Some(class) = held {
+            // Without a word it would read as an entity that has no such script.
+            static REPORTED: AtomicBool = AtomicBool::new(false);
+            if !REPORTED.swap(true, Ordering::Relaxed) {
+                let place = core::panic::Location::caller();
+                log(LoggerMessageType::Warning, &format!("EntityAPI::get_script::<{class}> at {}:{}:{} found the script held — a method of it runs, or a ScriptRef of it is kept: the answer is None.", place.file(), place.line(), place.column()));
+            }
+        }
+        None
+    }
 }
 
 // ---- Panics

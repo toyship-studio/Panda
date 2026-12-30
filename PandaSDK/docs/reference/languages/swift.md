@@ -49,6 +49,7 @@ The value comes from the world before `start`; the one in the code lasts only un
 | `WorldAPI::findByTag("Player")` | `WorldAPI.findByTag("Player")` |
 | `TransformComponentAPI::setPosition(e, p)` | `TransformComponentAPI.setPosition(e, pos: p)` |
 | `Input::isKeyPressed(Key::SPACE)` | `Input.isKeyPressed(.space)` |
+| `EntityAPI::getScript<Coin>(e)` | `EntityAPI.getScript(e, Coin.self)` |
 | `Vec3(1, 2, 3)` | `Vec3(x: 1, y: 2, z: 3)` |
 | `LOG_INFO("%d", lives)` | `Logger.info("\(lives)")` |
 | `std::vector<EntityHandle>` | `[EntityHandle]` |
@@ -56,6 +57,8 @@ The value comes from the world before `start`; the one in the code lasts only un
 - **Names** are those of C++. The first argument has no label, the others have the names of the C++
   parameters, and the defaults are there.
 - **A parameter the function writes to** is `inout`: `Input.tryGetTouch(0, touch: &touch)`.
+- **Another script** is a `Coin?`. Ask by its class, a class it derives from, or a protocol:
+  `(any Breakable).self`.
 - **A refused call** stops the program, as a failed `!` does. The editor saves your edits aside before
   Play.
 - **Threads.** The API is `@MainActor`; mark your classes that call it. Heavy work goes to another

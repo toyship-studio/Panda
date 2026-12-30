@@ -35,6 +35,8 @@ final class MoveScript: Script {
 - The API has the names of the C++ API in the case of Swift: `Bamboo::WorldAPI::findByTag("Player")`
   is `WorldAPI.findByTag("Player")`, `Key::SPACE` is `.space`. `Logger.info`, `.warning`,
   `.error` write the log of the game.
+- The script of another entity is `EntityAPI.getScript(entity, Coin.self)`, `nil` when the entity
+  has none. It is asked for by its class, a class it derives from or a protocol it conforms to.
 - The interface of the game is views of `PandaUI`, a library made after UIKit: its classes, their
   names and what they mean are those of UIKit, and a view of one's own is a subclass of `View`.
   The root view is given to the window in `start` and taken back in `shutdown`:

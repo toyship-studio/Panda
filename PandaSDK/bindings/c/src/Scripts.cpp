@@ -78,6 +78,19 @@ void bamboo_script_class_register(const BBScriptClass *script_class) {
     } catch (...) { CBamboo::failed("bamboo_script_class_register"); }
 }
 
+void *bamboo_script_at(BBEntityHandle entity, size_t index) {
+    CBamboo::entered("bamboo_script_at");
+    for (const auto &[id, entry] :
+         Bamboo::getScriptRegistry()->getEntityScripts(Bamboo::EntityHandle(entity)).instances) {
+        // A script made from no table has no `self`: it is of no class a language registered.
+        void *self = CBamboo::scriptSelf(*entry.script);
+        if (self == nullptr) { continue; }
+        if (index == 0) { return self; }
+        index--;
+    }
+    return nullptr;
+}
+
 size_t bamboo_script_class_size(void) {
     CBamboo::entered("bamboo_script_class_size");
     return sizeof(BBScriptClass);

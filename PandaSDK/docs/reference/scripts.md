@@ -46,3 +46,16 @@ Save in `onApplicationPause(true)`: a phone ends a suspended game without callin
   are in the simulation, its scripts have started.
 - Setting a transform is a teleport, with the bodies of the entities under it.
   `CharacterMoverAPI::move` is a motion.
+
+## Another script
+
+`EntityAPI::getScript<Coin>(entity)` is the script of that class on an entity, or nothing.
+
+```cpp
+void Player::beginSensorOverlap(EntityHandle sensor) {
+    if (auto coin = EntityAPI::getScript<Coin>(sensor)) { coin->take(); }
+}
+```
+
+- The class may be one the script is derived from: a base class, an interface several scripts have.
+- A script ends with its entity. Ask again rather than keep what you got.

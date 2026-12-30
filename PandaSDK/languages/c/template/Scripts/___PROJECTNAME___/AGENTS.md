@@ -49,6 +49,8 @@ PANDA_SCRIPT(MoveScript) {
   returns for the caller to own is released by the function its type names (the comments of the
   headers say which). `panda_log_info`, `panda_log_warning`, `panda_log_error` write the log of
   the game as `printf` does.
+- The script of another entity is `PANDA_GET_SCRIPT(entity, Coin)`: a `Coin *`, or `NULL` when the
+  entity has none. Its structure is declared in a header both sources include.
 - The interface of the game is views of PandaUI, a library made after UIKit: its classes, their
   names and what they mean are those of UIKit, and what is `view.alpha = 0.5` there is
   `pandaui_view_set_alpha(view, 0.5f)` here. The root view is given to the window in `start` and

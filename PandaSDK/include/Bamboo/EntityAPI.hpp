@@ -22,13 +22,18 @@ enum class ComponentType {
 };
 
 namespace EntityAPI {
+    // The script of a class on an entity, and nothing when the entity has none:
+    //
+    //     if (auto coin = EntityAPI::getScript<Coin>(sensor)) { coin->take(); }
+    //
+    // `T` is the class of the script or anything it is derived from — a base class, an interface
+    // several scripts have. Of several scripts that fit, any one is returned. The script ends
+    // with its entity: ask again rather than keep what was returned.
     template<typename T>
-        requires std::is_base_of_v<Script, T>
+        requires std::is_class_v<T>
     Shared<T> getScript(EntityHandle handle) {
-        auto entries = getScriptRegistry()->getEntityScripts(handle);
-        for (auto [id, entry] : entries.instances) {
-            Shared<T> script = SharedCast<T>(entry.script);
-            if (script) { return script; }
+        for (const auto &[id, entry] : getScriptRegistry()->getEntityScripts(handle).instances) {
+            if (Shared<T> script = SharedCast<T>(entry.script)) { return script; }
         }
         return {};
     }

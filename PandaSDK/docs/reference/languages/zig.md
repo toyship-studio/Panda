@@ -78,6 +78,7 @@ The C form of the API, read from its headers as `panda.c`.
 | `WorldAPI::findByTag("Player")` | `panda.call(c.bamboo_world_api_find_by_tag, .{"Player"})` |
 | `TransformComponentAPI::setPosition(e, p)` | `c.bamboo_transform_component_api_set_position(e, p)` |
 | `Input::isKeyPressed(Key::SPACE)` | `c.bamboo_input_is_key_pressed(c.BB_KEY_SPACE)` |
+| `EntityAPI::getScript<Coin>(e)` | `panda.getScript(Coin, e)` |
 | `Vec3(1, 2, 3)` | `c.BBVec3{ .x = 1, .y = 2, .z = 3 }` |
 | `LOG_INFO("%d", lives)` | `std.log.info("{d}", .{lives})` |
 | `std::vector<EntityHandle>` | `c.BBEntityHandleList`: `items`, `count` |
@@ -102,6 +103,8 @@ for (found.items[0..found.count]) |enemy| c.bamboo_world_api_destroy_entity(enem
 ```
 
 - **A pointer parameter** is a place the function writes to: `c.bamboo_input_try_get_touch(0, &touch)`.
+- **Another script** is a `?*Coin`: `if (panda.getScript(Coin, e)) |coin| coin.take();`. It ends with
+  its entity: do not keep the pointer.
 - **A refused call** does nothing and returns zero; the log says what was refused. To ask in the code:
   `c.bamboo_error_take(null) != c.BB_ERROR_NONE`.
 - **A panic** stops the program, the editor too while the game plays in it.
