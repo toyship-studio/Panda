@@ -12,6 +12,9 @@ make it take the files, to run the game. No tool edits a world or an asset. For 
   restart is invisible to the client.
 - It has no thread. `update()` once a frame reads, runs the tools and writes; a tool is like any code
   of the frame. One that takes several frames returns a `PendingResult`.
+- **The server sets no limit of time for an answer**: only a tool knows how long its work takes. A tool
+  that waits ends the wait itself, by a number of frames, a deadline, or the end of what it started (a
+  build, the game of a check run). How long to wait for an answer is the client's own patience.
 - It listens on the loopback address and refuses a request from elsewhere (`Host`, `Origin`).
 - The section `mcp` of `project.json` switches it, because the port is what the `.mcp.json` of the
   project names. `--mcp <port>` starts it whatever is open, the start screen included.

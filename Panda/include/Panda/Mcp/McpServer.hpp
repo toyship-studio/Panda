@@ -9,7 +9,7 @@
 // The server owns no thread. It is polled once a frame on the main thread (update), where the
 // sockets of Fern never block: a tool runs inside the frame and touches the engine like any other
 // code of the frame. Latency is one frame. A tool that needs more than one frame (a screenshot
-// waits for the GPU) answers later through PendingResult.
+// waits for the GPU, a build for its compiler) answers later through PendingResult.
 //
 // The server listens on the loopback address only and refuses requests whose Host or Origin is
 // not local (a web page cannot reach it through DNS rebinding). It is off unless the application
@@ -42,7 +42,10 @@ struct ToolResult final {
 };
 
 // The answer of a call: asked every frame until it has a result. A tool that answers at once
-// returns ready(result).
+// returns ready(result). The server sets no limit of time, since only the tool knows how long its
+// work takes: a tool that waits gives the wait an end of its own (a number of frames, a deadline,
+// the end of the build it started). A client that stopped waiting changes nothing: the call runs
+// to that end.
 using PendingResult = std::function<std::optional<ToolResult>()>;
 PendingResult ready(ToolResult result);
 

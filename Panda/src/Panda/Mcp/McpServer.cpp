@@ -21,7 +21,8 @@ namespace {
     constexpr size_t MAX_CONNECTIONS = 16;
     // An answer leaves in slices: the socket gives up on a peer with megabytes waiting.
     constexpr size_t SEND_SLICE = 256 * 1024;
-    constexpr double PENDING_TIMEOUT_SECONDS = 120.0;
+    // A connection that asks nothing is closed. One that waits for an answer is not: the wait of a
+    // call is the business of its tool (PendingResult).
     constexpr double IDLE_TIMEOUT_SECONDS = 300.0;
 
 
@@ -169,7 +170,6 @@ struct Server::Connection {
     // A tool call that needs more frames: the connection answers one request at a time.
     PendingResult pending;
     Rain::Value pendingId;
-    double pendingSince = 0.0;
 };
 
 Server::Server(std::string name, std::string title, std::string version, std::string instructions)
@@ -264,11 +264,7 @@ void Server::updateConnection(Connection &connection) {
     if (connection.stream.state() == Fern::Net::TcpStream::State::Closed) { return; }
     const double now = nowSeconds();
     if (connection.pending) {
-        std::optional<ToolResult> result = connection.pending();
-        if (!result && now - connection.pendingSince > PENDING_TIMEOUT_SECONDS) {
-            result = ToolResult::error("The tool did not answer in time");
-        }
-        if (result) {
+        if (const std::optional<ToolResult> result = connection.pending()) {
             connection.pending = nullptr;
             respondToolResult(connection, connection.pendingId, *result);
             connection.lastActivity = now;
@@ -486,7 +482,6 @@ void Server::handleMessage(Connection &connection, const std::string &body) {
         }
         connection.pending = std::move(pending);
         connection.pendingId = id;
-        connection.pendingSince = nowSeconds();
         return;
     }
     respondError(connection, 200, id, -32601, "Method not found: " + method);
