@@ -17,8 +17,8 @@ A project is written in one language. It is chosen in **New Project** and kept a
 - Every language has the whole API and runs on macOS, Windows, Linux and iOS.
 - The form of a new project says when a compiler is missing on your machine.
 
-**Only in C++:** the layout of a collection (`CollectionViewLayout`), a view that takes typed text
-(`TextInput`).
+**Only in C++:** a layout of your own, of a collection (`CollectionViewLayout`) or of a view
+(`LayoutStrategy`), and a view that takes typed text (`TextInput`).
 
 The editor offers the languages its SDK was packaged with: the folders of `languages/`. When you build
 the engine yourself, `PANDA_SDK_LANGUAGES` names them.

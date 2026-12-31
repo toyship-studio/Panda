@@ -1,11 +1,10 @@
 #include "PandaUI/Core/View.hpp"
 #include "PandaUI/Core/Theme.hpp"
+#include "PandaUI/Layout/FlexLayout.hpp"
 #include "PandaUI/Runtime/Animator.hpp"
 #include "PandaUI/Runtime/Context.hpp"
 #include "PandaUI/Rendering/UIRenderer.hpp"
 #include "PandaUI/Core/ViewInternal.hpp"
-
-#include <yoga/Yoga.h>
 
 #include <algorithm>
 #include <cassert>
@@ -21,22 +20,6 @@ namespace {
     const TransactionRef &noTransaction() {
         static const TransactionRef none;
         return none;
-    }
-
-    // A frame on whole points, as the layout puts it there: each edge goes to the nearest one. Of a
-    // view that says its size (YGNodeTypeText) no part of a point is cut off.
-    Rect onWholePoints(Rect frame, bool isText) {
-        const auto place = [isText](float start, float size, float &from, float &length) {
-            const auto nearest = [](float value) { return std::floor(value + 0.5f); };
-            const float end = start + size;
-            from = isText ? std::floor(start) : nearest(start);
-            const float to = !isText ? nearest(end) : size == std::floor(size) ? std::floor(end) : std::ceil(end);
-            length = to - from;
-        };
-        Rect placed;
-        place(frame.origin.x, frame.size.width, placed.origin.x, placed.size.width);
-        place(frame.origin.y, frame.size.height, placed.origin.y, placed.size.height);
-        return placed;
     }
 
 } // namespace
@@ -64,9 +47,6 @@ View::View(Rect frame)
     , m_isHovered(false)
     , m_cursor(Cursor::Inherit)
     , m_themeGeneration(themeGeneration()) { // built against the current theme
-    m_internal->ref = YGNodeNew();
-    YGNodeSetContext(m_internal->ref, this);
-    updateMeasure();
     if (!frame.isZero()) { setFrame(frame); }
 }
 
@@ -80,12 +60,6 @@ View::~View() {
     if (m_superview) { m_superview->detachSubview(this, false); }
     m_context = nullptr; // nothing of a view that is gone comes or goes by a transition
     removeAllSubviews();
-    if (m_internal && m_internal->ref) {
-        if (m_internal->content) { YGNodeFree(m_internal->content); }
-        YGNodeFree(m_internal->ref);
-        m_internal->content = nullptr;
-        m_internal->ref = nullptr;
-    }
 }
 
 void View::updateHierarchy(double deltaTime) {
@@ -104,11 +78,13 @@ void View::setFrame(Rect frame) {
     m_layout.setPosition(Edge::Left, frame.origin.x);
     m_layout.setPosition(Edge::Top, frame.origin.y);
     m_layout.setSize(frame.size);
-    takeFrame(onWholePoints(frame, YGNodeGetNodeType(m_internal->ref) == YGNodeTypeText));
+    takeFrame(ViewInternal::onWholePoints(frame, m_internal->keepsWholeSize));
 }
 
 void View::takeFrame(Rect frame) {
     const Rect before = std::exchange(m_frame, frame);
+    // It has the frame until the next pass, where the layout of the view above gives one anew.
+    if (m_superview != nullptr) { m_superview->m_internal->wasArranged = false; }
     if (m_laidOut) { frameChanged(before, enteredNow() ? noTransaction() : Animator::currentAnimated()); }
 }
 
@@ -122,7 +98,7 @@ void View::frameChanged(Rect before, const TransactionRef &transaction) {
 void View::setCenter(Point center) {
     m_layout.setPositionType(PositionType::Absolute);
     // The layout is asked for the point itself, and the frame it gives is moved back by half of
-    // its size (applyCalculatedLayout): the size is whatever the layout makes it.
+    // its size (ViewInternal::place): the size is whatever the layout makes it.
     m_layout.setPosition(Edge::Left, center.x);
     m_layout.setPosition(Edge::Top, center.y);
     m_internal->centered = true;
@@ -130,10 +106,6 @@ void View::setCenter(Point center) {
     m_internal->centerY = center.y;
     setNeedsLayout();
     takeFrame(Rect(m_internal->centeredOrigin(m_frame.size), m_frame.size));
-}
-
-Point ViewInternal::centeredOrigin(Size size) const {
-    return Point(std::round(centerX - size.width * 0.5f), std::round(centerY - size.height * 0.5f));
 }
 
 void View::layoutIfNeeded() {
@@ -165,13 +137,11 @@ void View::insertSubview(std::shared_ptr<View> view, size_t index) {
         if (from == index) { return; }
         m_subviews.erase(it);
         m_subviews.insert(m_subviews.begin() + static_cast<std::ptrdiff_t>(index), view);
-        YGNodeRemoveChild(m_internal->container(), view->m_internal->ref);
-        YGNodeInsertChild(m_internal->container(), view->m_internal->ref, index);
         if (m_presentation) {
             Animator::subviewRemoved(*m_presentation, from);
             Animator::subviewInserted(*m_presentation, index);
         }
-        setNeedsLayout();
+        ViewInternal::invalidate(*this);
         return;
     }
     if (view->m_superview) { view->removeFromSuperview(); }
@@ -179,10 +149,13 @@ void View::insertSubview(std::shared_ptr<View> view, size_t index) {
     m_subviews.insert(m_subviews.begin() + static_cast<std::ptrdiff_t>(index), view);
     view->m_superview = this;
     view->setContext(m_context);
-    updateMeasure();
-    YGNodeInsertChild(m_internal->container(), view->m_internal->ref, index);
+    // The view has other subviews now, and what the one that came is for the layout is by the
+    // layout of the view it lies in. A view with subviews that says no size of its own shares
+    // its edges with its neighbours.
+    m_internal->stale = true;
+    if (!m_internal->saysSize) { m_internal->keepsWholeSize = false; }
+    ViewInternal::invalidate(*view);
     if (m_presentation) { Animator::subviewInserted(*m_presentation, index); }
-    setNeedsLayout();
     if (m_context && view->isShown()) {
         m_context->m_animator->appeared(*view, Animator::Change::Subview, Animator::current());
     }
@@ -296,15 +269,13 @@ void View::detachSubview(View *view, bool animated) {
         m_context->m_animator->disappearing(*view, Animator::Change::Subview, Animator::current());
     }
     Context::forgetViewInAllContexts(view);
-    YGNodeRemoveChild(m_internal->container(), view->m_internal->ref);
-    view->m_superview = nullptr;
+    ViewInternal::detach(*view);
     view->setContext(nullptr);
     const std::shared_ptr<View> held = std::move(*it); // it hears of it while it is there
     const size_t index = static_cast<size_t>(it - m_subviews.begin());
     m_subviews.erase(it);
-    updateMeasure();
     if (m_presentation) { Animator::subviewRemoved(*m_presentation, index); }
-    setNeedsLayout();
+    ViewInternal::invalidate(*this);
     held->didMoveToSuperview();
 }
 
@@ -317,14 +288,12 @@ void View::removeAllSubviews() {
     }
     for (const auto &subview : m_subviews) {
         Context::forgetViewInAllContexts(subview.get());
-        YGNodeRemoveChild(m_internal->container(), subview->m_internal->ref);
-        subview->m_superview = nullptr;
+        ViewInternal::detach(*subview);
         subview->setContext(nullptr);
     }
     const std::vector<std::shared_ptr<View>> removed = std::exchange(m_subviews, {});
-    updateMeasure();
     if (m_presentation) { Animator::subviewsRemoved(*m_presentation); }
-    setNeedsLayout();
+    ViewInternal::invalidate(*this);
     for (const auto &subview : removed) { subview->didMoveToSuperview(); }
 }
 
@@ -334,47 +303,43 @@ void View::removeFromSuperview() {
 }
 
 void View::calculateLayout(const TransactionRef &transaction) {
-    askForSize();
-    YGNodeCalculateLayout(m_internal->ref, YGUndefined, YGUndefined, YGDirectionLTR);
-    applyCalculatedLayout(transaction, true);
+    ViewInternal::layOut(*this, transaction);
 }
 
-void View::applyCalculatedLayout(const TransactionRef &transaction, bool shown) {
-    YGNodeRef thisYogaView = m_internal->ref;
-    const Rect before = m_frame;
-    m_frame.origin.x = YGNodeLayoutGetLeft(thisYogaView);
-    m_frame.origin.y = YGNodeLayoutGetTop(thisYogaView);
-    m_frame.size.width = YGNodeLayoutGetWidth(thisYogaView);
-    m_frame.size.height = YGNodeLayoutGetHeight(thisYogaView);
-    if (m_internal->centered) { m_frame.origin = m_internal->centeredOrigin(m_frame.size); }
-    if (m_internal->saysSize) { m_internal->contentSize(m_frame.size.width, m_frame.size.height); }
-    m_needsLayout = false;
+/* ------------------------------ The layout of the subviews ------------------------------ */
 
-    const bool wasLaidOut = m_laidOut;
-    m_laidOut = shown && !m_isCollapsed;
-    if (m_laidOut && !wasLaidOut) { m_enteredIn = m_context ? m_context->m_layoutNumber : 0; }
-    // A view that was shown where it was goes to its frame by the animation, and so does what is in
-    // it. What comes new comes as a whole: nothing of it moves from a frame it had before.
-    const TransactionRef &inner = wasLaidOut && m_laidOut && !enteredNow() ? transaction : noTransaction();
-    // What is drawn in the place of the view while it is on its way follows it in any case.
-    if (wasLaidOut && m_laidOut) { frameChanged(before, inner); }
-    if (m_presentation && m_presentation->membersPending && m_context) {
-        // Subviews came or went along this view: where each opens from and closes to is told by
-        // the frames the others had and have (Animator::placeMembers).
-        std::vector<Rect> framesBefore;
-        std::vector<bool> wereLaidOut;
-        framesBefore.reserve(m_subviews.size());
-        wereLaidOut.reserve(m_subviews.size());
-        for (const auto &subview : m_subviews) {
-            framesBefore.push_back(subview->m_frame);
-            wereLaidOut.push_back(subview->m_laidOut);
-        }
-        for (const auto &subview : m_subviews) { subview->applyCalculatedLayout(inner, m_laidOut); }
-        m_context->m_animator->placeMembers(*this, framesBefore, wereLaidOut);
-    } else {
-        for (const auto &subview : m_subviews) { subview->applyCalculatedLayout(inner, m_laidOut); }
+void View::setChildLayout(const ChildLayout &layout) {
+    ViewInternal &internal = *m_internal;
+    if (internal.childLayout.isEqual(layout)) { return; }
+    internal.childLayout = layout;
+    internal.wasArranged = false;
+    internal.diagnostic.reset();
+    // What a subview is for the layout is by the layout of the view it lies in.
+    for (const auto &subview : m_subviews) {
+        subview->m_internal->stale = true;
+        subview->m_internal->measureStale = true;
     }
-    layoutSubviews();
+    ViewInternal::invalidate(*this);
+}
+
+ChildLayout View::getChildLayout() const {
+    return m_internal->childLayout;
+}
+
+LayoutID View::layoutID() const {
+    return m_internal->id;
+}
+
+std::shared_ptr<View> View::viewWithLayoutID(LayoutID id) {
+    if (m_internal->id == id) { return shared_from_this(); }
+    for (const auto &subview : m_subviews) {
+        if (std::shared_ptr<View> found = subview->viewWithLayoutID(id)) { return found; }
+    }
+    return nullptr;
+}
+
+LayoutDiagnostic View::getLayoutDiagnostic() const {
+    return m_internal->diagnostic != nullptr ? *m_internal->diagnostic : LayoutDiagnostic();
 }
 
 bool View::enteredNow() const {

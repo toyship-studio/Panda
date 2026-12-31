@@ -853,8 +853,11 @@ class Extractor:
             described = {"kind": "list", "name": self.list_of(item), "of": item}
             if item["kind"] in C_SCALARS:
                 # The numbers as the library writes them: two spellings of one kind (`long long`
-                # and `int64_t`) may be two types of a vector.
-                described["cpp"] = split_type(arguments)[0]
+                # and `int64_t`) may be two types of a vector. A name the library gives a number
+                # (`LayoutID`) is written whole: the adapter is outside its namespace.
+                number = split_type(arguments)[0]
+                found = self.ast.find(number, scope) if "::" not in number else None
+                described["cpp"] = found[1] if found and found[0] == "alias" else number
             return described
         if name == "std::span":
             # The items of the caller, read during the call and not kept: the numbers where they

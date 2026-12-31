@@ -3,8 +3,6 @@
 #include "PandaUI/Core/Profile.hpp"
 #include "PandaUI/Core/ViewInternal.hpp"
 
-#include <yoga/Yoga.h>
-
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -53,12 +51,8 @@ ScrollView::ScrollView()
     setBackgroundColor(Color(0x00000000));
     setClipsToBounds(true);
 
-    // The box of the content, which begins where the view does.
-    m_internal->content = YGNodeNew();
-    updateMeasure();
-    YGNodeStyleSetPosition(m_internal->content, YGEdgeLeft, 0.f);
-    YGNodeStyleSetPosition(m_internal->content, YGEdgeTop, 0.f);
-    YGNodeInsertChild(m_internal->ref, m_internal->content, 0);
+    // The box of the content, which begins where the view does: the subviews are laid out in it.
+    m_internal->contentBox = std::make_unique<ViewInternal::ContentBox>();
     updateContentLayout();
 }
 
@@ -497,53 +491,30 @@ void ScrollView::updateOverscrollAxis(float &overscroll, float &velocity, double
 }
 
 void ScrollView::updateContentLayout() {
-    const YGNodeRef view = m_internal->ref;
-    const YGNodeRef content = m_internal->content;
-    const bool automatic = m_automaticallyAdjustsContentSize;
-    const bool horizontal = allowsHorizontalScroll();
-    const bool vertical = allowsVerticalScroll();
-    // A view that sizes to its content keeps it in the flow, and is a scroll box to the layout
-    // (overflow: scroll): the content is measured there at its whole length along the axis, and
-    // the view takes that length as far as the room it is given allows. Otherwise the content lies
-    // over the view and counts for nothing in its size.
-    const bool inFlow = m_sizesToContent && automatic && horizontal != vertical;
-    YGNodeStyleSetPositionType(content, inFlow ? YGPositionTypeRelative : YGPositionTypeAbsolute);
-    YGNodeStyleSetOverflow(view, inFlow ? YGOverflowScroll : YGOverflowVisible);
-    YGNodeStyleSetFlexDirection(view, inFlow && horizontal ? YGFlexDirectionRow : YGFlexDirectionColumn);
-    setNeedsLayout();
-
-    if (!automatic) {
-        YGNodeStyleSetWidth(content, m_contentSize.width);
-        YGNodeStyleSetHeight(content, m_contentSize.height);
-        YGNodeStyleSetMinWidth(content, YGUndefined);
-        YGNodeStyleSetMinHeight(content, YGUndefined);
+    // What the box of the content is like (ViewInternal::ContentBox). Set by hand it has the size
+    // given. Otherwise it is as long as the subviews need the way it scrolls and no shorter than
+    // the view, and as the view across. A view that sizes to its content is as long as the content
+    // is, as far as the room it is given allows; otherwise the content lies over the view and
+    // counts for nothing in its size.
+    ViewInternal::ContentBox box = *m_internal->contentBox;
+    box.automatic = m_automaticallyAdjustsContentSize;
+    box.size = m_contentSize;
+    box.growsX = allowsHorizontalScroll();
+    box.growsY = allowsVerticalScroll();
+    box.inFlow = m_sizesToContent && box.automatic && box.growsX != box.growsY;
+    const ViewInternal::ContentBox &now = *m_internal->contentBox;
+    if (box.automatic == now.automatic && box.size.width == now.size.width && box.size.height == now.size.height &&
+        box.growsX == now.growsX && box.growsY == now.growsY && box.inFlow == now.inFlow) {
         return;
     }
-    // As long as the subviews need along the way it scrolls, and no shorter than the view.
-    if (horizontal) {
-        YGNodeStyleSetWidthAuto(content);
-    } else {
-        YGNodeStyleSetWidthPercent(content, 100.f);
-    }
-    if (vertical) {
-        YGNodeStyleSetHeightAuto(content);
-    } else {
-        YGNodeStyleSetHeightPercent(content, 100.f);
-    }
-    if (inFlow) {
-        // The view is as long as the content: a share of what it does not have yet says nothing.
-        YGNodeStyleSetMinWidth(content, YGUndefined);
-        YGNodeStyleSetMinHeight(content, YGUndefined);
-    } else {
-        YGNodeStyleSetMinWidthPercent(content, 100.f);
-        YGNodeStyleSetMinHeightPercent(content, 100.f);
-    }
+    *m_internal->contentBox = box;
+    ViewInternal::invalidate(*this);
 }
 
 void ScrollView::syncAutomaticContentSize() {
     if (!m_automaticallyAdjustsContentSize) { return; }
 
-    Size size(YGNodeLayoutGetWidth(m_internal->content), YGNodeLayoutGetHeight(m_internal->content));
+    Size size = m_internal->contentBox->laidOut;
     if (!allowsHorizontalScroll()) { size.width = getFrame().size.width; }
     if (!allowsVerticalScroll()) { size.height = getFrame().size.height; }
 

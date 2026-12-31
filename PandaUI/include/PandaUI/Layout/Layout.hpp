@@ -1,97 +1,18 @@
 #pragma once
 
 #include "PandaUI/Core/Base.hpp"
+#include "PandaUI/Layout/LayoutProperties.hpp"
 
 namespace PandaUI {
 
 class View;
 
-enum class Display {
-    Flex,
-    None,
-};
-
-enum class PositionType {
-    Relative,
-    Absolute,
-};
-
-enum class FlexDirection {
-    Column,
-    Row,
-};
-
-// Whether the children of a row or column flow onto the next line when they do not fit.
-enum class Wrap {
-    NoWrap,
-    Wrap,
-    WrapReverse,
-};
-
-enum class Align {
-    Auto,
-    Start,
-    Center,
-    End,
-    Stretch,
-};
-
-enum class Justify {
-    Start,
-    Center,
-    End,
-    SpaceBetween,
-    SpaceAround,
-    SpaceEvenly,
-};
-
-enum class Edge {
-    Left,
-    Top,
-    Right,
-    Bottom,
-    Horizontal,
-    Vertical,
-    All,
-};
-
-// A length of a view: so many points, a share of its container, or whatever its content takes. A
-// number is points: `layout().setWidth(100.f)`.
-struct Length {
-    enum class Unit {
-        Auto,
-        Points,
-        Percent,
-    };
-
-    Unit unit;
-    float value;
-
-    Length()
-        : unit(Unit::Auto)
-        , value(0.f) {}
-    Length(float points)
-        : unit(Unit::Points)
-        , value(points) {}
-    Length(Unit unit, float value)
-        : unit(unit)
-        , value(value) {}
-
-    static Length autoValue();
-    static Length points(float value);
-    static Length percent(float value); // 0..100
-
-    bool operator==(const Length &other) const {
-        return unit == other.unit && value == other.value;
-    }
-    bool operator!=(const Length &other) const {
-        return !(*this == other);
-    }
-};
-
-// How the layout places a view and its subviews: flexbox, as CSS has it. What is set can be read
-// back; setting what is there already asks for no layout pass. An edge that names several
-// (Horizontal, Vertical, All) sets each of them, and what is set last is in force.
+// What a view asks of the layout: how it lies in its container and how its own subviews are
+// placed — the properties of flexbox, as CSS has them (LayoutProperties keeps them). The Flex
+// layout, which places the subviews of a view unless another one is chosen for them
+// (View::setChildLayout), gives each of them its meaning. What is set can be read back; setting
+// what is there already asks for no layout pass. An edge that names several (Horizontal,
+// Vertical, All) sets each of them, and what is set last is in force.
 class Layout {
 public:
     explicit Layout(View *view);
@@ -167,6 +88,9 @@ public:
     // it differs from the gap along the row.
     void setRowGap(float gap);
     float getRowGap() const;
+
+    // All of it as it is kept.
+    const LayoutProperties &getProperties() const;
 
 private:
     struct Style;

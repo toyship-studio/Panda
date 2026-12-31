@@ -6,8 +6,6 @@
 #include "PandaUI/Rendering/UIRenderer.hpp"
 #include "PandaUI/Runtime/Context.hpp"
 
-#include <yoga/Yoga.h>
-
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -293,15 +291,15 @@ Rect Animator::placeOf(const View &view) {
 }
 
 bool Animator::isInFlow(const View &view) {
-    return YGNodeStyleGetPositionType(view.m_internal->ref) != YGPositionTypeAbsolute;
+    return view.m_internal->properties.item.positionType != PositionType::Absolute;
 }
 
+// The layout of the subviews says whether they lie along a line (LayoutStrategy::flow).
 bool Animator::flowsAlong(const View &parent, bool &vertical) {
-    const YGNodeConstRef node = parent.m_internal->container();
-    if (YGNodeStyleGetFlexWrap(node) != YGWrapNoWrap) { return false; }
-    const YGFlexDirection direction = YGNodeStyleGetFlexDirection(node);
-    if (direction != YGFlexDirectionColumn && direction != YGFlexDirectionRow) { return false; }
-    vertical = direction == YGFlexDirectionColumn;
+    const ViewInternal &internal = *parent.m_internal;
+    const LayoutFlow flow = internal.childLayout.strategy()->flow(internal.properties.container);
+    if (flow == LayoutFlow::None) { return false; }
+    vertical = flow == LayoutFlow::Vertical;
     return true;
 }
 

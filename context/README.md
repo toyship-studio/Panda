@@ -33,6 +33,7 @@ Start with `vision.md`, what Panda is and what follows for decisions, then `arch
 | Read | Before you touch |
 |---|---|
 | `pandaui.md` | the library of the interface: views, text, animation, elements for tests |
+| `pandaui-layout.md` | how views are placed: the contract of a layout, Flex, manual, conditions, the pass |
 | `editor.md` | the parts of the editor, its window, commands, words for the user |
 | `editor-documents.md` | tabs, saving, files changed on the disk, backups |
 | `editor-views.md` | the viewports, Play, input of the game, previews |
@@ -50,7 +51,8 @@ Start with `vision.md`, what Panda is and what follows for decisions, then `arch
 
 ## Plans
 
-`roadmap.md` names the large directions; `atmosphere.md` is the plan for the look of a landscape.
+`roadmap.md` names the large directions; `atmosphere.md` is the plan for the look of a landscape;
+`handover.md` is the plan for what the engine still decides in place of a project.
 
 ## How to write here
 

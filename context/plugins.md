@@ -84,8 +84,8 @@ How the engine is divided into modules and how the editor is extended. Code: `Pa
 
 ## Open items
 
-- **Vegetation out of the core**: the impostors, the crown and grass templates and their shaders become a
-  module Terrain depends on.
+- **Vegetation out of the core**: the crown and grass shaders become files of a project, not a module; the
+  bake of an impostor stays a mechanism (`handover.md`, "Vegetation belongs to a project").
 - Translation of the editor.
 - Building modules and exporting a game on Windows is checked by CI only.
 - Once packages are published, the registries, the contributions and `EditorHost` are a contract: keep

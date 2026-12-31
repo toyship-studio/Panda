@@ -53,6 +53,7 @@
   - [Zig](reference/languages/zig.md)
 - [Interface]()
   - [Views](reference/interface.md)
+  - [Layout](reference/view-layout.md)
   - [Colors and fonts](reference/look.md)
   - [A view of your own](reference/own-view.md)
 - [World]()

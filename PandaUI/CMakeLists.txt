@@ -14,6 +14,7 @@ option(PANDAUI_BUILD_GALLERY "Build the PandaUI gallery library (examples/galler
 option(PANDAUI_BUILD_BACKENDS "Build the PandaUI backend on GLFW and OpenGL (backends/glfw-opengl)" ${PROJECT_IS_TOP_LEVEL})
 option(PANDAUI_BUILD_FERN_MIREN "Build the PandaUI backend on Fern and Miren (backends/fern-miren); Miren is fetched from its mirror when the target is absent" OFF)
 option(PANDAUI_BUILD_EXAMPLES "Build the PandaUI example applications (examples/)" ${PROJECT_IS_TOP_LEVEL})
+option(PANDAUI_BUILD_SMOKE "Build the PandaUI smoke tests (Smoke/)" ${PROJECT_IS_TOP_LEVEL})
 
 # What the library stands on. Inside the engine the targets are there already (the Vendor of the
 # engine); alone, GLM and Yoga come from their own repositories at a pinned tag — the versions the
@@ -61,8 +62,21 @@ target_link_libraries(PandaUI
         glm
     PRIVATE
         stb_truetype
-        yogacore
 )
+# Yoga is linked and not seen. Whoever links PandaUI links Yoga with it, as with any library it
+# stands on, and its headers are given to one source alone, the Flex layout: nothing else of the
+# library can name a thing of Yoga (context/pandaui-layout.md, "The three layouts").
+set_property(TARGET PandaUI APPEND PROPERTY INTERFACE_LINK_LIBRARIES "$<LINK_ONLY:yogacore>")
+add_dependencies(PandaUI yogacore)
+set_source_files_properties(src/PandaUI/Layout/FlexLayout.cpp PROPERTIES
+    INCLUDE_DIRECTORIES "$<TARGET_PROPERTY:yogacore,INTERFACE_INCLUDE_DIRECTORIES>"
+)
+
+# The smoke tests: the layouts on a tree of views with no window behind it, and the solver of
+# the layout by conditions built by itself.
+if (PANDAUI_BUILD_SMOKE OR DESKTOP)
+    add_subdirectory(Smoke)
+endif ()
 
 # The gallery (examples/gallery) is a library: the editor shows it in a tab (Help → UI Gallery) and
 # the example application runs it on a backend. The engine root switches it on together with the

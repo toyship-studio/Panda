@@ -129,8 +129,9 @@ The keys of the rules and how a type crosses: `PandaUI/bindings/api/README.md`.
 
 ## Limits
 
-- What stays in C++ is named in the rules with its reason: the host of windows, templates, a layout of a
-  collection, a view that takes typed text.
+- What stays in C++ is named in the rules with its reason: the host of windows, templates, a layout of
+  one's own for a collection or for a container (the layouts of the library are chosen in every
+  language), a view that takes typed text.
 - A virtual method of a view of one's own in Swift or Rust is always a call there and back, `update` every
   frame.
 - A refused call returns zero in C and Zig, is caught in Rust, and stops the process in Swift: in Play, the
@@ -143,7 +144,7 @@ The keys of the rules and how a type crosses: `PandaUI/bindings/api/README.md`.
 Each is a decision to take first:
 
 1. Windows by MSVC with the tours.
-2. The two classes that stay in C++: a layout, typed text.
+2. The classes that stay in C++: a layout of one's own (of a collection, of a container), typed text.
 3. A language as a part a released SDK is given, without building the engine.
 4. A Zig module with names of its own.
 5. A safe reload and a safe refused call in Swift.

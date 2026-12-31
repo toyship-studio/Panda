@@ -35,6 +35,7 @@ The smaller things are in the "Open items" of each document.
 
 **The engine itself**
 
-- Vegetation out of the core into a module (`plugins.md`, "Open items").
+- What the engine still decides in place of a project: the rights of a project shader, the fog, the
+  vegetation, the window of a game (`handover.md`).
 - Vulkan: not needed for export or phones.
 - A build of a game for its developer, apart from `PND_EDITOR`.

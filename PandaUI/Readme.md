@@ -1,7 +1,7 @@
 # PandaUI
 
 PandaUI is a retained-mode UI library in C++20 for games, tools and applications: a tree of views
-with a flexbox layout, text, themes and a full set of controls. It is the UI of the
+laid out by flexbox, by conditions or by hand, text, themes and a full set of controls. It is the UI of the
 [Panda](https://github.com/toyship-studio/Panda) engine — the Panda editor is written in it, and so
 are the interfaces of the games made with the engine — and it does not depend on the engine: the
 library produces a draw list, and a backend draws it.
@@ -22,9 +22,11 @@ and pull requests go to the engine repository.
 - **Retained, not immediate.** A view is an object with a lifetime and a state. It is built once
   and changed where it changes; a parent owns its children. A window where nothing changed is not
   laid out and not drawn again.
-- **Layout is flexbox** (Yoga underneath), in the place of constraints: direction, wrap, gap,
-  padding, margin, grow and shrink, sizes in points or percent. A label measures its text, an
-  image its texture, a scroll view its content; a view may be placed by hand, by its frame.
+- **Layout is chosen for each container.** Flexbox (Yoga underneath) is what every view has:
+  direction, wrap, gap, padding, margin, grow and shrink, sizes in points or percent. A container
+  may place what is in it by conditions between sides, middles and sizes instead — the Auto Layout
+  of UIKit —, by frames given by hand, or by a layout of one's own, and one kind lies in another
+  ("Layout"). A label measures its text, an image its texture, a scroll view its content.
 - **Controls**: Button, Switch, Slider, Stepper, TextField (one line or many, selection,
   clipboard), NumberField, Combobox, SegmentedControl, ProgressView, ColorPicker, Menu and
   MenuButton, Popup, Modal and Dialog, Tooltip, ScrollView, StackView, ListView, CollectionView,
@@ -95,6 +97,65 @@ int main() {
 }
 ```
 
+## Layout
+
+The view above gives a container its frame; the container chooses how what is in it is placed.
+
+```cpp
+// Flex, which every view has: what layout() says of the views.
+card->layout().setFlexDirection(FlexDirection::Row);
+card->layout().setGap(16.f);
+field->layout().setFlexGrow(1.f);
+actions->layout().setFlexGrow(1.f);
+
+// By conditions: the field 96 wide on the left, the row of buttons takes the rest.
+const LayoutItem box(card->layoutID()), input(field->layoutID()), row(actions->layoutID());
+card->setChildLayout(ChildLayout::constraints({
+    input.left() == box.left(),
+    input.top() == box.top(),
+    input.bottom() == box.bottom(),
+    input.width() == 96.f,
+    row.left() == input.right() + 16.f,
+    row.right() == box.right(),
+    row.top() == box.top(),
+    row.bottom() == box.bottom(),
+}));
+
+// By hand: frames, as data.
+card->setChildLayout(ChildLayout::manual({
+    {field->layoutID(), Rect(0.f, 0.f, 128.f, 80.f)},
+    {actions->layoutID(), Rect(144.f, 0.f, 176.f, 80.f)},
+}));
+
+// Flex again. The row of buttons was a Flex row all along, whatever placed it.
+card->setChildLayout(ChildLayout::flex());
+```
+
+- The views stay the objects they are: the text, the focus and the selection of the field survive
+  a change of the layout, and inside `animate` the change is shown on its way.
+- A condition is `a (==, <=, >=) k * b + c` over `left`, `right`, `top`, `bottom`, `centerX`,
+  `centerY`, `width`, `height`. It is required, or a preference:
+  `(poster.width() == 120.f).withPriority(500.f)`. A stronger preference is never given up for any
+  number of weaker ones.
+- **Conditions that cannot be met move nothing.** The views stay where they were, and
+  `card->getLayoutDiagnostic()` says why: `Conflict`, `Ambiguous` (the conditions leave a choice,
+  and the library makes none for you), `InvalidInput`, `LimitExceeded`, `OwnerConflict`.
+- The conditions of a container name the container, its subviews and, through a subview whose own
+  layout is `ChildLayout::manual()`, what is in that one.
+- A layout of one's own is a class derived from `LayoutStrategy` with two methods, `measure` and
+  `arrange`, given to a view by `ChildLayout::custom`.
+
+The solver works without a view, a window or a renderer:
+
+```cpp
+const LayoutItem area(1), badge(2);
+const LayoutSolution solution = solveConstraints(
+    {{area.id, Rect(0.f, 0.f, 320.f, 80.f)}}, {badge.id},
+    {badge.right() == area.right() - 12.f, badge.centerY() == area.centerY(),
+     badge.width() == 2.f * badge.height(), badge.height() == 24.f}
+); // solution.rects[0] is (260, 28, 48, 24)
+```
+
 ## The folder
 
 | | |
@@ -107,6 +168,7 @@ int main() {
 | `examples/fonts` | The faces the examples load: Inter Display and JetBrains Mono. |
 | `bindings` | PandaUI for other languages: a description of the API read from the headers, a C ABI made from it (the target `CPandaUI`), a Swift module and a Rust crate over that. Built only when asked for — see "Other languages". |
 | `examples/hello-swift` | A screen written in Swift, in a window of the GLFW and OpenGL backend. |
+| `Smoke` | The checks that need no window: `PandaUISolverSmoke`, the solver of the conditions built by itself, and `PandaUISmoke`, the layouts on trees of views. |
 | `Vendor/stb_truetype` | The font rasterizer, one header. |
 
 ## Building
@@ -147,6 +209,7 @@ target_link_libraries(MyApp PRIVATE PandaUIGlfwOpenGL) # or PandaUI alone, with 
 | `PANDAUI_BUILD_EXAMPLES` | the example applications, with the backends and the gallery they need | when the folder is the top-level project |
 | `PANDAUI_BUILD_GALLERY` | the gallery library alone, for an application that shows it itself | when the folder is the top-level project |
 | `PANDAUI_BINDINGS` | `bindings`: `c` — the C ABI, `swift` — the Swift module with it, `rust` — the Rust crate with it | never: only where it is asked for |
+| `PANDAUI_BUILD_SMOKE` | `Smoke`: the two checks of the layout | when the folder is the top-level project |
 
 A project that already has the targets `glm`, `yogacore`, `glfw` or `glad` keeps its own: PandaUI
 fetches only what is missing.
@@ -271,8 +334,8 @@ shaders and keeps no cooked copies.
 ## Status
 
 PandaUI changes with the engine and gives no promise of a stable API yet. What UIKit has and
-PandaUI does not: view controllers, constraints, gesture recognizers, attributed texts, a scroll
-view that turns pages. Known gaps besides: anti-aliased fills of arbitrary shapes, virtualization of long lists, input methods (IME), and a bridge from the
+PandaUI does not: view controllers, gesture recognizers, attributed texts, a scroll view that
+turns pages. Known gaps besides: anti-aliased fills of arbitrary shapes, virtualization of long lists, input methods (IME), and a bridge from the
 elements to the screen reader of a system.
 
 ## License

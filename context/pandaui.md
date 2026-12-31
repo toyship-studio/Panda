@@ -1,7 +1,7 @@
 # PandaUI
 
-A retained-mode UI library for games, tools and applications: a tree of views, flexbox layout, events
-instead of polling, draw data as the result. Code: `PandaUI/`; every element with a live sample:
+A retained-mode UI library for games, tools and applications: a tree of views, a layout chosen for
+each container, events instead of polling, draw data as the result. Code: `PandaUI/`; every element with a live sample:
 `PandaUI/examples/gallery` (the editor shows it under Help → UI Gallery).
 
 - The library knows nothing of Panda, Miren, Fern or a window. What joins it to them is a backend
@@ -29,7 +29,8 @@ decision and stands below; one that does not is a mistake.
 
 What differs, and why:
 
-- The layout is flexbox, not constraints. `setFrame` places a view by hand, out of the flow.
+- The layout of a container is flexbox unless another is chosen for it; conditions are one of them,
+  not the only way (`pandaui-layout.md`). `setFrame` places a view by hand, out of the flow.
 - `layoutSubviews` is told after the layout has given the frames, the innermost view first.
 - The renderer has no current color, font or path: each call says its own.
 - There are no view controllers, no gesture recognizers and no delegates: a screen is a view, a click
@@ -46,9 +47,10 @@ Not there: paging and indicators of a scroll view, secure fields, kinds of keybo
   no end for whoever walks it.
 - `Context` is one UI: the root, the overlays, the passive layers above them, the focus, the layout and
   the draw list. `Window` is a window over a context.
-- **Size.** A view says `intrinsicContentSize`, or `sizeThatFits` when it depends on the room. Yoga asks
-  only a node without children, so a view that has both gets a box of its own for its subviews
-  (`ViewInternal::content`).
+- **Size.** A view says `intrinsicContentSize`, or `sizeThatFits` when it depends on the room. A view
+  that says a size and has subviews is one item for the layout around it, and its subviews are laid out
+  in the size it gets.
+- **Layout.** How the subviews of a view are placed is chosen for each view: `pandaui-layout.md`.
 - What `layoutSubviews` changes is laid out in the same update, a limited number of times.
 - A UI at rest draws nothing. A view whose picture changed says `setNeedsDisplay()`.
 - `CollectionView` and `TreeView` make only the rows in sight, `ListView` makes them all.
@@ -166,6 +168,7 @@ Other languages reach the library through `PandaUI/bindings` ([its README](../Pa
 and `bindings.md`): a public member added to an exported class needs its rule there.
 
 `PandaSmoke` holds what no picture shows: presses, fingers, carets, animations, the safe area.
+`PandaUISmoke` and `PandaUISolverSmoke` hold the layouts, with no window and no GPU.
 
 ## Open items
 

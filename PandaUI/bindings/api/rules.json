@@ -60,7 +60,11 @@
         "PandaUI/Elements/Switch.hpp",
         "PandaUI/Elements/Tooltip.hpp",
         "PandaUI/Elements/TreeView.hpp",
+        "PandaUI/Layout/LayoutProperties.hpp",
         "PandaUI/Layout/Layout.hpp",
+        "PandaUI/Layout/LayoutDiagnostic.hpp",
+        "PandaUI/Layout/LayoutConstraint.hpp",
+        "PandaUI/Layout/LayoutStrategy.hpp",
         "PandaUI/Rendering/Font.hpp",
         "PandaUI/Rendering/PrimBuffer.hpp",
         "PandaUI/Rendering/Layer.hpp",
@@ -118,7 +122,8 @@
         "Transition",
         "ThemeColor",
         "Window",
-        "Transaction"
+        "Transaction",
+        "ChildLayout"
     ],
     "parts": [
         "Layout",
@@ -147,6 +152,19 @@
             "View::keepsTouch": "keepsTouch",
             "View::intrinsicContentSize": "intrinsicContentSize",
             "View::sizeThatFits": "sizeThatFits(_:)",
+            "View::layoutID": "layoutID",
+            "ChildLayout::kind": "kind",
+            "ChildLayout::constraints()": "constraints",
+            "ChildLayout::frames": "frames",
+            "LayoutDiagnostic::isOk": "isOk",
+            "LayoutItem::left": "left",
+            "LayoutItem::right": "right",
+            "LayoutItem::top": "top",
+            "LayoutItem::bottom": "bottom",
+            "LayoutItem::centerX": "centerX",
+            "LayoutItem::centerY": "centerY",
+            "LayoutItem::width": "width",
+            "LayoutItem::height": "height",
             "Length::autoValue": "auto",
             "Length::points": "points(_:)",
             "Length::percent": "percent(_:)",
@@ -309,6 +327,7 @@
         {"member": "Window::setRootView", "parameter": "view"},
         {"member": "Window::getRootView", "result": true},
         {"member": "View::viewWithTag", "result": true},
+        {"member": "View::viewWithLayoutID", "result": true},
         {"member": "Context::setRootView", "parameter": "view"},
         {"member": "Context::getRootView", "result": true},
         {"member": "Context::lastFocusedInside", "result": true},
@@ -376,6 +395,26 @@
         {
             "type": "TextInput",
             "reason": "A second class a view derives from, next to View, to take typed text: a table of methods makes an object of one class. The text field of the library is TextField."
+        },
+        {
+            "type": "LayoutExpression",
+            "reason": "The right side of a condition as the operators of C++ write it, `a == 2 * b + 8`: a caller of another language fills the fields of a LayoutConstraint."
+        },
+        {
+            "type": "LayoutStrategy",
+            "reason": "A layout of one's own is a class derived in C++, called while the views are laid out: a caller of another language chooses a layout of the library (ChildLayout::flex, manual, constraints)."
+        },
+        {
+            "type": "LayoutContext",
+            "reason": "What a layout of one's own reads the views through, there for one call of it (LayoutStrategy)."
+        },
+        {
+            "member": "ChildLayout::custom",
+            "reason": "It takes a layout of one's own, a class derived in C++ (LayoutStrategy): a caller of another language chooses a layout of the library."
+        },
+        {
+            "member": "ChildLayout::strategy",
+            "reason": "The object that places the views, for the library and a layout of one's own (LayoutStrategy): a caller asks kind and constraints."
         },
         {
             "type": "WindowHost",

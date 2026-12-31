@@ -59,8 +59,8 @@ The subsystems have documents of their own: see [README.md](README.md).
   system headers out of what an object depends on: scripts compiled against an older header would
   be linked with a newer library.
 - The smoke tests hold what no scene shows: `PandaSmoke`, `MirenSmoke`, `RainSmoke`,
-  `PandaAsyncSmoke`, `FernFilesSmoke`, `FernNetSmoke`, each with a script (`panda_run_smoke.sh`),
-  and the target `BambooAsyncSmoke`.
+  `PandaAsyncSmoke`, `FernFilesSmoke`, `FernNetSmoke`, `PandaUISolverSmoke` with `PandaUISmoke`,
+  each with a script (`panda_run_smoke.sh`), and the target `BambooAsyncSmoke`.
 
 ## A project
 

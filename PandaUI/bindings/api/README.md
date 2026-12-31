@@ -27,7 +27,8 @@ PandaUI/Elements/Label.hpp:69: PandaUI::Label::setList(std::map<int, float>): th
 - A reason says what a caller of another language does instead, never "not yet".
 
 What stays in C++ here: the host of windows and the renderer behind it, the loader of fonts, the protocol of
-typed text (a second base class), animated values, templates.
+typed text (a second base class), a layout of one's own (a class called while the views are laid out),
+animated values, templates.
 
 ## The types
 

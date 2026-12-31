@@ -8,7 +8,7 @@ UIKit says. The differences:
 
 | UIKit | PandaUI |
 |---|---|
-| Auto Layout | Flexbox, `view->layout()`: `setWidth`, `setPadding`, `setFlexGrow`… A `StackView` is enough for most screens |
+| Auto Layout | Flexbox, `view->layout()`: `setWidth`, `setPadding`, `setFlexGrow`… A `StackView` is enough for most screens. Conditions are there for a view that needs them: [Layout](view-layout.md) |
 | `contentInset` | the padding of the scroll view |
 | `setCustomSpacing(_:after:)` | the margin of the view before the space |
 | view controllers | a screen is a view: `Window::main().setRootView(view)` |

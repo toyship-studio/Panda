@@ -20,7 +20,7 @@ publishers.
 ## Engine CI and releases
 
 - `ci.yml`: the engine on macOS, Windows and Linux at every push. Only the Macs have a GPU, so only they
-  run `PandaSmoke`.
+  run `PandaSmoke`. What needs none runs on all three: the files, the layouts of PandaUI.
 - `languages.yml`: the languages of a project (`bindings.md`), when something they are made of changed.
   On Windows it runs by hand until it has passed once. Scripts in Play and in a game need a window and
   stay with a developer machine.

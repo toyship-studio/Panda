@@ -7,6 +7,7 @@
 #include "PandaUI/Core/DragAndDrop.hpp"
 #include "PandaUI/Core/KeyboardEvent.hpp"
 #include "PandaUI/Layout/Layout.hpp"
+#include "PandaUI/Layout/LayoutStrategy.hpp"
 #include "PandaUI/Core/PointerEvent.hpp"
 #include "PandaUI/Rendering/Layer.hpp"
 
@@ -78,12 +79,30 @@ public:
     }
 
     /* ------------------------------ Layout ------------------------------ */
+    // What the view asks of the layout: how it lies in its container, and how its own subviews
+    // lie in it.
     Layout &layout() {
         return m_layout;
     }
     const Layout &layout() const {
         return m_layout;
     }
+    // How the subviews are placed (Layout/LayoutStrategy.hpp): by flexbox unless set, where they
+    // are put by hand, by conditions between them, or by a layout of one's own. The view above
+    // gives this one its frame; the layout chosen here gives theirs to what is in it. Changed, it
+    // places the same subviews anew — they stay the views they are, with their state. A layout
+    // equal to the one in force changes nothing and asks for no pass.
+    void setChildLayout(const ChildLayout &layout);
+    ChildLayout getChildLayout() const;
+    // What names the view to a layout: in a condition (LayoutItem), in what a layout answers. No
+    // two views have the same, and none gets the one of a view that is gone.
+    LayoutID layoutID() const;
+    // The view with this ID, the view itself or one in it; none — null.
+    std::shared_ptr<View> viewWithLayoutID(LayoutID id);
+    // Why the layout of the subviews could not do what it was asked — place them, or say the room
+    // they need: conditions that cannot hold together, or leave a choice, a view named that is not
+    // there. Until it places them they stay where they were put last. Ok — it placed them.
+    LayoutDiagnostic getLayoutDiagnostic() const;
     void setNeedsLayout();
     void setNeedsDisplay();
     bool needsLayout() const {
@@ -436,10 +455,10 @@ private:
     void restyle(); // themeChanged(), stamped with the current theme generation
     void updateHierarchy(double deltaTime);
     void propagateSafeAreaInsetsDidChange();
-    // The frames of the layout, for the view and all it holds. Inside an animate() — with its
-    // transaction — the views that were shown before go to their frames by its animation.
+    // The frames of the layout, for the view and all it holds (ViewInternal::layOut). Inside an
+    // animate() — with its transaction — the views that were shown before go to their frames by
+    // its animation.
     void calculateLayout(const std::shared_ptr<TransactionState> &transaction);
-    void applyCalculatedLayout(const std::shared_ptr<TransactionState> &transaction, bool shown);
     // The view is at `frame` from now on, on whole points: the layout will say the same.
     void takeFrame(Rect frame);
     // The view went from this frame to the one it has: with a transaction by its animation.
@@ -447,12 +466,6 @@ private:
     // The view came into its window — or was shown in it — in the layout being made: it is placed
     // there, and nothing of it moves from a frame it had before.
     bool enteredNow() const;
-    // The size the view asks for (ViewSize.cpp). For the layout a view that says its size is a
-    // leaf, and so is one with nothing in it (updateMeasure); the views with subviews that may say
-    // one are asked before a layout (askForSize).
-    void updateMeasure();
-    void askForSize();
-    Size fittingSize(Size said, Size room) const;
     void setFocused(bool focused);
     void detachSubview(View *view, bool animated);
     // The scale and the rotation of a view that has them.
@@ -522,6 +535,8 @@ private:
     uint64_t m_themeGeneration; // the theme this view was last styled under
     friend struct ViewInternal;
     friend class Layout;
+    friend class LayoutContext;
+    friend class FlexLayout;
     friend class Context;
     friend class Animator;
     friend class Layer;

@@ -4,7 +4,8 @@ The crown and grass materials, the seasons, and the impostor of a distant tree. 
 how plants are made: it reads glTF, whose materials name the shaders. The terrain places the plants
 (`terrain.md`). For users: `PandaSDK/docs/reference/gltf.md`.
 
-Everything here is to leave the core for a module: `plugins.md`, "Open items".
+The shaders here are to leave the engine for the files of a project: `handover.md`, "Vegetation belongs
+to a project".
 
 ## Crown and grass
 

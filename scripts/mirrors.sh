@@ -97,6 +97,10 @@ build_library() {
         PandaAsync) run_smoke "$build_dir" Smoke/PandaAsyncSmoke || return 1 ;;
         Rain) run_smoke "$build_dir" Smoke/RainSmoke || return 1 ;;
         Fern) run_smoke "$build_dir" FernFilesSmoke || return 1 ;;
+        PandaUI)
+            run_smoke "$build_dir" Smoke/PandaUISolverSmoke || return 1
+            run_smoke "$build_dir" Smoke/PandaUISmoke || return 1
+            ;;
     esac
 }
 

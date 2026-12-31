@@ -51,6 +51,8 @@
 #include "PandaUI/Elements/TreeView.hpp"
 
 #include "PandaUI/Layout/Layout.hpp"
+#include "PandaUI/Layout/LayoutConstraint.hpp"
+#include "PandaUI/Layout/LayoutStrategy.hpp"
 
 #include "PandaUI/Rendering/DrawList.hpp"
 #include "PandaUI/Rendering/Font.hpp"
